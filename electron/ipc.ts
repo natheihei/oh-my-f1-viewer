@@ -16,6 +16,8 @@ import { localToUtc } from '../shared/feedTime';
 import { HELP_LINKS, releaseName, RELEASES_URL, SITE_URL, type AppVersion } from '../shared/release';
 import { installUpdate, updateState } from './updates';
 import { telemetry, track } from './telemetry';
+import type { RadioService } from './radio';
+import type { RadioPushAudioArgs, RadioStartStreamArgs } from '../shared/radio';
 
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 const f1tv = require('./vendor/f1ov/f1tv-bridge');
@@ -214,7 +216,7 @@ function createTimingDb(file: string): TimingDb {
   });
 }
 
-export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule(): Promise<void> } {
+export function setupIpc(databaseFile: string, mods: Mods, radio?: RadioService): { refreshSchedule(): Promise<void> } {
   const timingDb = createTimingDb(databaseFile);
 
   // --- F1 TV account ---
@@ -384,6 +386,43 @@ export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule():
     track('build_ended', { how: 'undo', mods: undone });
     return undone;
   });
+
+  // --- Driver Team Radio ML ---
+  if (radio) {
+    handle('radio:status', () => radio.status());
+    handle('radio:ensureModels', () => radio.ensureModels());
+    handle('radio:startStream', (_e, args: RadioStartStreamArgs) => {
+      if (!args || typeof args.key !== 'string') throw new Error('Invalid radio stream args');
+      return radio.startStream({
+        key: args.key,
+        driver: Number(args.driver),
+      });
+    });
+    handle('radio:stopStream', (_e, key) => radio.stopStream(String(key)));
+    handle('radio:resetStream', (_e, key) => radio.resetStream(String(key)));
+    ipcMain.on('radio:pushAudio', (evt, rawArgs: RadioPushAudioArgs) => {
+      if (!isTrusted(evt) || !rawArgs || typeof rawArgs.key !== 'string' || !rawArgs.pcm) return;
+      const pcm =
+        rawArgs.pcm instanceof Float32Array
+          ? rawArgs.pcm
+          : ArrayBuffer.isView(rawArgs.pcm)
+            ? new Float32Array(
+                (rawArgs.pcm as ArrayBufferView).buffer,
+                (rawArgs.pcm as ArrayBufferView).byteOffset,
+                Math.floor((rawArgs.pcm as ArrayBufferView).byteLength / 4),
+              )
+            : null;
+      if (!pcm || pcm.length === 0) return;
+      radio.pushAudio({
+        key: rawArgs.key,
+        pcm,
+        stereoCorr: typeof rawArgs.stereoCorr === 'number' && Number.isFinite(rawArgs.stereoCorr) ? rawArgs.stereoCorr : 0,
+        clockSec: typeof rawArgs.clockSec === 'number' && Number.isFinite(rawArgs.clockSec) ? rawArgs.clockSec : 0,
+        playheadMs: typeof rawArgs.playheadMs === 'number' && Number.isFinite(rawArgs.playheadMs) ? rawArgs.playheadMs : null,
+        lap: typeof rawArgs.lap === 'number' && Number.isFinite(rawArgs.lap) ? rawArgs.lap : null,
+      });
+    });
+  }
 
   return { refreshSchedule: () => timingDb.refreshSchedule() };
 }

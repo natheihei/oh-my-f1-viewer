@@ -20,6 +20,12 @@ export const TilePlaceContext = createContext<TilePlace | null>(null);
 /** The tile or preview the calling component is drawn in, or null outside one. */
 export const useTilePlace = (): TilePlace | null => useContext(TilePlaceContext);
 
+/** Set by `<PreviewScope>` so audio/radio hooks never play or acquire leases inside previews. */
+export const PreviewContext = createContext(false);
+
+/** True when rendered inside a `<PreviewScope>` or a suggestion-strip preview. */
+export const useIsPreview = (): boolean => useContext(PreviewContext) || useTilePlace()?.where === 'strip';
+
 /** What a component says its tile's title bar shows. Each field it leaves out comes from its spec, or stays empty. */
 export interface TileHeader {
   /** The title's name, in place of the spec's label. With `drivers`, the name alone: the bar adds their codes. */
@@ -28,12 +34,12 @@ export interface TileHeader {
   drivers?: number[];
   /** While a stream isn't playing cleanly: loading, catching up after a seek, or failed. */
   status?: 'load' | 'sync' | 'error';
-  /** The tile holds the video that's heard: 'on', or 'muted' while the volume is 0. */
-  audio?: 'on' | 'muted';
+  /** The tile holds audio: 'on' when audible, 'queued' when waiting on a channel, or 'muted' while silenced. */
+  audio?: 'on' | 'muted' | 'queued';
 }
 
 const STATUSES = new Set(['load', 'sync', 'error']);
-const AUDIO = new Set(['on', 'muted']);
+const AUDIO = new Set(['on', 'muted', 'queued']);
 
 /** A header with only the fields that are well formed, since a mod may pass anything. */
 export function cleanHeader(header: unknown): TileHeader {

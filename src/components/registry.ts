@@ -15,12 +15,14 @@ import TyreDeg from './tyre_deg/main';
 import TyreStrategy from './tyre_strategy/main';
 import Battle from './battle/main';
 import Chase from './chase/main';
+import TeamRadio from './team_radio/main';
 import VideoTile from './video/main';
 
 export const components: ComponentDefinition[] = [
   VideoTile,
   Battle,
   Chase,
+  TeamRadio,
   TimingTower,
   GapEvolution,
   TyreStrategy,

@@ -4,6 +4,7 @@
  * One read surface (`useLive`, `read`), one write surface (`host.*`), and native primitives. It takes
  * no view on who's calling or whether they should: policy such as spoiler approval belongs to the caller.
  */
+import { createElement, type ReactNode } from 'react';
 import Type from 'typebox';
 import type { Channel, SessionInfo } from '../../shared/api';
 import { account } from '../data/account';
@@ -14,6 +15,7 @@ import { catalog, FIRST_SEASON } from '../data/catalog';
 import { sessionControl, useSession } from '../data/session';
 import { sessionSql } from '../data/sessionData';
 import { appearanceOps, backgroundOps } from './backgrounds';
+import { audioChannelOps } from './audioChannels';
 import { buildOps } from './build';
 import { componentOps } from './components';
 import { healthOps } from './health';
@@ -21,6 +23,8 @@ import { layoutOps } from './layoutOps';
 import { query, write } from './op';
 import { suggestionOps } from './suggestions';
 import { syncOps } from './sync';
+import { PreviewContext } from './tile';
+import { PreviewScope as VideoPreviewScope } from './Video';
 import { closeViewingSession, openViewingSession, startCountdown } from './viewing';
 import { telemetryOps } from './telemetry';
 
@@ -69,8 +73,30 @@ export { read, useLive, type Live } from './live';
 export { useSql, type SqlView } from './useSql';
 export { useSqlWindow } from './useSqlWindow';
 export type { Op } from './op';
-export { PreviewScope, streamSlots, useStream, Video, type Stream } from './Video';
+export { streamSlots, useStream, Video, type Stream } from './Video';
+export {
+  audioChannelSlots,
+  STREAM_CHANNEL,
+  STREAM_DUCK_FACTOR,
+  TEAM_RADIO_CHANNEL,
+  useAudioLease,
+  type AudioChannelLease,
+  type AudioChannelView,
+  type AudioLeaseHandle,
+  type AudioLeaseOptions,
+} from './audioChannels';
+export {
+  useDriverRadio,
+  type DriverRadioState,
+  type DriverRadioStatus,
+  type UseDriverRadioOptions,
+} from './radio';
 export { useTileHeader, useTilePlace, useTileState, type TileHeader, type TilePlace } from './tile';
+
+/** Marks what's inside as a preview: videos stay silent and audio/radio hooks never acquire leases or streams. */
+export function PreviewScope({ children }: { children: ReactNode }) {
+  return createElement(PreviewContext.Provider, { value: true }, createElement(VideoPreviewScope, null, children));
+}
 export type { SuggestionsView } from './suggestions';
 export { FRAME_SEC, type SyncStrip } from './sync';
 export type { SyncState } from '../data/sessionData';
@@ -159,6 +185,7 @@ const audio = {
     { description: "Silence the master volume, or restore it. With no audible feed, make the default feed audible." },
     () => sessionControl.toggleMute(),
   ),
+  ...audioChannelOps,
 };
 
 const catalogOps = {

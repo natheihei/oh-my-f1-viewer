@@ -22,8 +22,8 @@ const ALT_DRAG = 'grid-alt-drag';
  * carries the sound, whether its stream is catching up, and whether it may look ahead.
  */
 export interface TileState {
-  /** This tile's feed is the one heard: 'on' when audible, 'muted' when the volume is down. */
-  audio?: 'on' | 'muted';
+  /** This tile's audio state: 'on' when audible, 'queued' when waiting on a channel, 'muted' when silenced. */
+  audio?: 'on' | 'muted' | 'queued';
   /** A short word while the stream isn't playing cleanly, e.g. "sync". */
   status?: string;
   /** The status is a failure. */
@@ -62,7 +62,11 @@ function applyState(bar: Element, state: TileState = {}): void {
   slot('status', state.status ?? null, state.error ? 'tile-slot-error' : '');
   slot('mark', state.mark ?? null);
   slot('ahead', state.ahead ? 'ahead' : null, 'tile-slot-warn');
-  slot('audio', state.audio === 'on' ? 'aud' : state.audio === 'muted' ? 'mute' : null, state.audio === 'on' ? 'tile-slot-on' : '');
+  slot(
+    'audio',
+    state.audio === 'on' ? 'aud' : state.audio === 'queued' ? 'wait' : state.audio === 'muted' ? 'mute' : null,
+    state.audio === 'on' ? 'tile-slot-on' : state.audio === 'queued' ? 'tile-slot-queued' : '',
+  );
 }
 
 /**

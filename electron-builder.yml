@@ -33,10 +33,11 @@ extraResources:
     to: components
     filter: ['**/*', '!**/*.test.*']
 
-# esbuild compiles mods by spawning its native binary, which can't run from inside app.asar.
+# esbuild and sherpa-onnx load native binaries, which can't run from inside app.asar.
 asarUnpack:
   - node_modules/esbuild/**
   - node_modules/@esbuild/**
+  - node_modules/sherpa-onnx-*/**
 
 # Where an installed AppImage, Mac app or Windows app looks for the next release (electron/updates.ts): the release marked latest.
 # electron-builder writes latest-linux.yml, latest-mac.yml and latest.yml (Windows) from it, and app-update.yml into the app. The release

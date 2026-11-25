@@ -228,6 +228,15 @@ export type {
   SqlRows,
 } from './sessionData';
 
+export type {
+  RadioApi,
+  RadioEngineState,
+  RadioModelStatus,
+  RadioPushAudioArgs,
+  RadioStartStreamArgs,
+  RadioWorkerEvent,
+} from './radio';
+
 export interface OmfvApi {
   f1tv: {
     status(): Promise<F1TvStatus>;
@@ -361,6 +370,8 @@ export interface OmfvApi {
     /** Puts the mods folder back. Resolves to how many mods that undid. */
     undo(): Promise<number>;
   };
+  /** Driver team radio ML backend: DPDFNet2 speech denoiser and TEN VAD. */
+  radio: import('./radio').RadioApi;
 }
 
 declare global {

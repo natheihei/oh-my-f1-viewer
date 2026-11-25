@@ -11,6 +11,7 @@ import { agent } from './agent/agent';
 import { appSettings } from './settings';
 import { MOD_SCHEME, Mods } from './mods';
 import { copyOldProfile, OLD_NAME } from './oldProfile';
+import { RadioService } from './radio';
 import { createMainWindow, getMainAppUrl, getMainWindow, sendToRenderer } from './windows';
 
 // Vendored F1OpenViewer modules are plain CommonJS.
@@ -139,10 +140,15 @@ app
       (state) => sendToRenderer('build:changed', state),
     );
     protocol.handle(MOD_SCHEME, (request) => mods.serve(request));
+    const radio = new RadioService({
+      userDataDir: app.getPath('userData'),
+      sendEvent: (event) => sendToRenderer('radio:event', event),
+    });
+    app.on('will-quit', () => radio.shutdown());
     app.on('will-quit', () => void mods.stop());
     // A change still waiting to be written, such as the volume just set.
     app.on('will-quit', () => appSettings().flush());
-    const data = setupIpc(path.join(app.getPath('userData'), 'timing.sqlite'), mods);
+    const data = setupIpc(path.join(app.getPath('userData'), 'timing.sqlite'), mods, radio);
     void mods.start().catch((e: Error) => console.warn('[mods] start:', e.message));
 
     try {

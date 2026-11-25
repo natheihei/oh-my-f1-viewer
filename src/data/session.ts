@@ -11,6 +11,7 @@ import { HAVE_METADATA, isStalled, pickReference, syncTick, type SyncEntry } fro
 import { openSessionData, type SessionDataHandle } from './sessionData';
 import { normalizeVolume, toggledVolume } from './volume';
 import { track } from './telemetry';
+import { clearChannelLeases, effectiveChannelGain, hasAudibleChannel, STREAM_CHANNEL, syncStreamChannel, useAudioChannels } from './audioChannels';
 
 const TICK_MS = 200;
 /**
@@ -116,9 +117,75 @@ interface Hold {
 /** Video ids count up across sessions, so one never names a video of an earlier session. */
 let nextVideo = 0;
 
+const seekListeners = new Set<(timeSec: number) => void>();
+const playStateListeners = new Set<(playing: boolean) => void>();
+const closeListeners = new Set<() => void>();
+const audioMonitorStatusListeners = new Set<(channelId: string, status: StreamStatus, error: string | null) => void>();
+const audioMonitorSourceListeners = new Set<(channelId: string, handle: StreamHandle | null) => void>();
+
+function notifySeek(timeSec: number): void {
+  for (const cb of seekListeners) {
+    try {
+      cb(timeSec);
+    } catch {
+      // Listener errors must not break playback control.
+    }
+  }
+}
+
+function notifyPlayState(playing: boolean): void {
+  for (const cb of playStateListeners) {
+    try {
+      cb(playing);
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+}
+
+function notifySessionClose(): void {
+  for (const cb of closeListeners) {
+    try {
+      cb();
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+}
+
+function notifyAudioMonitorStatus(channelId: string, status: StreamStatus, error: string | null): void {
+  for (const cb of audioMonitorStatusListeners) {
+    try {
+      cb(channelId, status, error);
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+}
+
+function notifyAudioMonitorSource(channelId: string, handle: StreamHandle | null): void {
+  for (const cb of audioMonitorSourceListeners) {
+    try {
+      cb(channelId, handle);
+    } catch {
+      // Ignore listener errors.
+    }
+  }
+}
+
+interface AudioMonitorSlot {
+  refs: number;
+  /** Dedicated audio-only fallback StreamHandle, created only when no usable non-quiet video exists. */
+  fallback: StreamHandle | null;
+  /** Currently active StreamHandle feeding the radio tap (either a multiplexed video handle or `fallback`). */
+  active: StreamHandle | null;
+}
+
 class SessionRuntime {
   /** Every video by its id, in the order they started: a let-go one stays here until it stops. */
   private readonly handles = new Map<string, StreamHandle>();
+  /** Reference-counted radio audio monitor slots, keyed by channelId (`feed`). Reuses existing non-quiet video handles whenever available. */
+  private readonly audioMonitors = new Map<string, AudioMonitorSlot>();
   private readonly held = new Set<string>();
   /** Who holds each video. A video has one holder at most. */
   private readonly holds = new Map<string, Hold>();
@@ -163,6 +230,9 @@ class SessionRuntime {
       streams[id] = { id, feed: h.channel.id, tile: hold?.tile ?? null, quiet: hold?.quiet ?? true, status: h.status, error: h.error };
     }
     useSession.setState({ streams });
+    for (const channelId of this.audioMonitors.keys()) {
+      this.reconcileAudioMonitor(channelId);
+    }
   }
 
   /**
@@ -203,11 +273,156 @@ class SessionRuntime {
     this.holds.set(id, hold);
     this.publishStreams();
     const { audioVideoId, volume } = useSession.getState();
-    created.video.volume = volume;
+    created.video.volume = effectiveChannelGain(STREAM_CHANNEL, volume);
     created.video.muted = true;
     this.startQueue = this.startQueue.then(() => this.startInTurn(created));
     if (!quiet && audioVideoId == null && channel.kind === 'main') this.setAudio(id);
     return created;
+  }
+
+  private findUsableVideo(channelId: string, requireReady: boolean): StreamHandle | null {
+    let candidate: StreamHandle | null = null;
+    for (const [id, handle] of this.handles) {
+      if (handle.channel.id !== channelId) continue;
+      const hold = this.holds.get(id) ?? this.letGo.get(id)?.hold;
+      if (!hold || hold.quiet) continue;
+      if (handle.status === 'error') continue;
+      if (handle.status === 'ready') return handle;
+      if (!requireReady) candidate ??= handle;
+    }
+    return candidate;
+  }
+
+  private createAudioFallback(channelId: string): StreamHandle | null {
+    const channel = this.channelOf(channelId);
+    if (!channel) return null;
+    const id = `a${(nextVideo += 1)}`;
+    const created = new StreamHandle(id, channel, {
+      audioOnly: true,
+      join: () => joinPoint({ live: this.live, fromStart: this.fromStart, started: this.started }),
+      clockTime: () => this.now(),
+      onChange: () => {
+        const slot = this.audioMonitors.get(channelId);
+        if (slot?.active === created) notifyAudioMonitorStatus(channelId, created.status, created.error);
+      },
+    });
+    this.startQueue = this.startQueue.then(() => this.startAudioMonitorInTurn(channelId, created));
+    return created;
+  }
+
+  private destroyAudioFallback(handle: StreamHandle): void {
+    if (this.referenceId === handle.id) {
+      this.setVirtualTime(handle.video.currentTime);
+      this.referenceId = null;
+    }
+    handle.destroy();
+    this.held.delete(handle.id);
+  }
+
+  /**
+   * Keeps an audio monitor slot attached to the best local source with zero duplicate steady-state streams:
+   * - Reuses an existing non-quiet `<video>` handle when available (zero extra F1 TV streams).
+   * - Opens an audio-only fallback (`manifest.disableVideo: true`) only when no usable video handle exists.
+   * - Hands off seamlessly from audio-only fallback -> video handle once the video reaches `'ready'`, destroying the fallback.
+   * - Falls back seamlessly from a closed/errored video handle -> audio-only fallback while `refs > 0`.
+   */
+  private reconcileAudioMonitor(channelId: string): void {
+    const slot = this.audioMonitors.get(channelId);
+    if (!slot || slot.refs <= 0) return;
+
+    // Case 1: Currently running dedicated audio-only fallback -> promote to video once a non-quiet video is ready.
+    if (slot.fallback) {
+      const readyVideo = this.findUsableVideo(channelId, true);
+      if (readyVideo) {
+        const oldFallback = slot.fallback;
+        slot.fallback = null;
+        slot.active = readyVideo;
+        notifyAudioMonitorSource(channelId, readyVideo);
+        notifyAudioMonitorStatus(channelId, readyVideo.status, readyVideo.error);
+        this.destroyAudioFallback(oldFallback);
+      }
+      return;
+    }
+
+    // Case 2: Currently multiplexing an existing video handle -> verify it is still live, non-quiet, and healthy.
+    // Check both `holds` and `letGo` so a same-tick release -> re-adopt never spawns a duplicate fallback.
+    if (slot.active) {
+      const hold = this.holds.get(slot.active.id) ?? this.letGo.get(slot.active.id)?.hold;
+      const stillValid = this.handles.get(slot.active.id) === slot.active && !!hold && !hold.quiet && slot.active.status !== 'error';
+      if (stillValid) {
+        notifyAudioMonitorStatus(channelId, slot.active.status, slot.active.error);
+        return;
+      }
+      // Tapped video closed, became quiet, or errored -> switch to another video or spawn audio-only fallback.
+      const replacement = this.findUsableVideo(channelId, false);
+      if (replacement) {
+        slot.active = replacement;
+        notifyAudioMonitorSource(channelId, replacement);
+        notifyAudioMonitorStatus(channelId, replacement.status, replacement.error);
+        return;
+      }
+      const fallback = this.createAudioFallback(channelId);
+      slot.fallback = fallback;
+      slot.active = fallback;
+      notifyAudioMonitorSource(channelId, fallback);
+      if (fallback) notifyAudioMonitorStatus(channelId, fallback.status, fallback.error);
+      return;
+    }
+
+    // Case 3: Fresh slot with no active source yet -> reuse any non-quiet video immediately, else spawn audio-only fallback.
+    const existingVideo = this.findUsableVideo(channelId, false);
+    if (existingVideo) {
+      slot.active = existingVideo;
+      notifyAudioMonitorSource(channelId, existingVideo);
+      notifyAudioMonitorStatus(channelId, existingVideo.status, existingVideo.error);
+      return;
+    }
+    const fallback = this.createAudioFallback(channelId);
+    slot.fallback = fallback;
+    slot.active = fallback;
+    notifyAudioMonitorSource(channelId, fallback);
+    if (fallback) notifyAudioMonitorStatus(channelId, fallback.status, fallback.error);
+  }
+
+  /**
+   * Acquires a shared, reference-counted audio monitor source for a feed (used by Driver Team Radio).
+   * Prefers multiplexing an existing non-quiet `<video>` handle; falls back to an audio-only Shaka stream
+   * only when no video tile shows that feed.
+   */
+  acquireAudioMonitor(channelId: string): StreamHandle | null {
+    const existing = this.audioMonitors.get(channelId);
+    if (existing) {
+      existing.refs += 1;
+      return existing.active;
+    }
+    if (!this.channelOf(channelId)) return null;
+    const slot: AudioMonitorSlot = { refs: 1, fallback: null, active: null };
+    this.audioMonitors.set(channelId, slot);
+    this.reconcileAudioMonitor(channelId);
+    return slot.active;
+  }
+
+  releaseAudioMonitor(channelId: string): void {
+    const slot = this.audioMonitors.get(channelId);
+    if (!slot) return;
+    slot.refs -= 1;
+    if (slot.refs > 0) return;
+    this.audioMonitors.delete(channelId);
+    if (slot.fallback) {
+      this.destroyAudioFallback(slot.fallback);
+      slot.fallback = null;
+    }
+    slot.active = null;
+  }
+
+  private async startAudioMonitorInTurn(channelId: string, handle: StreamHandle): Promise<void> {
+    if (this.audioMonitors.get(channelId)?.fallback !== handle) return;
+    void handle.start();
+    const deadline = performance.now() + START_STAGGER_MAX_MS;
+    while (performance.now() < deadline && this.audioMonitors.get(channelId)?.fallback === handle) {
+      if (handle.hasMedia || handle.status === 'error') return;
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
   }
 
   private async startInTurn(handle: StreamHandle): Promise<void> {
@@ -284,6 +499,21 @@ class SessionRuntime {
     return ids.find((id) => this.handles.get(id)?.channel.kind === 'main') ?? ids[0] ?? null;
   }
 
+  private applyAllHandleAudio(): void {
+    const { audioVideoId, volume } = useSession.getState();
+    const effective = effectiveChannelGain(STREAM_CHANNEL, volume);
+    const branchGain = effectiveChannelGain(STREAM_CHANNEL, 1);
+    for (const [id, handle] of this.handles) {
+      const heard = id === audioVideoId;
+      if (typeof handle.setAudioOutput === 'function') {
+        handle.setAudioOutput(heard, effective, branchGain);
+      } else {
+        handle.video.muted = !heard;
+        handle.video.volume = effective;
+      }
+    }
+  }
+
   /** Makes one video the only one heard, or none. A video that isn't held out loud, like a preview's, can't be. */
   setAudio(videoId: string | null): void {
     if (videoId != null) {
@@ -291,12 +521,12 @@ class SessionRuntime {
       if (!hold) throw new Error(`No video ${videoId} is on screen.`);
       if (hold.quiet) throw new Error('A preview is never heard.');
     }
-    for (const [id, handle] of this.handles) handle.video.muted = id !== videoId;
     useSession.setState({ audioVideoId: videoId });
+    this.applyAllHandleAudio();
   }
 
-  applyVolume(volume: number): void {
-    for (const handle of this.handles.values()) handle.video.volume = volume;
+  applyVolume(_volume: number): void {
+    this.applyAllHandleAudio();
   }
 
   /** Makes the default video audible, if there's one to hear. */
@@ -304,6 +534,24 @@ class SessionRuntime {
     const id = this.defaultAudio();
     if (id) this.setAudio(id);
     return id != null;
+  }
+
+  private fallbackAudioHandles(): StreamHandle[] {
+    const out: StreamHandle[] = [];
+    for (const slot of this.audioMonitors.values()) {
+      if (slot.fallback) out.push(slot.fallback);
+    }
+    return out;
+  }
+
+  private referenceHandle(): StreamHandle | undefined {
+    if (!this.referenceId) return undefined;
+    const video = this.handles.get(this.referenceId);
+    if (video) return video;
+    for (const handle of this.fallbackAudioHandles()) {
+      if (handle.id === this.referenceId) return handle;
+    }
+    return undefined;
   }
 
   private setVirtualTime(t: number): void {
@@ -314,7 +562,7 @@ class SessionRuntime {
   /** The session's current position, with or without a stream to read it from. */
   now(): number {
     if (this.pendingSeek !== null) return this.pendingSeek;
-    const ref = this.referenceId ? this.handles.get(this.referenceId) : null;
+    const ref = this.referenceHandle();
     if (ref) return ref.video.currentTime;
     if (!this.wantPlaying || !this.started) return this.virtualTime;
     return this.virtualTime + (performance.now() - this.virtualAt) / 1000;
@@ -322,14 +570,18 @@ class SessionRuntime {
 
   play(): void {
     this.setVirtualTime(this.now());
+    const changed = !this.wantPlaying;
     this.wantPlaying = true;
     this.tick();
+    if (changed) notifyPlayState(true);
   }
 
   pause(): void {
     this.setVirtualTime(this.now());
+    const changed = this.wantPlaying;
     this.wantPlaying = false;
     this.tick();
+    if (changed) notifyPlayState(false);
   }
 
   /** Returns where it landed, after keeping to the seekable range. */
@@ -339,7 +591,11 @@ class SessionRuntime {
     this.setVirtualTime(target);
     this.pendingSeek = this.referenceId ? null : target;
     let i = 0;
-    for (const handle of this.handles.values()) {
+    const allHandles: StreamHandle[] = [
+      ...this.handles.values(),
+      ...this.fallbackAudioHandles(),
+    ];
+    for (const handle of allHandles) {
       if (!handle.hasMedia) continue;
       handle.markSyncing();
       const stagger = (i += 1) * SEEK_STAGGER_MS;
@@ -347,6 +603,7 @@ class SessionRuntime {
       else setTimeout(() => { handle.video.currentTime = target; }, stagger);
     }
     this.tick();
+    notifySeek(target);
     return target;
   }
 
@@ -381,18 +638,25 @@ class SessionRuntime {
 
   /** Between sync ticks, moves session data's playhead to the reference stream's frame. The tick does it when there's none. */
   private followPlayhead(): void {
-    const ref = this.referenceId ? this.handles.get(this.referenceId) : undefined;
+    const ref = this.referenceHandle();
     if (ref?.hasMedia && this.pendingSeek === null) this.sessionData?.update(ref.video.currentTime, ref.wallClockMs(), true);
   }
 
   private tick(): void {
-    const entries = [...this.handles.values()].map((h) => ({
+    const videoEntries = [...this.handles.values()].map((h) => ({
       id: h.id,
       isMain: h.channel.kind === 'main',
       hasMedia: h.hasMedia,
       handle: h,
     }));
-    const reference = pickReference(entries, this.referenceId);
+    const audioEntries = this.fallbackAudioHandles().map((h) => ({
+      id: h.id,
+      isMain: false,
+      hasMedia: h.hasMedia,
+      handle: h,
+    }));
+    // Video streams always take priority as reference; audio-only monitors lead only when no video has media.
+    const reference = pickReference(videoEntries, this.referenceId) ?? pickReference(audioEntries, this.referenceId);
     const previousReference = this.referenceId;
     this.referenceId = reference?.id ?? null;
 
@@ -414,7 +678,9 @@ class SessionRuntime {
         if (Math.abs(ref.video.currentTime - this.pendingSeek) > 1) ref.video.currentTime = this.pendingSeek;
         this.pendingSeek = null;
       }
-      const others: SyncEntry[] = entries
+      const allEntries = [...videoEntries, ...audioEntries];
+      const byId = new Map(allEntries.map((e) => [e.id, e.handle]));
+      const others: SyncEntry[] = allEntries
         .filter((e) => e.id !== reference.id && e.handle.hasMedia)
         .map((e) => ({ id: e.id, video: e.handle.video, offsetSec: 0 }));
       const outcomes = syncTick({
@@ -423,7 +689,7 @@ class SessionRuntime {
         wantPlaying: this.wantPlaying,
         held: this.held,
       });
-      for (const o of outcomes) if (o.aligned) this.handles.get(o.id)?.markReady();
+      for (const o of outcomes) if (o.aligned) byId.get(o.id)?.markReady();
 
       timeSec = this.pendingSeek ?? ref.video.currentTime;
       this.setVirtualTime(timeSec);
@@ -467,10 +733,33 @@ class SessionRuntime {
     this.holds.clear();
     for (const handle of this.handles.values()) handle.destroy();
     this.handles.clear();
+    for (const handle of this.fallbackAudioHandles()) handle.destroy();
+    this.audioMonitors.clear();
+    clearChannelLeases();
+    syncStreamChannel(null);
+    notifySessionClose();
   }
 }
 
 let runtime: SessionRuntime | null = null;
+
+// Keep `'stream'` channel ducking and volume synced whenever named audio channels change.
+useAudioChannels.subscribe(() => {
+  runtime?.applyVolume(useSession.getState().volume);
+});
+
+// Keep `'stream'` channel view synced with `audioVideoId` (including direct store updates in tests).
+useSession.subscribe((state, prev) => {
+  if (state.audioVideoId === prev.audioVideoId && state.streams === prev.streams && state.channels === prev.channels) return;
+  const id = state.audioVideoId;
+  if (id == null) {
+    syncStreamChannel(null);
+    return;
+  }
+  const stream = state.streams[id];
+  const label = stream ? (state.channels.find((c) => c.id === stream.feed)?.label ?? stream.feed) : undefined;
+  syncStreamChannel(id, label);
+});
 
 function setVolume(level: number): void {
   const volume = normalizeVolume(level);
@@ -481,8 +770,8 @@ function setVolume(level: number): void {
 
 function toggleMute(): void {
   const { audioVideoId, volume } = useSession.getState();
-  // With no video chosen, "unmute" has to choose one, and be heard once it has.
-  if (audioVideoId == null && runtime?.restoreAudio()) {
+  // With no video or named audio channel chosen, "unmute" has to choose the default video first.
+  if (audioVideoId == null && !hasAudibleChannel() && runtime?.restoreAudio()) {
     if (volume === 0) setVolume(toggledVolume(volume, lastHeardVolume));
     return;
   }
@@ -512,6 +801,28 @@ export function closeSession(): void {
 export const sessionControl = {
   acquire: (channelId: string, options?: HoldOptions) => runtime?.acquire(channelId, options) ?? null,
   release: (handle: StreamHandle) => runtime?.release(handle),
+  acquireAudioMonitor: (channelId: string) => runtime?.acquireAudioMonitor(channelId) ?? null,
+  releaseAudioMonitor: (channelId: string) => runtime?.releaseAudioMonitor(channelId),
+  onSeek: (cb: (timeSec: number) => void): (() => void) => {
+    seekListeners.add(cb);
+    return () => seekListeners.delete(cb);
+  },
+  onPlayState: (cb: (playing: boolean) => void): (() => void) => {
+    playStateListeners.add(cb);
+    return () => playStateListeners.delete(cb);
+  },
+  onSessionClose: (cb: () => void): (() => void) => {
+    closeListeners.add(cb);
+    return () => closeListeners.delete(cb);
+  },
+  onAudioMonitorStatus: (cb: (channelId: string, status: StreamStatus, error: string | null) => void): (() => void) => {
+    audioMonitorStatusListeners.add(cb);
+    return () => audioMonitorStatusListeners.delete(cb);
+  },
+  onAudioMonitorSource: (cb: (channelId: string, handle: StreamHandle | null) => void): (() => void) => {
+    audioMonitorSourceListeners.add(cb);
+    return () => audioMonitorSourceListeners.delete(cb);
+  },
   /** A video by its id, to draw it. */
   video: (id: string) => runtime?.handle(id),
   play: () => runtime?.play(),
