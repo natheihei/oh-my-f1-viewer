@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import type { AudioChannelView, DriverRadioState, DriverStyle } from 'omfv';
-import { driverNumberForLabel, formatClockSec, formatProgressPct, litSegments, radioFooter, statusBadge } from './model';
+import type { AudioChannelView, DriverRadio, DriverStyle, RadioPlayback } from 'omfv';
+import { driverNumberForLabel, formatClockSec, formatProgressPct, litSegments, radioFooter, statusBadge, tileState, type DriverRadioState } from './model';
 
 function radioState(overrides: Partial<DriverRadioState> = {}): DriverRadioState {
   return {
-    driver: 44,
     status: 'listening',
     downloadProgress: null,
     statusDetail: null,
@@ -13,9 +12,6 @@ function radioState(overrides: Partial<DriverRadioState> = {}): DriverRadioState
     playing: false,
     queued: false,
     queuePosition: null,
-    speechProb: 0,
-    voiceRms: 0,
-    channel: 'team_radio',
     muted: false,
     ...overrides,
   };
@@ -46,19 +42,19 @@ describe('team_radio model', () => {
     });
     expect(statusBadge(radioState({ status: 'connecting' }), false)).toEqual({ text: 'CONNECTING', tone: 'muted' });
     expect(statusBadge(radioState({ status: 'error', error: 'boom' }), false)).toEqual({ text: 'ERROR', tone: 'error' });
-    expect(statusBadge(radioState({ status: 'speaking', speaking: true, playing: true }), false)).toEqual({
+    expect(statusBadge(radioState({ status: 'listening', speaking: true, playing: true }), false)).toEqual({
       text: 'ON AIR',
       tone: 'active',
     });
-    expect(statusBadge(radioState({ status: 'speaking', speaking: false, playing: true, muted: true }), false)).toEqual({
+    expect(statusBadge(radioState({ status: 'listening', speaking: false, playing: true, muted: true }), false)).toEqual({
       text: 'MUTED',
       tone: 'emphasis',
     });
-    expect(statusBadge(radioState({ status: 'queued', queued: true, queuePosition: 2 }), false)).toEqual({
+    expect(statusBadge(radioState({ status: 'listening', queued: true, queuePosition: 2 }), false)).toEqual({
       text: 'QUEUED #2',
       tone: 'emphasis',
     });
-    expect(statusBadge(radioState({ status: 'speaking', speaking: true, playing: false }), true)).toEqual({
+    expect(statusBadge(radioState({ status: 'listening', speaking: true, playing: false }), true)).toEqual({
       text: 'SPEAKING',
       tone: 'emphasis',
     });
@@ -114,7 +110,7 @@ describe('team_radio model', () => {
     };
 
     const queued = radioFooter(
-      radioState({ status: 'queued', queued: true, queuePosition: 1 }),
+      radioState({ status: 'listening', queued: true, queuePosition: 1 }),
       'team_radio',
       channel,
       null,
@@ -130,7 +126,7 @@ describe('team_radio model', () => {
     });
 
     const playing = radioFooter(
-      radioState({ status: 'speaking', speaking: true, playing: true }),
+      radioState({ status: 'listening', speaking: true, playing: true }),
       'team_radio',
       channel,
       null,
@@ -152,5 +148,22 @@ describe('team_radio model', () => {
 
     const idle = radioFooter(radioState({ status: 'idle' }), 'team_radio', undefined, null, false, STYLES);
     expect(idle.text).toBe('Monitors team radio · silences engine noise');
+  });
+});
+
+describe('tileState', () => {
+  const listening: DriverRadio = { driver: 44, status: 'listening', speaking: true, utterance: null, error: null, loadingDetail: null, downloadProgress: null };
+  const idle: RadioPlayback = { channel: 'team_radio', state: 'idle', queuePosition: null, delaySec: null, muted: false };
+
+  it('puts listening and playing together', () => {
+    expect(tileState(listening, { ...idle, state: 'queued', queuePosition: 2 })).toMatchObject({ status: 'listening', speaking: true, queued: true, playing: false, queuePosition: 2 });
+    expect(tileState(listening, { ...idle, state: 'playing', muted: true })).toMatchObject({ playing: true, muted: true });
+  });
+
+  it('tells a model download from a stream connecting, and shows the cap', () => {
+    expect(tileState({ ...listening, status: 'loading' }, idle).status).toBe('connecting');
+    expect(tileState({ ...listening, status: 'loading', downloadProgress: 0.4 }, idle).status).toBe('downloading');
+    const over = tileState({ ...listening, status: 'over_limit' }, idle);
+    expect(statusBadge(over, false)).toEqual({ text: 'OVER LIMIT', tone: 'muted' });
   });
 });

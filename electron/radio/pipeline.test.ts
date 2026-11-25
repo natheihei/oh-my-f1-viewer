@@ -143,6 +143,35 @@ describe('RadioPipeline unit tests', () => {
     expect(events.filter((e) => e.type === 'speechStart')).toHaveLength(1);
   });
 
+  it('marks a message that begins right after a start or reset as partial, one cut by a reset as cut, and carries the session key', () => {
+    const events: RadioWorkerEvent[] = [];
+    const pipeline = new RadioPipeline({ createDenoiser: () => makeFakeDenoiser(0), createVad: () => makeThresholdVad(0.2), now: () => 0 }, (e) => events.push(e));
+    pipeline.startStream({ key: 'drv:44', driver: 44 });
+    let tSec = 0;
+    const push = (val: number, frames = 1) => {
+      for (let i = 0; i < frames; i++) {
+        pipeline.pushAudio({ key: 'drv:44', pcm: makeFrame(val), stereoCorr: 0.1, clockSec: tSec, playheadMs: Math.round(tSec * 1000), lap: 3, sessionKey: 9 });
+        tSec += FRAME_SAMPLES / SAMPLE_RATE;
+      }
+    };
+    const starts = () => events.filter((e) => e.type === 'speechStart');
+    const ends = () => events.filter((e) => e.type === 'speechEnd');
+
+    // Speech from the first frame: the stream joined mid-message.
+    push(0.8, 4);
+    expect(starts()[0]).toMatchObject({ partial: true, sessionKey: 9 });
+    pipeline.resetStream('drv:44');
+    expect(ends()[0]).toMatchObject({ cut: true });
+
+    // A second of quiet first, and the message is whole. It ends on silence, so it isn't cut.
+    push(0, 40);
+    push(0.8, 4);
+    expect(starts()[1]).toMatchObject({ partial: false });
+    push(0, 50);
+    expect(ends()).toHaveLength(2);
+    expect(ends()[1]).not.toHaveProperty('cut');
+  });
+
   it('resets active speech state cleanly on resetStream and stopStream', () => {
     const events: RadioWorkerEvent[] = [];
     const pipeline = new RadioPipeline(

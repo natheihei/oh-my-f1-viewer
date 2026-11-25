@@ -15,12 +15,16 @@ import {
   useDriverRadio,
   useDriverStyles,
   useLive,
+  useRadioLevel,
+  useRadioPlayback,
   useTileHeader,
   useTileState,
 } from 'omfv';
-import { litSegments, radioFooter, statusBadge, type LastSpeech } from './model';
+import { litSegments, radioFooter, statusBadge, tileState, type LastSpeech } from './model';
 
 const SEGMENT_COUNT = 24;
+/** How far behind the picture a queued message may start before it's dropped. */
+const MAX_DELAY_SEC = 20;
 const SEGMENTS = Array.from({ length: SEGMENT_COUNT }, (_, i) => i);
 
 const ROOT_STYLE: CSSProperties = {
@@ -145,11 +149,12 @@ function TeamRadio({ props }: { props: { driver: number; channel?: string } }) {
   const [denoise, setDenoise] = useTileState('denoise', true);
   const [localMuted, setLocalMuted] = useTileState('muted', false);
 
-  const radio = useDriverRadio(props.driver, {
-    channel: channelName,
-    play: !localMuted,
-    denoise,
-  });
+  // Listening goes on while this tile is muted, so it still shows when the driver speaks. A message that
+  // has waited more than MAX_DELAY_SEC for its turn is dropped: it would no longer match the picture.
+  const listening = useDriverRadio(props.driver);
+  const playback = useRadioPlayback(props.driver, { channel: channelName, denoise, enabled: !localMuted, maxDelaySec: MAX_DELAY_SEC });
+  const level = useRadioLevel(props.driver);
+  const radio = tileState(listening, playback);
 
   const channelView = useLive((s) => s.audioChannels[channelName]);
   const masterVolume = useLive((s) => s.volume);
@@ -173,7 +178,7 @@ function TeamRadio({ props }: { props: { driver: number; channel?: string } }) {
     setLastSpeech((prev) => (prev && clockSec < prev.clockSec - 2 ? null : prev));
   }, [clockSec]);
 
-  const baseSlots = audioChannelSlots(radio);
+  const baseSlots = audioChannelSlots(listening, playback);
   useTileHeader({
     ...baseSlots,
     ...(localMuted ? { audio: 'muted' as const } : {}),
@@ -181,7 +186,7 @@ function TeamRadio({ props }: { props: { driver: number; channel?: string } }) {
 
   const effectiveMuted = localMuted || radio.muted;
   const badge = statusBadge(radio, localMuted);
-  const lit = litSegments(radio.voiceRms, radio.speechProb, radio.speaking, radio.playing, SEGMENT_COUNT);
+  const lit = litSegments(level.voiceRms, level.speechProb, radio.speaking, radio.playing, SEGMENT_COUNT);
   const footer = radioFooter(radio, channelName, channelView, lastSpeech, localMuted, styles);
 
   const onToggleMute = () => {
@@ -202,7 +207,7 @@ function TeamRadio({ props }: { props: { driver: number; channel?: string } }) {
   };
 
   const activeLitColor = radio.playing && !effectiveMuted ? 'var(--color-ink)' : 'var(--color-dim)';
-  const probPct = Math.round(Math.max(0, Math.min(1, radio.speechProb)) * 100);
+  const probPct = Math.round(Math.max(0, Math.min(1, level.speechProb)) * 100);
 
   return (
     <div style={ROOT_STYLE} data-testid="team-radio">
@@ -249,7 +254,7 @@ function TeamRadio({ props }: { props: { driver: number; channel?: string } }) {
         </div>
         <div style={METER_META_STYLE}>
           <span>{radio.speaking || radio.playing ? 'VOICE' : 'SILENT'}</span>
-          <span>{radio.status === 'idle' || radio.status === 'no_onboard' ? '—' : `${probPct}%`}</span>
+          <span>{radio.status === 'idle' || radio.status === 'no_onboard' || radio.status === 'over_limit' ? '—' : `${probPct}%`}</span>
         </div>
       </div>
 

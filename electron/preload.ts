@@ -109,6 +109,7 @@ const api: OmfvApi = {
     stopStream: (key) => invoke('radio:stopStream', key),
     resetStream: (key) => invoke('radio:resetStream', key),
     pushAudio: (args) => ipcRenderer.send('radio:pushAudio', args),
+    utteranceAudio: (args) => invoke('radio:utteranceAudio', args),
     onEvent: (cb) => subscribe<RadioWorkerEvent>('radio:event', cb),
   },
 };

@@ -23,6 +23,7 @@ import {
   type SqlRows,
   type SyncMark,
 } from '../../shared/sessionData';
+import type { UtteranceIndex } from '../radio/utterances';
 import { emptyCircuit, refreshCircuit, type CircuitFetchResult } from './circuit';
 import { archiveMissing } from './archive';
 import type { FeedFiles, LiveBackfillData, LiveRecord } from './ingest';
@@ -1051,5 +1052,17 @@ export class TimingDb {
 
   sql(sessionKey: number, playheadMs: number, sql: string, params: unknown[]): Promise<SqlRows> {
     return this.call('sql', sessionKey, playheadMs, sql, params);
+  }
+
+  // --- Team radio, written by electron/radio ---
+
+  /** Where the radio service keeps its messages: the `radio_utterances` table. */
+  radioIndex(): UtteranceIndex {
+    return {
+      list: (sessionKey) => this.call('radioUtterances', sessionKey),
+      put: (sessionKey, row) => this.call('putRadioUtterance', sessionKey, row),
+      remove: (sessionKey, ids) => this.call('deleteRadioUtterances', sessionKey, ids),
+      dropAudio: (sessionKey) => this.call('dropRadioAudio', sessionKey),
+    };
   }
 }

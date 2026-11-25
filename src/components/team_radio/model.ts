@@ -2,7 +2,35 @@
  * Pure formatting and view-model helpers for the `team_radio` component.
  * Kept pure and side-effect-free so they are easy to unit-test and fork.
  */
-import type { AudioChannelView, DriverRadioState, DriverStyle } from 'omfv';
+import type { AudioChannelView, DriverRadio, DriverStyle, RadioPlayback } from 'omfv';
+
+/** What the tile shows, put together from listening (`useDriverRadio`) and playing (`useRadioPlayback`). */
+export interface DriverRadioState {
+  status: 'idle' | 'no_onboard' | 'downloading' | 'connecting' | 'listening' | 'over_limit' | 'error';
+  downloadProgress: number | null;
+  statusDetail: string | null;
+  error: string | null;
+  speaking: boolean;
+  playing: boolean;
+  queued: boolean;
+  queuePosition: number | null;
+  muted: boolean;
+}
+
+export function tileState(radio: DriverRadio, playback: RadioPlayback): DriverRadioState {
+  const downloading = radio.loadingDetail != null || radio.downloadProgress != null;
+  return {
+    status: radio.status === 'loading' ? (downloading ? 'downloading' : 'connecting') : radio.status,
+    downloadProgress: radio.downloadProgress,
+    statusDetail: radio.loadingDetail,
+    error: radio.error,
+    speaking: radio.speaking,
+    playing: playback.state === 'playing',
+    queued: playback.state === 'queued',
+    queuePosition: playback.queuePosition,
+    muted: playback.muted,
+  };
+}
 
 export interface LastSpeech {
   lap: number | null;
@@ -50,6 +78,7 @@ export function statusBadge(state: DriverRadioState, localMuted: boolean): Radio
   const muted = localMuted || state.muted;
   if (state.status === 'error') return { text: 'ERROR', tone: 'error' };
   if (state.status === 'no_onboard') return { text: 'NO ONBOARD', tone: 'muted' };
+  if (state.status === 'over_limit') return { text: 'OVER LIMIT', tone: 'muted' };
   if (state.status === 'idle') return { text: 'IDLE', tone: 'muted' };
   if (state.status === 'downloading') {
     const pct = formatProgressPct(state.downloadProgress);
@@ -124,6 +153,9 @@ export function radioFooter(
   if (state.status === 'no_onboard') {
     return { text: 'No onboard audio feed for this driver', holderDriver: null, tone: 'dim' };
   }
+  if (state.status === 'over_limit') {
+    return { text: 'Too many drivers listened to · close another radio tile', holderDriver: null, tone: 'dim' };
+  }
   if (state.status === 'idle') {
     return { text: 'Monitors team radio · silences engine noise', holderDriver: null, tone: 'dim' };
   }
@@ -139,7 +171,7 @@ export function radioFooter(
   if (state.queued) {
     const pos = state.queuePosition != null && state.queuePosition > 0 ? state.queuePosition : 1;
     const holderLabel = channelView?.active?.label;
-    const holderDriver = driverNumberForLabel(holderLabel, styles);
+    const holderDriver = channelView?.active?.drivers?.[0] ?? driverNumberForLabel(holderLabel, styles);
     if (holderDriver != null) {
       return {
         text: `Waiting for ${holderLabel} · #${pos} in queue`,

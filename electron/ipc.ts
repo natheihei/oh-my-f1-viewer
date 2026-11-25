@@ -218,6 +218,7 @@ function createTimingDb(file: string): TimingDb {
 
 export function setupIpc(databaseFile: string, mods: Mods, radio?: RadioService): { refreshSchedule(): Promise<void> } {
   const timingDb = createTimingDb(databaseFile);
+  radio?.attachIndex(timingDb.radioIndex());
 
   // --- F1 TV account ---
   handle('f1tv:status', () => f1Status());
@@ -400,6 +401,9 @@ export function setupIpc(databaseFile: string, mods: Mods, radio?: RadioService)
     });
     handle('radio:stopStream', (_e, key) => radio.stopStream(String(key)));
     handle('radio:resetStream', (_e, key) => radio.resetStream(String(key)));
+    handle('radio:utteranceAudio', (_e, args) =>
+      radio.utteranceAudio({ sessionKey: Number(args?.sessionKey), id: String(args?.id ?? ''), denoise: args?.denoise !== false }),
+    );
     ipcMain.on('radio:pushAudio', (evt, rawArgs: RadioPushAudioArgs) => {
       if (!isTrusted(evt) || !rawArgs || typeof rawArgs.key !== 'string' || !rawArgs.pcm) return;
       const pcm =
@@ -420,6 +424,7 @@ export function setupIpc(databaseFile: string, mods: Mods, radio?: RadioService)
         clockSec: typeof rawArgs.clockSec === 'number' && Number.isFinite(rawArgs.clockSec) ? rawArgs.clockSec : 0,
         playheadMs: typeof rawArgs.playheadMs === 'number' && Number.isFinite(rawArgs.playheadMs) ? rawArgs.playheadMs : null,
         lap: typeof rawArgs.lap === 'number' && Number.isFinite(rawArgs.lap) ? rawArgs.lap : null,
+        sessionKey: typeof rawArgs.sessionKey === 'number' && Number.isInteger(rawArgs.sessionKey) ? rawArgs.sessionKey : null,
       });
     });
   }

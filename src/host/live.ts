@@ -3,6 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { Channel, CircuitView, ScheduleView, SessionDataView, SessionInfo } from '../../shared/api';
 import { useEventIndex, type EventIndex } from '../data/catalog';
 import { useAudioChannels, type AudioChannelView } from '../data/audioChannels';
+import { useRadioDrivers, type RadioDriverView } from '../data/radioMonitor';
 import { useSession, type ClockState, type StreamView } from '../data/session';
 import { useCircuit, useSchedule, useSessionData, useSync, type SyncState } from '../data/sessionData';
 import { specFor, type Spec } from '../data/spec';
@@ -30,6 +31,8 @@ export interface Live {
   audio: string | null;
   /** Named audio output channels (built-in `'stream'`, plus `'team_radio'` and any mod channels). */
   audioChannels: Record<string, AudioChannelView>;
+  /** The drivers whose team radio something is listening to, by car number: whether each is loading, listening or speaking. */
+  radio: Record<number, RadioDriverView>;
   /** Master level from 0 to 1. */
   volume: number;
   clock: ClockState;
@@ -81,6 +84,7 @@ export function read(): Live {
     streams,
     audio: audioVideoId,
     audioChannels: useAudioChannels.getState().channels,
+    radio: useRadioDrivers.getState().drivers,
     volume,
     clock,
     layout: useLayout.getState(),
@@ -110,6 +114,7 @@ function subscribe(onChange: () => void): () => void {
   const stops = [
     useSession.subscribe(onChange),
     useAudioChannels.subscribe(onChange),
+    useRadioDrivers.subscribe(onChange),
     useLayout.subscribe(onChange),
     usePointed.subscribe(onChange),
     useTileHeaders.subscribe(onChange),

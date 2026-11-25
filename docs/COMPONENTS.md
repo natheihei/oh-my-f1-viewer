@@ -268,20 +268,31 @@ Any component can show feeds: `video` is just the one that shows one feed and no
 
 ## Team radio
 
-Components backed by `useDriverRadio` (`src/host/radio.ts`) and named audio output channels (`src/host/audioChannels.ts`). Unlike the
-race-only charts, `team_radio` omits `sessions` so it works in practice, qualifying, sprint and race sessions, and stays idle inside
-`<PreviewScope>` with no downloads, streams or channel leases.
+Components built on the team radio hooks (`src/host/radio.ts`): `useDriverRadio` to listen, `useRadioUtterances` to read what was said,
+`useRadioPlayback` and `host.radio.replay` to play it. [HOST.md](HOST.md) lists them. Unlike the race-only charts, `team_radio` omits
+`sessions` so it works in practice, qualifying, sprint and race sessions, and stays idle inside `<PreviewScope>` with no downloads,
+streams or sound.
+
+- **Take only what the view shows.** A list of messages listens and reads, and plays only on a click. A "who's talking" strip listens
+  and never plays. Only a view whose job is to be heard calls `useRadioPlayback`. (2026-11-25.)
+- **Listen to the drivers the view is about, not the field.** Each driver without an onboard on screen is another stream and a denoiser,
+  and the host stops at `MAX_LISTENED_DRIVERS`. A view shows `over_limit` in words when it gets it. (2026-11-25.)
+- **A view about several drivers draws a child per driver,** and the child calls the radio hooks. The parent reads the channel and
+  `live.radio` for what it shows of them together, and sets the title bar. [HOST.md](HOST.md) has the pattern. (2026-11-25.)
+- **Radio that waits has a limit.** A view that queues gives `maxDelaySec`, so a message that waited behind two others is dropped
+  instead of playing half a minute behind the picture. (2026-11-25.)
 
 ### Team radio (`team_radio`)
 
 - **Its question: let me hear this driver's team radio without listening to engine noise.**
 - **Channel coordination, not overlapping chatter.** Multiple `team_radio` tiles share the `'team_radio'` audio output channel
   (`TEAM_RADIO_CHANNEL`, overridable with the optional `channel` prop). While another driver is on air, a speaking driver buffers in
-  memory and shows `QUEUED #N` with whoever holds the channel, then plays cleanly from the start the moment its FIFO lease promotes.
-  While any team radio plays unmuted, the heard video stream automatically ducks (`STREAM_DUCK_FACTOR`).
+  memory and shows `QUEUED #N` with whoever holds the channel, then plays cleanly from the start the moment its turn comes. One that
+  would start more than 20 s behind the picture is dropped. While any team radio plays unmuted, the heard video is turned down
+  (`STREAM_DUCK_FACTOR`).
 - **Two inline toggles, kept with the tile:** `CLEAN` / `RAW` switches between DPDFNet2-denoised voice and raw mono onboard audio;
-  `MUTE` / `MUTED` silences that driver locally (releasing its lease so other drivers aren't blocked) while continuing to show speech
-  detection.
+  `MUTE` / `MUTED` stops this tile playing (`useRadioPlayback` with `enabled: false`, so other drivers aren't kept waiting) while it
+  goes on listening and showing speech.
 - **Voice meter stays flat on engine noise.** A 24-segment square meter lights in ink only when speech is detected or playing.
 - **Size.** Least 300 by 150, fit 420 by 180, shape 2.0: a compact horizontal strip with top status/controls, live meter and queue
   footer.
@@ -707,7 +718,7 @@ Polished 2026-11-13, from the `track_map` proposals 1, 2, 4, 5, 6, 10, 11 and 12
 | The host's overflow check and mark | `src/host/overflow.ts`, `src/host/Grid.tsx` |
 | The size declaration | `src/host/components.ts` |
 | Holding and drawing a video, and its title bar slots | `src/host/Video.tsx` |
-| Named audio output channels, FIFO leasing, and team radio monitoring | `src/host/audioChannels.ts`, `src/host/radio.ts` |
+| Team radio hooks and ops, and named audio output channels | `src/host/radio.ts`, `src/host/radioSlots.ts`, `src/host/audioChannels.ts` |
 | Built-in team radio player component | `src/components/team_radio/main.tsx` |
 | What a component says its title bar shows, and the state it keeps with its tile | `src/host/tile.ts` |
 | Who is fighting whom, and the car ahead | `src/kit/fights.ts` |

@@ -20,7 +20,7 @@ export const INGEST_VERSION = 5;
 
 /** Column types for key columns. Dates and numbers are integers; the rest are text. */
 function keyType(column: string): string {
-  return column === 'row_key' || column === 'team_key' ? 'TEXT' : 'INTEGER';
+  return column === 'row_key' || column === 'team_key' || column === 'utterance_id' ? 'TEXT' : 'INTEGER';
 }
 
 export const quote = (name: string): string => `"${name}"`;

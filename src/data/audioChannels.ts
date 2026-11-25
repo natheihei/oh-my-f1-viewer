@@ -19,6 +19,10 @@ export interface AudioChannelLease {
   channel: string;
   owner: string;
   label?: string;
+  /** The drivers whose radio this is, by car number. */
+  drivers?: number[];
+  /** The team radio message being played or waiting, by its row id, when it has one. */
+  utterance?: string;
   state: 'active' | 'queued';
   /** 0 when active, 1..N when queued. */
   position: number;
@@ -68,6 +72,10 @@ export interface AcquireChannelOptions {
   channel: string;
   owner: string;
   label?: string;
+  drivers?: number[];
+  utterance?: string;
+  /** Take the channel now: whoever holds it loses its lease, and those waiting stay in line behind this one. */
+  preempt?: boolean;
 }
 
 /**
@@ -75,7 +83,7 @@ export interface AcquireChannelOptions {
  * If the channel is free, returns an `active` lease (`position: 0`) immediately;
  * otherwise returns a `queued` lease (`position: 1..N`) that promotes automatically when prior leases release.
  */
-export function acquireChannel({ channel, owner, label }: AcquireChannelOptions): AudioChannelLease {
+export function acquireChannel({ channel, owner, label, drivers, utterance, preempt }: AcquireChannelOptions): AudioChannelLease {
   const name = channel.trim();
   if (!name) throw new Error('Audio channel name cannot be empty.');
   if (name === STREAM_CHANNEL) {
@@ -87,8 +95,9 @@ export function acquireChannel({ channel, owner, label }: AcquireChannelOptions)
 
   useAudioChannels.setState((state) => {
     const existing = ensureChannel(state.channels, name);
-    if (!existing.active) {
-      created = { id, channel: name, owner, ...(label != null ? { label } : {}), state: 'active', position: 0, acquiredAtMs: now, requestedAtMs: now };
+    const about = { ...(label != null ? { label } : {}), ...(drivers ? { drivers } : {}), ...(utterance != null ? { utterance } : {}) };
+    if (!existing.active || preempt) {
+      created = { id, channel: name, owner, ...about, state: 'active', position: 0, acquiredAtMs: now, requestedAtMs: now };
       return {
         channels: {
           ...state.channels,
@@ -100,7 +109,7 @@ export function acquireChannel({ channel, owner, label }: AcquireChannelOptions)
       id,
       channel: name,
       owner,
-      ...(label != null ? { label } : {}),
+      ...about,
       state: 'queued',
       position: existing.queue.length + 1,
       acquiredAtMs: null,

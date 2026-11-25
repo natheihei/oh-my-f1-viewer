@@ -15,6 +15,28 @@ export interface RadioModelStatus {
   error: string | null;
 }
 
+/** One team radio message, as the `radio_utterances` table holds it. Its id stays the same however often it's detected again. */
+export interface RadioUtterance {
+  id: string;
+  driver: number;
+  /** When it started and ended, in UTC milliseconds on the playhead's clock. */
+  startDateMs: number;
+  endDateMs: number;
+  lap: number | null;
+  durationMs: number;
+  /** Its start or end was cut off by a seek, so some of it is missing. */
+  partial: boolean;
+  /** Whether its recording is still in the cache, to play again. */
+  hasAudio: boolean;
+}
+
+export interface RadioUtteranceAudioArgs {
+  sessionKey: number;
+  id: string;
+  /** The denoised voice, or the raw onboard audio. */
+  denoise: boolean;
+}
+
 export interface RadioStartStreamArgs {
   key: string;
   driver: number;
@@ -32,6 +54,8 @@ export interface RadioPushAudioArgs {
   playheadMs: number | null;
   /** Current lap number at this playhead, or null if unknown. */
   lap: number | null;
+  /** The session database's key for the open session, or null while it isn't known. Messages are only stored with one. */
+  sessionKey?: number | null;
 }
 
 export type RadioWorkerEvent =
@@ -44,6 +68,14 @@ export type RadioWorkerEvent =
       clockSec: number;
       playheadMs: number | null;
       lap: number | null;
+      sessionKey?: number | null;
+      /** It began so soon after the stream started or was reset that its opening is probably missing. */
+      partial?: boolean;
+      /**
+       * The message's row id, added by the main process: an existing row's when this is a message heard before,
+       * else a new one. Null when it can't be stored, as when the session's clock isn't known yet.
+       */
+      rowId?: string | null;
     }
   | {
       type: 'speechAudio';
@@ -63,6 +95,16 @@ export type RadioWorkerEvent =
       utteranceId: string;
       clockSec: number;
       playheadMs: number | null;
+      /** Ended by a reset or a stop, not by silence: its end is missing. */
+      cut?: boolean;
+    }
+  | {
+      /** Sent by the main process after `speechEnd`, once the message is matched and stored. `row` is null when it wasn't stored. */
+      type: 'utterance';
+      key: string;
+      driver: number;
+      utteranceId: string;
+      row: RadioUtterance | null;
     }
   | {
       type: 'level';
@@ -86,6 +128,8 @@ export interface RadioApi {
   stopStream(key: string): Promise<void>;
   resetStream(key: string): Promise<void>;
   pushAudio(args: RadioPushAudioArgs): void;
+  /** A stored message's recording as 16 kHz mono, or null when it's no longer kept. */
+  utteranceAudio(args: RadioUtteranceAudioArgs): Promise<Float32Array | null>;
   onEvent(cb: (event: RadioWorkerEvent) => void): () => void;
 }
 

@@ -1,8 +1,8 @@
 # Driver team radio
 
-How OMFV extracts team radio speech from F1 TV onboard streams, suppresses V6 engine noise in real time, coordinates multi-driver audio playback over named audio channels, and exposes everything as composable host building blocks for built-in tiles and agent-built mods.
+How OMFV extracts team radio speech from F1 TV onboard streams, suppresses V6 engine noise in real time, coordinates multi-driver audio playback over named audio channels, keeps each message it hears, and exposes listening, reading and playing as separate host building blocks for built-in tiles and agent-built mods.
 
-This document covers the pre-transcription pipeline: stream acquisition and multiplexing, real-time stereo DSP, neural denoising (`DPDFNet2`), neural speech detection (`TEN VAD`), FIFO channel leasing with automatic stream ducking, buffered low-latency playback, and the built-in `team_radio` component.
+This document covers the pre-transcription pipeline: stream acquisition and multiplexing, real-time stereo DSP, neural denoising (`DPDFNet2`), neural speech detection (`TEN VAD`), FIFO channel leasing with automatic stream ducking, buffered low-latency playback, stored messages and their recordings, and the built-in `team_radio` component. There is no transcription yet.
 
 ## Where it lives
 
@@ -14,13 +14,15 @@ This document covers the pre-transcription pipeline: stream acquisition and mult
 | `electron/radio/pipeline.ts` | Pure, dependency-injected per-driver DSP/ML pipeline: causal denoiser alignment FIFO, 350 ms pre-roll ring buffers, TEN VAD, hysteresis FSM, and `sherpa-onnx-node` factories |
 | `electron/radio/worker.ts` | Isolated Electron `utilityProcess` entry point hosting `RadioPipeline` |
 | `electron/radio/index.ts` | `RadioService` supervisor in main process: spawns/restarts worker, forwards events, handles shutdown |
+| `electron/radio/utterances.ts` | `UtteranceRecorder`: matches each detected message to its row in `radio_utterances`, writes its recording to `<userData>/radio-cache/`, and caps the cache |
 | `electron/ipc.ts`, `electron/preload.ts` | `radio:*` IPC handlers and `window.omfv.radio` preload bridge |
 | `src/data/audioChannels.ts` | Named audio output channel store (`'stream'`, `'team_radio'`, custom mod channels), FIFO lease queue, and stream ducking (`STREAM_DUCK_FACTOR`) |
 | `src/data/radioAudioGraph.ts` | Shared Web Audio `AudioContext`, master/channel gain routing, `<video>`/`<audio>` tap multiplexer, and `omfv-radio-player` playback sinks |
 | `src/data/stream.ts`, `src/data/session.ts` | Onboard team-radio audio track pinning (`tea` / `teamradio`), audio-only Shaka fallback (`disableVideo: true`), and seamless video ↔ audio-only handoff |
-| `src/data/radioMonitor.ts` | Reference-counted per-driver monitor: utterance buffering while queued, fair turn-taking, pause/resume/seek hygiene, drain watchdog |
-| `src/host/audioChannels.ts`, `src/host/radio.ts` | Public host hooks (`useAudioLease`, `useDriverRadio`, `audioChannelSlots`) and `<PreviewScope>` gating |
+| `src/data/radioMonitor.ts` | Reference-counted per-driver monitor: utterance buffering while queued, queue policies, fair turn-taking, the cap on listened drivers, pause/resume/seek hygiene, drain watchdog, and replaying a stored message |
+| `src/host/radio.ts`, `src/host/radioSlots.ts`, `src/host/audioChannels.ts` | The host's surface: `useDriverRadio`, `useRadioLevel`, `useRadioPlayback`, `useRadioUtterances`, `host.radio`, `audioChannelSlots`, channel volume and mute, and `<PreviewScope>` gating |
 | `src/components/team_radio/` | Built-in `team_radio` tile component (`CLEAN`/`RAW` toggle, per-tile `MUTE`, 24-segment voice meter, queue status) |
+| `shared/sessionTables.ts`, `electron/timingdb/store.ts` | The `radio_utterances` table and its reads and writes. [SESSION_DATA.md](SESSION_DATA.md) has its columns and rules |
 
 ---
 
@@ -139,7 +141,7 @@ Models are downloaded lazily the first time a consumer monitors a driver — nev
 
 Opening duplicate F1 TV streams wastes CDN bandwidth and DRM license slots. `SessionRuntime` (`src/data/session.ts`) and `radioMonitor.ts` deduplicate at two levels:
 
-1. **Consumer ref-counting**: Multiple components calling `useDriverRadio(44, ...)` share one `DriverMonitor`, one audio source, and one `utilityProcess` pipeline. Resources tear down automatically when the last enabled consumer releases.
+1. **Consumer ref-counting**: Multiple components calling `useDriverRadio(44)` or `useRadioPlayback(44)` share one `DriverMonitor`, one audio source, and one `utilityProcess` pipeline. Resources tear down automatically when the last enabled consumer releases.
 2. **Video ↔ audio-only multiplexing**: Whenever a non-quiet onboard `<Video>` tile for driver 44 is open, the monitor taps that `<video>` element locally instead of opening a second stream, handing off cleanly in either direction:
 
 ```mermaid
@@ -166,6 +168,8 @@ sequenceDiagram
     SR->>RG: Re-attach tap to a4 (worker stream uninterrupted)
 ```
 
+At most `MAX_LISTENED_DRIVERS` (8) drivers hold a source and a pipeline at once. One past that reports `over_limit` and gets its turn when another is let go: each is a stream from F1 TV unless its onboard is on screen, and a denoiser.
+
 During same-tick video release → re-adopt (`letGo` grace window in `SessionRuntime`), no duplicate audio-only fallback is spawned.
 
 ---
@@ -181,6 +185,7 @@ When `speechStart` fires, playback begins immediately without waiting for `speec
 
 - **Channel free**: The consumer acquires the active lease (`position: 0`) and streams the 350 ms pre-roll followed by live 32 ms chunks into `omfv-radio-player` (a 65 s circular FIFO AudioWorklet with linear `16 kHz → 48 kHz` upsampling and 5 ms fade-in/fade-out ramps to prevent clicks). Typical onset-to-audio latency is **~110–140 ms**.
 - **Channel busy**: Incoming `speechAudio` chunks buffer in memory (capped at 60 s per utterance). The instant the active speaker's `omfv-radio-player` posts `drained` and releases its lease, the next queued driver promotes (~6 ms handoff) and plays from sample 0 of its buffered utterance straight into any still-arriving live chunks.
+- **Queue policy, per consumer**: `queue` (the default) is the above. `skip` lets a message go when the channel is taken. `interrupt` takes the channel at once, and whoever held it stops. With `maxDelaySec`, a message whose turn comes after it would start that far behind the picture is dropped; the built-in tile uses 20 s. Each consumer reports `delaySec`, how far behind the one it's playing started.
 - **Fair turn-taking**: Every consumer releases its lease at the end of each utterance (`speechEnd` + `drained`), then re-queues at the back if another utterance arrived while playing — so one chatty car cannot starve queued drivers.
 - **Drain watchdog**: A bounded timer (4 s–75 s based on buffered duration, paused whenever playback is paused) auto-releases a lease if an `AudioContext` stalls or a `drained` message is missed.
 
@@ -191,21 +196,21 @@ sequenceDiagram
     participant HAM as "team_radio (HAM)"
     participant STR as "Channel 'stream' (F1 LIVE)"
 
-    VER->>CH: acquireChannel('team_radio') on speechStart
+    VER->>CH: takes a turn on 'team_radio' on speechStart
     CH-->>VER: state = 'active' (position 0)
     CH->>STR: Duck stream volume to 35%
     Note over VER: Streams pre-roll + live audio immediately (ON AIR / AUD)
 
-    HAM->>CH: acquireChannel('team_radio') while VER is talking
+    HAM->>CH: asks for a turn while VER is talking
     CH-->>HAM: state = 'queued' (position 1)
     Note over HAM: Shows QUEUED #1 / WAIT · Waiting for VER<br/>Buffers incoming speechAudio chunks in memory
 
     Note over VER: speechEnd + omfv-radio-player posts 'drained'
-    VER->>CH: releaseChannel(verLeaseId)
+    VER->>CH: gives its turn back
     CH-->>HAM: Promoted to state = 'active' (~6 ms)
     Note over HAM: Plays buffered utterance from sample 0 → live → drained
 
-    HAM->>CH: releaseChannel(hamLeaseId)
+    HAM->>CH: gives its turn back
     CH->>STR: Restore stream volume to 100%
 ```
 
@@ -224,9 +229,9 @@ flowchart TD
     end
 
     subgraph HOST["Host Layer (src/host/index.ts = 'omfv')"]
-        H1["useDriverRadio(driver, opts)"]
-        H2["useAudioLease(channel, opts) & audioChannelSlots"]
-        H3["live.audioChannels & host.audio.*Channel*"]
+        H1["useDriverRadio, useRadioLevel, useRadioPlayback"]
+        H2["useRadioUtterances & host.radio"]
+        H3["live.radio, live.audioChannels & host.audio.setChannel*"]
     end
 
     subgraph CORE["Renderer Core (src/data)"]
@@ -247,7 +252,7 @@ flowchart TD
     MOD --> H2
     SHELL --> H3
     H1 --> RM
-    H2 --> AC
+    H2 --> RM
     H3 --> AC
     RM --> AC
     RM --> RG
@@ -261,10 +266,40 @@ flowchart TD
 
 Everything is re-exported from `src/host/index.ts`, emitted into `.types/src/host/index.d.ts` by `npm run build:types`, and documented in `docs/HOST.md`, `docs/COMPONENTS.md`, and `shared/modGuide.ts`:
 
-- **`useDriverRadio(driver, { channel?, play?, denoise?, enabled? })`**: High-level per-driver monitor returning `DriverRadioState` (`status`, `downloadProgress`, `statusDetail`, `error`, `speaking`, `playing`, `queued`, `queuePosition`, `speechProb`, `voiceRms`, `channel`, `muted`). Pass `play: false, channel: null` for silent speech-detection-only widgets.
-- **`useAudioLease(channel, { want, label?, owner? })`**: Declarative FIFO channel lease hook usable independently of driver radio (e.g., custom mod audio alerts).
-- **`live.audioChannels` & `host.audio.{acquireChannel, releaseChannel, setChannelVolume, setChannelMuted}`**: Reactive channel state and imperative host writes.
-- **`audioChannelSlots(source)`**: Maps `DriverRadioState` or `AudioLeaseHandle` into `useTileHeader` slots (`AUD`, `WAIT`, `MUTE`, `LOAD`, `ERR`).
+Listening, reading and playing are separate, so a tile takes only what it shows:
+
+- **Listening.** `useDriverRadio(driver)` holds the driver's monitor and returns `status`, `speaking` and the message in progress. `useRadioLevel(driver)` is the meter. `live.radio` has every listened driver, for the agent and for a view about whoever is talking.
+- **Reading.** `useRadioUtterances({ drivers?, limit? })` and `host.radio.utterances` are the stored messages as of the playhead, and `radio_utterances` is the same rows in SQL.
+- **Playing.** `useRadioPlayback(driver, { channel?, denoise?, policy?, maxDelaySec? })` plays a driver's radio as it happens. `host.radio.replay({ utterance })` plays a stored one again, and `host.radio.skip()` ends what's playing.
+- **Channels.** `live.audioChannels` says who is on each channel and who waits, with `drivers` and `utterance` on each. `host.audio.setChannelVolume` and `setChannelMuted` change one. Nothing public takes a channel: the two ways of playing do, and give it back themselves, so a mod that throws can't leave one held and the video turned down.
+- **`audioChannelSlots(radio, playback)`** maps what the hooks return into `useTileHeader` slots (`AUD`, `WAIT`, `MUTE`, `LOAD`, `ERR`).
+
+A list of one driver's messages, each playable:
+
+```tsx
+function RadioLog({ props }: { props: { driver: number } }) {
+  useDriverRadio(props.driver); // listen, so messages are detected; plays nothing
+  const rows = useRadioUtterances({ drivers: [props.driver], limit: 30 });
+  const onAir = useLive((s) => s.audioChannels.team_radio?.active?.utterance);
+  return rows.map((row) => (
+    <button key={row.id} disabled={!row.hasAudio} onClick={() => host.radio.replay({ utterance: row.id })}>
+      L{row.lap} · {Math.round(row.durationMs / 1000)}s {onAir === row.id ? '▶' : ''}
+    </button>
+  ));
+}
+```
+
+---
+
+## Stored messages
+
+`RadioService` passes each worker event to `UtteranceRecorder` (`electron/radio/utterances.ts`) on its way to the renderer.
+
+- **At `speechStart`** the recorder gives the message a row id, which the renderer gets as `rowId`: the id of the row for that driver the start falls in, if the message was heard before, else a new one made from the driver and the start time. So a message played a second time shows as the same row going on air, not as a new one.
+- **At `speechEnd`** it is matched again with its whole length (`reconcile`) and written: a new row, or over a `partial` row, or dropped because a whole row already holds it. The existing id always survives. [SESSION_DATA.md](SESSION_DATA.md) has the rules.
+- **`partial`** comes from the pipeline: a message that begins within half a second of the pre-roll filling after a start or a reset (`COLD_START_SAMPLES`) is missing its opening, and one ended by a reset or a stop (`cut`) is missing its end. Those are what a seek into or out of a message leaves.
+- **The recording** is both versions, denoised and raw, as 16-bit 16 kHz mono in `<userData>/radio-cache/<session_key>/`: about 2 MB a minute each. `radio:utteranceAudio` reads one back for `host.radio.replay`. This is decrypted F1 TV audio kept on disk, in short clips, never exported.
+- **It needs a session key and a real playhead.** Until the session data is ready, messages play but aren't stored, and `rowId` is null.
 
 ---
 
@@ -273,17 +308,19 @@ Everything is re-exported from `src/host/index.ts`, emitted into `.types/src/hos
 - **No future data**: Audio is tapped strictly from the playing stream at the current playhead.
 - **Seek hygiene**: Seeking resets `omfv-radio-tap`, flushes `omfv-radio-player` buffers, releases active/queued leases, calls `resetStream` in the `utilityProcess` (resetting `DPDFNet2`, `TEN VAD`, alignment/pre-roll buffers, and closing any in-progress utterance), and suppresses `pushAudio` while `handle.status !== 'ready' || handle.video?.seeking` so staggered seeks never bleed pre-seek audio.
 - **Pause/resume**: Pausing playback pauses active `omfv-radio-player` sinks and pauses drain watchdogs; resuming resumes both.
-- **Silent previews (`<PreviewScope>`)**: Both `useDriverRadio` and `useAudioLease` detect preview context and stay `idle` in the suggestion strip — zero streams, zero model downloads, and zero channel leases until the viewer adds the tile.
+- **Stored messages stay behind the playhead**: a row in `radio_utterances` is visible from the message's end, and `host.radio.replay` looks it up as of the playhead, so what an earlier viewing heard can't be listed or played early.
+- **A seek ends a replay**, as it ends live radio.
+- **Silent previews (`<PreviewScope>`)**: `useDriverRadio` and `useRadioPlayback` detect preview context and stay `idle` in the suggestion strip — zero streams, zero model downloads, and no sound until the viewer adds the tile.
 
 ---
 
 ## Extending downstream (e.g., speech-to-text)
 
-`RadioPipeline` in `electron/radio/pipeline.ts` cleanly delineates utterances (`speechStart` → `speechAudio` carrying denoised `pcm` + aligned `rawPcm` → `speechEnd`) with session timing metadata (`clockSec`, `playheadMs`, `lap`). Downstream features such as transcription or highlight clipping can hook directly into the `utilityProcess` utterance lifecycle (accumulating denoised `pcm` per `utteranceId` and emitting events on `RadioWorkerEvent`) without modifying the Web Audio tap, stream multiplexing, or channel-leasing layers.
+`RadioPipeline` in `electron/radio/pipeline.ts` cleanly delineates utterances (`speechStart` → `speechAudio` carrying denoised `pcm` + aligned `rawPcm` → `speechEnd`) with session timing metadata (`clockSec`, `playheadMs`, `lap`). Transcription has a place to land: `UtteranceRecorder` already holds each message's denoised audio and its row, so a transcript is a column on `radio_utterances` written where the row is, and every reader of the table gets it.
 
 ---
 
 ## Verification
 
-- **Unit tests**: `npm run check` covers `electron/radio/models.test.ts`, `electron/radio/pipeline.test.ts`, `src/data/audioChannels.test.ts`, `src/data/radioMonitor.test.ts`, `src/components/team_radio/model.test.ts`, `electron/mods/installed.test.ts`, `src/components/charts.test.ts`, and `tests/layers.test.ts`.
+- **Unit tests**: `npm run check` covers `electron/radio/models.test.ts`, `electron/radio/pipeline.test.ts`, `electron/radio/utterances.test.ts`, `src/host/radio.test.ts`, `src/data/audioChannels.test.ts`, `src/data/radioMonitor.test.ts`, `src/components/team_radio/model.test.ts`, `electron/mods/installed.test.ts`, `src/components/charts.test.ts`, and `tests/layers.test.ts`.
 - **Optional real-audio integration tests**: Set `OMFV_RADIO_TEST_AUDIO_DIR` to a folder containing 48 kHz stereo `sample_engine_only.wav` and `sample_onboard_jargon.wav` (with `dpdfnet2.onnx` and `ten-vad.onnx` in `OMFV_MODELS_DIR` or `~/.cache/omfv-models/radio`) and run `npx vitest run electron/radio/pipeline.test.ts` to verify 0 false positives on pure engine noise and real onboard speech detection.

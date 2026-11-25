@@ -15,9 +15,10 @@ Everything about a session from 2023 onward, in a local SQLite database, read th
 | Lap count | `useLive((s) => s.sessionData.lapCount)` | When a session opens |
 | Circuit: outline, corners, pit loss | `useLive((s) => s.circuit)` | Each time a session opens, from our `omfv-refdata` R2 bucket (with ETag cache). If unhosted or missing an outline, derived on the fly from `location` |
 | `car_data`, `championship_drivers`, `championship_teams`, `drivers`, `intervals`, `lap_summary`, `laps`, `location`, `overtakes`, `pit`, `pit_lane`, `position`, `race_control`, `session_result`, `starting_grid`, `stints`, `track_status`, `weather` | `host.data.sql({ sql, params })`, `useSql(sql, params)` | When a session opens. A live session gets whatever is captured. `drivers` is also in `sessionData` |
+| `radio_utterances` | The same, and `useRadioUtterances`, `host.radio.utterances` | As the app detects each message in a driver's onboard audio, while some tile listens to that driver. See below |
 
 Names match OpenF1, except that all times are UTC milliseconds, and two tables OpenF1 doesn't have: `track_status` is the first that
-doesn't follow its naming, and `lap_summary` is our own (see below). `laps` also has one column of ours, `is_out`. Team radio is left out, on purpose. The calendar comes from F1's season indexes plus F1 TV's
+doesn't follow its naming, and `lap_summary` is our own (see below). `laps` also has one column of ours, `is_out`. F1's own team radio feed, the clips it picks for broadcast, is left out, on purpose; `radio_utterances` is what this app hears for itself (see below). The calendar comes from F1's season indexes plus F1 TV's
 upcoming list, not OpenF1's website API, so it lacks `circuit_type`, images and `is_cancelled`. Upcoming meetings also have no location or circuit
 until they've happened.
 
@@ -95,6 +96,33 @@ With the timing tower (11ms), five such queries together take about 70ms. So it 
 That needed one change: a versioned table now finds each row's newest version from its key's index, then reads only those rows. Reading every
 version took 26ms on that race's 34,000 lap versions, and 7ms now. Before it, the same queries took 37, 24, 29 and 48ms, and the tower 28ms,
 measured on the store directly. The tower is also cheaper for it, so it doesn't use `lap_summary`.
+
+## `radio_utterances`
+
+The one table F1 doesn't fill. [TEAM_RADIO.md](TEAM_RADIO.md) has how a message is detected; `electron/radio/utterances.ts` writes the row
+when it ends, and keeps its recording in the profile's `radio-cache/<session_key>/` folder, as 16 kHz mono, denoised and raw.
+
+| Column | What it holds |
+| --- | --- |
+| `utterance_id` | The row's id. It stays the same however often the message is detected again |
+| `driver_number`, `lap_number` | Whose onboard it was heard on, and the lap the session was on |
+| `date_start`, `date_end`, `duration_ms` | When it was said, on the playhead's clock |
+| `partial` | 1 when a seek cut off its start or its end, so some of it is missing |
+| `has_audio` | 1 while the recording is still in the cache |
+
+- **It has gaps.** A row exists only where some tile was listening to that driver as the playhead passed, in this viewing or an earlier
+  one. No rows doesn't mean nobody spoke.
+- **`visible_from` is the message's end,** so a message shows once the viewer has heard all of it, and one from later than the playhead
+  never does, though it's in the table from an earlier viewing.
+- **A row is where a message sits in the session, not one detection of it.** Seeking back and playing a stretch again detects the same
+  message again, with edges a frame or two apart. A detection is matched to the row for that driver it overlaps, within half a second,
+  and the row's id is kept. A whole detection replaces `partial` rows; a partial one never replaces a whole one; whole rows are otherwise
+  left as they are. A message that starts inside a known row is given that row's id as it starts.
+- **It needs the session's clock.** A message detected before the playhead is a real time is played but not stored.
+- **No ingest touches it.** Its dataset is `local`, so opening the session again, or a new `INGEST_VERSION`, leaves it. A new
+  `SCHEMA_VERSION` drops it with the rest.
+- **The cache is capped at 512 MB.** Past that, whole sessions go, the least recently written first, never the open one, and their rows
+  get `has_audio = 0`. Heard again, a row gets its recording back.
 
 ## `visible_from`
 

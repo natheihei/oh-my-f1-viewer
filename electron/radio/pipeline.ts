@@ -15,6 +15,8 @@ export const SAMPLE_RATE = 16_000;
 export const FRAME_SAMPLES = 512; // 32 ms @ 16 kHz
 export const PRE_ROLL_MS = 350;
 export const PRE_ROLL_SAMPLES = Math.round((PRE_ROLL_MS / 1000) * SAMPLE_RATE); // 5600 samples
+/** A message that begins within this long of the pre-roll filling, after a start or a reset, is marked partial: the detector was cold and its opening is likely missing. */
+export const COLD_START_SAMPLES = SAMPLE_RATE / 2;
 export const ONSET_FRAMES_NORMAL = 3; // ~96 ms
 export const ONSET_FRAMES_CORR = 2; // ~64 ms when stereoCorr > 0.65
 export const STEREO_CORR_BOOST_THRESHOLD = 0.65;
@@ -176,6 +178,9 @@ interface StreamState {
   lastClockSec: number;
   lastPlayheadMs: number | null;
   lastLap: number | null;
+  lastSessionKey: number | null;
+  /** Samples processed since the stream started or was last reset: a message that begins too soon after is missing its opening. */
+  samplesSinceReset: number;
   lastLevelEmitAt: number;
   utteranceSeq: number;
 }
@@ -235,6 +240,8 @@ export class RadioPipeline {
       lastClockSec: 0,
       lastPlayheadMs: null,
       lastLap: null,
+      lastSessionKey: null,
+      samplesSinceReset: 0,
       lastLevelEmitAt: 0,
       utteranceSeq: 0,
     });
@@ -251,6 +258,7 @@ export class RadioPipeline {
     stream.preRollDenoised.clear();
     stream.preRollRaw.clear();
     stream.consecutiveSpeechFrames = 0;
+    stream.samplesSinceReset = 0;
     if (stream.active) {
       const ended = stream.active;
       stream.active = null;
@@ -261,6 +269,7 @@ export class RadioPipeline {
         utteranceId: ended.id,
         clockSec: stream.lastClockSec,
         playheadMs: stream.lastPlayheadMs,
+        cut: true,
       });
     }
   }
@@ -278,6 +287,7 @@ export class RadioPipeline {
         utteranceId: ended.id,
         clockSec: stream.lastClockSec,
         playheadMs: stream.lastPlayheadMs,
+        cut: true,
       });
     }
     stream.denoiser.dispose?.();
@@ -295,6 +305,7 @@ export class RadioPipeline {
     stream.lastClockSec = args.clockSec;
     stream.lastPlayheadMs = args.playheadMs;
     stream.lastLap = args.lap;
+    stream.lastSessionKey = args.sessionKey ?? null;
 
     try {
       // Sample-exact alignment between causal denoiser output and raw PCM.
@@ -339,6 +350,8 @@ export class RadioPipeline {
     const detected = stream.vad.acceptAndDetect(dFrame);
     const frameMs = (dFrame.length / SAMPLE_RATE) * 1000;
     const voiceRms = computeRms(dFrame);
+    const heardBefore = stream.samplesSinceReset;
+    stream.samplesSinceReset += dFrame.length;
 
     if (!stream.active) {
       // Maintain pre-roll ring buffer while idle so onset never clips the first syllable.
@@ -350,7 +363,7 @@ export class RadioPipeline {
         const requiredFrames =
           stereoCorr > this.cfg.stereoCorrThreshold ? this.cfg.onsetFramesCorr : this.cfg.onsetFramesNormal;
         if (stream.consecutiveSpeechFrames >= requiredFrames) {
-          this.beginUtterance(stream, clockSec, playheadMs, lap);
+          this.beginUtterance(stream, clockSec, playheadMs, lap, heardBefore < this.cfg.preRollSamples + COLD_START_SAMPLES);
         }
       } else {
         stream.consecutiveSpeechFrames = 0;
@@ -399,6 +412,7 @@ export class RadioPipeline {
     clockSec: number,
     playheadMs: number | null,
     lap: number | null,
+    partial: boolean,
   ): void {
     const preDenoised = stream.preRollDenoised.snapshot();
     const preRaw = stream.preRollRaw.snapshot();
@@ -429,6 +443,8 @@ export class RadioPipeline {
       clockSec: startedAtSec,
       playheadMs: startedAtMs,
       lap,
+      sessionKey: stream.lastSessionKey,
+      partial,
     });
 
     if (preDenoised.length > 0) {
