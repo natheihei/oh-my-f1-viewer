@@ -37,7 +37,7 @@ Each rule has the date it was decided. One marked **not built yet** is agreed bu
   (2026-11-13, #77. Before, a chart given no drivers picked its own at every render: the top three reshuffled under the viewer,
   and a key such as `speed_ribbon:leader` never said who.)
 - **Driver props are named for what they hold,** so the agent fills them in by name. `src/host/props.ts` has the schemas.
-  - `driver`: the one driver a chart is about. Required: `car_telemetry`, `pit_window`, `speed_ribbon`, `pedal_barcode`.
+  - `driver`: the one driver a chart or view is about. Required: `car_telemetry`, `pit_window`, `speed_ribbon`, `pedal_barcode`, `chase`, `team_radio`.
   - `driver_a`, `driver_b`: the two a comparison is about. Required: `gap_evolution`, where which is which only sets the colours,
     and `sector_table`, where each difference is a's against b's.
   - `drivers`: those to highlight among everyone drawn, a lifted row and a bold code. Optional: `track_map`, `timing_tower`,
@@ -265,6 +265,26 @@ Any component can show feeds: `video` is just the one that shows one feed and no
 - **One driver's onboard, with the car ahead on the road and the interval to it,** in the corner. Within the chase aid, the gap and
   the aid's name are set in ink. The car ahead is worked out from the order each time it changes; the leader shows none.
 - **The driver is a prop,** since who to follow is what the viewer asked for. The title bar names them like any tile about a driver.
+
+## Team radio
+
+Components backed by `useDriverRadio` (`src/host/radio.ts`) and named audio output channels (`src/host/audioChannels.ts`). Unlike the
+race-only charts, `team_radio` omits `sessions` so it works in practice, qualifying, sprint and race sessions, and stays idle inside
+`<PreviewScope>` with no downloads, streams or channel leases.
+
+### Team radio (`team_radio`)
+
+- **Its question: let me hear this driver's team radio without listening to engine noise.**
+- **Channel coordination, not overlapping chatter.** Multiple `team_radio` tiles share the `'team_radio'` audio output channel
+  (`TEAM_RADIO_CHANNEL`, overridable with the optional `channel` prop). While another driver is on air, a speaking driver buffers in
+  memory and shows `QUEUED #N` with whoever holds the channel, then plays cleanly from the start the moment its FIFO lease promotes.
+  While any team radio plays unmuted, the heard video stream automatically ducks (`STREAM_DUCK_FACTOR`).
+- **Two inline toggles, kept with the tile:** `CLEAN` / `RAW` switches between DPDFNet2-denoised voice and raw mono onboard audio;
+  `MUTE` / `MUTED` silences that driver locally (releasing its lease so other drivers aren't blocked) while continuing to show speech
+  detection.
+- **Voice meter stays flat on engine noise.** A 24-segment square meter lights in ink only when speech is detected or playing.
+- **Size.** Least 300 by 150, fit 420 by 180, shape 2.0: a compact horizontal strip with top status/controls, live meter and queue
+  footer.
 
 ## Charts
 
@@ -687,6 +707,8 @@ Polished 2026-11-13, from the `track_map` proposals 1, 2, 4, 5, 6, 10, 11 and 12
 | The host's overflow check and mark | `src/host/overflow.ts`, `src/host/Grid.tsx` |
 | The size declaration | `src/host/components.ts` |
 | Holding and drawing a video, and its title bar slots | `src/host/Video.tsx` |
+| Named audio output channels, FIFO leasing, and team radio monitoring | `src/host/audioChannels.ts`, `src/host/radio.ts` |
+| Built-in team radio player component | `src/components/team_radio/main.tsx` |
 | What a component says its title bar shows, and the state it keeps with its tile | `src/host/tile.ts` |
 | Who is fighting whom, and the car ahead | `src/kit/fights.ts` |
 | The battle and the chase in the real app, with one feed in two tiles and where the sound goes | `scripts/battle-check.mjs` |

@@ -35,9 +35,10 @@ A selector must return a value or an existing reference. Building a new object o
 | `feeds` | `Channel[]` | The feeds the open session offers: `id` (`${contentId}:${channelId ?? 0}`), `kind` (`main`, `onboard`, `data`, `tracker`, `other`), `label` (a driver code like HAM, or the channel name), `title`, and for onboards `driverName`, `driverCode`, `team`, `number` |
 | `streams` | `Record<videoId, StreamView>` | Every video playing: `id`, `feed`, `tile` (the tile it's in, or null in a preview), `quiet` (a preview's, never heard), `status` and `error`. A feed shown in two places is two videos, each its own stream, in the order they started |
 | `audio` | `string \| null` | The one video heard, by its id, or null if none is |
+| `audioChannels` | `Record<string, AudioChannelView>` | Named audio output channels: `name`, `volume` (0 to 1), `muted`, `active` (`AudioChannelLease \| null`) and `queue` (`AudioChannelLease[]`). Built-in `'stream'` (`STREAM_CHANNEL`) mirrors `live.audio`; `'team_radio'` (`TEAM_RADIO_CHANNEL`) and any mod channel coordinate exclusive FIFO leases and automatically duck `'stream'` (`STREAM_DUCK_FACTOR`) while active and audible |
 | `volume` | `number` | Master volume from 0 to 1. It carries over from one session to the next, and the shell saves it across restarts |
 | `clock` | `ClockState` | `timeSec`, `playing`, `buffering`, `live`, `start`/`end` (the range you can seek in), `atLiveEdge`, `wallClockMs` |
-| `headers` | `Record<tileId, TileHeader>` | What each tile's component says its title bar shows, where it says: `label`, `drivers`, `status` (`load`, `sync` or `error`) and `audio` (`on` or `muted`). See `useTileHeader` below |
+| `headers` | `Record<tileId, TileHeader>` | What each tile's component says its title bar shows, where it says: `label`, `drivers`, `status` (`load`, `sync` or `error`) and `audio` (`on`, `queued` or `muted`). See `useTileHeader` below |
 | `layout` | `LayoutState` | `tiles` (each tile's `id`, `component` spec and grid rect, in the order they were added, and its `group` when it was added from a batch of suggestions), `manual` (whether the mouse has moved something), `main` (the id of the tile with the main place in auto-layout, or null) |
 | `pointed` | `string \| null` | The tile the viewer is pointing at from the prompt, by id, which the grid puts in the spotlight: a tile row selected in the mention picker, or a tile's tag under the mouse. See `host.layout.point` |
 | `countdown` | `Countdown \| null` | `title`, `startMs` and `session` while waiting for an upcoming session (see `host.session.open`) |
@@ -207,10 +208,16 @@ All of these act on every stream at once.
 | `setVolume` | `volume: number` (0 to 1) | Sets the master volume. The heard video stays the same |
 | `changeVolumeBy` | `amount: number` | Raises the master volume, or lowers it with a negative number |
 | `toggleMute` | none | Mutes the master volume or restores it. If no video is heard, makes the default one heard: the main feed's oldest, else the oldest |
+| `acquireChannel` | `channel: string`, `owner: string`, `label?: string` | Requests an exclusive FIFO lease on a named audio output channel (any name other than `'stream'`). Returns an `active` lease (`position: 0`) if the channel is free, or a `queued` lease (`position: 1..N`) that promotes in order |
+| `releaseChannel` | `leaseId: string` | Releases an active or queued audio channel lease by id, immediately promoting the next queued consumer if it was active. Returns whether the lease existed |
+| `setChannelVolume` | `channel: string`, `volume: number` (0 to 1) | Sets the relative volume of a named audio channel, multiplied by master volume |
+| `setChannelMuted` | `channel: string`, `muted: boolean` | Mutes or unmutes a named audio channel |
 
 When the heard video stops, the sound moves to the first of: the video that takes it over (a preview becoming its tile, or a
 component drawn again, keeps its video and id); another video of the same feed; a video its tile started in the same moment, the same
-`slot` first, so a tile switching pictures keeps the sound; the main feed's oldest video; none.
+`slot` first, so a tile switching pictures keeps the sound; the main feed's oldest video; none. While any non-`'stream'` channel holds an
+active, unmuted lease with positive volume, the `'stream'` video audio ducks by `STREAM_DUCK_FACTOR` (`0.35`) so team radio or mod audio
+reads clearly over commentary.
 
 ### `host.layout`
 
@@ -352,13 +359,25 @@ These live on the host too, but they aren't ops: they have no schema, and the ag
   from 0. The heard one keeps its mark when its tile has more than one picture. `<Video feed={id} />` holds one and draws it.
 - `streamSlots(...streams)` turns a component's videos into the title bar's slots: the worst status and the sound. Spread it into
   `useTileHeader`.
+- `useAudioLease(channel, { want, label?, owner? })` holds a FIFO exclusive lease on a named audio output channel while `want` is true,
+  and releases it automatically when `want` turns false or the component unmounts. Returns an `AudioLeaseHandle`: `channel`, `state`
+  (`idle`, `queued` or `active`), `queuePosition`, `channelActive`, `channelQueueLength`, `leaseId` and `muted`. Inside a `<PreviewScope>`
+  it stays `idle` and never acquires a lease.
+- `useDriverRadio(driver, { channel?, play?, denoise?, enabled? })` monitors a driver's onboard audio stream for team radio speech,
+  denoising voice (DPDFNet2) and running speech detection (TEN VAD) in a utility process. Multiple tiles monitoring the same driver (or
+  an open onboard `<Video>`) automatically share one stream and one denoiser/VAD pipeline. Returns `DriverRadioState`: `driver`, `status`
+  (`idle`, `no_onboard`, `downloading`, `connecting`, `listening`, `speaking`, `queued`, `error`), `downloadProgress`, `statusDetail`,
+  `error`, `speaking`, `playing`, `queued`, `queuePosition`, `speechProb`, `voiceRms`, `channel` and `muted`. Inside a `<PreviewScope>` it
+  stays `idle` with zero streams, downloads or leases.
+- `audioChannelSlots(source)` turns a `DriverRadioState` or `AudioLeaseHandle` into title bar slots (`status` and `audio`: `'on'`,
+  `'queued'` or `'muted'`), like `streamSlots(...)`. Spread it into `useTileHeader`.
 - `useTileHeader({ label, drivers, status, audio })` says what the tile's title bar shows, for as long as the component is drawn. Each
   field left out comes from the spec, so a component whose content changes as the viewer uses it, like the battle showing whichever
   fight was picked, names what it shows itself. The host draws the bar; build mode's mark and looking ahead stay the host's.
 - `useTileState(key, initial)` is `useState` kept with the tile: a component drawn again, as when its mod is saved, gets back what it
   had. It goes when the tile leaves the grid. `useTilePlace()` says which tile or preview a component is drawn in.
-- `<PreviewScope>` marks the videos inside it as previews: they show their feed and are never heard. The suggestion strip
-  uses it.
+- `<PreviewScope>` marks what is inside as a preview: videos show their feed and are never heard, and `useAudioLease` / `useDriverRadio`
+  stay idle with no streams, downloads or channel leases. The suggestion strip uses it.
 - `<Grid />` draws the layout, showing each tile with the registered component its spec names, along with where a dragged
   suggestion would land. Every tile has an error boundary: a component that throws while drawing shows the error in its own tile, and
   a new version of the component gets a fresh try. A tile whose props lack one its component requires shows what it needs instead

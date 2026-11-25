@@ -290,6 +290,10 @@
   @apply border-ink text-ink;
 }
 
+.tile-slot-queued {
+  @apply border-dim text-ink;
+}
+
 .tile-slot-warn,
 .tile-slot-error {
   @apply border-accent text-accent;

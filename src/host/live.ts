@@ -2,6 +2,7 @@
 import { useSyncExternalStore } from 'react';
 import type { Channel, CircuitView, ScheduleView, SessionDataView, SessionInfo } from '../../shared/api';
 import { useEventIndex, type EventIndex } from '../data/catalog';
+import { useAudioChannels, type AudioChannelView } from '../data/audioChannels';
 import { useSession, type ClockState, type StreamView } from '../data/session';
 import { useCircuit, useSchedule, useSessionData, useSync, type SyncState } from '../data/sessionData';
 import { specFor, type Spec } from '../data/spec';
@@ -27,6 +28,8 @@ export interface Live {
   streams: Record<string, StreamView>;
   /** The one video that's audible, by its id, if any. */
   audio: string | null;
+  /** Named audio output channels (built-in `'stream'`, plus `'team_radio'` and any mod channels). */
+  audioChannels: Record<string, AudioChannelView>;
   /** Master level from 0 to 1. */
   volume: number;
   clock: ClockState;
@@ -77,6 +80,7 @@ export function read(): Live {
     feeds: channels,
     streams,
     audio: audioVideoId,
+    audioChannels: useAudioChannels.getState().channels,
     volume,
     clock,
     layout: useLayout.getState(),
@@ -105,6 +109,7 @@ export function read(): Live {
 function subscribe(onChange: () => void): () => void {
   const stops = [
     useSession.subscribe(onChange),
+    useAudioChannels.subscribe(onChange),
     useLayout.subscribe(onChange),
     usePointed.subscribe(onChange),
     useTileHeaders.subscribe(onChange),

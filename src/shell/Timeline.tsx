@@ -35,6 +35,7 @@ export function Timeline() {
   const audio = useLive((s) => s.audio);
   // While the sync strip is open, the start it's about is marked on the bar.
   const syncStart = useLive((s) => (s.syncStrip.step !== null ? s.syncStrip.startSec : null));
+  const audioChannels = useLive((s) => s.audioChannels);
   const barRef = useRef<HTMLDivElement | null>(null);
   const [dragTime, setDragTime] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -84,7 +85,8 @@ export function Timeline() {
   // Live timelines show distance behind the edge, since the DVR window's start means nothing.
   const position = clock.live ? `-${formatTime(Math.max(0, end - shown))}` : formatTime(shown - start);
   const total = clock.live ? '' : formatTime(span);
-  const muted = volume === 0 || audio == null;
+  const anyChannelAudible = Object.values(audioChannels).some((ch) => ch.active != null && !ch.muted && ch.volume > 0);
+  const muted = volume === 0 || (audio == null && !anyChannelAudible);
   const hoverFraction = hoverTime != null && span > 0 ? (hoverTime - start) / span : null;
   // The tip centres on the pointer, but pins to the bar's ends rather than leave the window.
   const tipShift = hoverFraction == null ? 0 : hoverFraction < 0.04 ? 0 : hoverFraction > 0.96 ? -100 : -50;

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AgentConnectEvent, AgentEvent, AgentToolCall, AgentToolResult, OmfvApi } from '../shared/api';
 import type { BuildState, ModStatus } from '../shared/mods';
+import type { RadioWorkerEvent } from '../shared/radio';
 import type { UpdateState } from '../shared/release';
 
 function subscribe<T>(channel: string, cb: (payload: T) => void): () => void {
@@ -100,6 +101,15 @@ const api: OmfvApi = {
     begin: () => invoke('build:begin'),
     save: () => invoke('build:save'),
     undo: () => invoke('build:undo'),
+  },
+  radio: {
+    status: () => invoke('radio:status'),
+    ensureModels: () => invoke('radio:ensureModels'),
+    startStream: (args) => invoke('radio:startStream', args),
+    stopStream: (key) => invoke('radio:stopStream', key),
+    resetStream: (key) => invoke('radio:resetStream', key),
+    pushAudio: (args) => ipcRenderer.send('radio:pushAudio', args),
+    onEvent: (cb) => subscribe<RadioWorkerEvent>('radio:event', cb),
   },
 };
 

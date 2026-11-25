@@ -67,10 +67,19 @@ export interface StreamOptions {
   clockTime: () => number;
   /** Called on every status change. */
   onChange: () => void;
+  /** Audio-only monitor stream: uses `<audio>` (muted=false, volume=1 for Web Audio PCM extraction) + Shaka disableVideo + team radio audio track. */
+  audioOnly?: boolean;
 }
+
+const TEAM_RADIO_PREFERRED_AUDIO = [
+  { language: 'tea', role: '', label: '' },
+  { language: 'teamradio', role: '', label: '' },
+];
 
 export class StreamHandle {
   readonly video: HTMLVideoElement;
+  readonly media: HTMLMediaElement;
+  readonly audioOnly: boolean;
   status: StreamStatus = 'resolving';
   error: string | null = null;
 
@@ -79,6 +88,14 @@ export class StreamHandle {
   private maxHeight: number | null = null;
   private playback: PlaybackInfo | null = null;
   private recoveries = 0;
+  /**
+   * Optional Web Audio output gate installed by `radioAudioGraph` when a `<video>` element is
+   * multiplexed into `createMediaElementSource`. While installed, the DOM element stays
+   * `muted=false, volume=1` (so the radio tap always receives non-zero PCM) and audible output
+   * is controlled through this gate's `GainNode`.
+   */
+  private audioOutputGate: ((streamBranchGain: number) => void) | null = null;
+  private audioOutputCleanup: (() => void) | null = null;
 
   constructor(
     /** The video's id: one per holder, so a feed shown twice is two of these. */
@@ -86,14 +103,30 @@ export class StreamHandle {
     readonly channel: Channel,
     private readonly options: StreamOptions,
   ) {
-    const video = document.createElement('video');
-    video.muted = true;
-    video.playsInline = true;
-    video.autoplay = false;
-    video.className = 'stream-video';
-    video.dataset.channel = channel.id;
-    video.dataset.video = id;
-    this.video = video;
+    this.audioOnly = options.audioOnly === true;
+    if (this.audioOnly) {
+      const audio = document.createElement('audio');
+      // Start muted until radioAudioGraph connects createMediaElementSource -> GainNode(0),
+      // which then sets muted=false, volume=1 (required for non-zero PCM without ever leaking engine noise).
+      audio.muted = true;
+      audio.volume = 1;
+      audio.autoplay = false;
+      audio.dataset.channel = channel.id;
+      audio.dataset.video = id;
+      audio.dataset.audioOnly = 'true';
+      this.media = audio;
+      this.video = audio as unknown as HTMLVideoElement;
+    } else {
+      const video = document.createElement('video');
+      video.muted = true;
+      video.playsInline = true;
+      video.autoplay = false;
+      video.className = 'stream-video';
+      video.dataset.channel = channel.id;
+      video.dataset.video = id;
+      this.media = video;
+      this.video = video;
+    }
   }
 
   private setStatus(status: StreamStatus, error: string | null = null): void {
@@ -111,6 +144,25 @@ export class StreamHandle {
     if (this.status !== 'syncing') return;
     this.recoveries = 0;
     this.setStatus('ready');
+  }
+
+  /** Installs or clears a Web Audio output gate (and optional destroy cleanup) for multiplexed video elements. */
+  setAudioOutputGate(gate: ((streamBranchGain: number) => void) | null, cleanup?: (() => void) | null): void {
+    this.audioOutputGate = gate;
+    if (cleanup !== undefined) this.audioOutputCleanup = cleanup;
+  }
+
+  /** Applies heard/volume state either via the Web Audio output gate (when multiplexed) or directly on the DOM element. */
+  setAudioOutput(heard: boolean, effectiveVolume: number, streamBranchGain: number): void {
+    if (this.audioOnly) return;
+    if (this.audioOutputGate) {
+      this.video.muted = false;
+      this.video.volume = 1;
+      this.audioOutputGate(heard ? streamBranchGain : 0);
+    } else {
+      this.video.muted = !heard;
+      this.video.volume = effectiveVolume;
+    }
   }
 
   get hasMedia(): boolean {
@@ -212,7 +264,8 @@ export class StreamHandle {
         liveSync: { enabled: false },
         retryParameters: RETRY,
       },
-      manifest: { retryParameters: RETRY },
+      manifest: { retryParameters: RETRY, ...(this.audioOnly ? { disableVideo: true } : {}) },
+      ...(this.audioOnly || this.channel.kind === 'onboard' ? { preferredAudio: TEAM_RADIO_PREFERRED_AUDIO } : {}),
       abr: { restrictions: { maxHeight: this.maxHeight ?? Infinity } },
       drm: {
         retryParameters: RETRY,
@@ -340,6 +393,7 @@ export class StreamHandle {
 
   /** Cap quality to what the tile can show, so a small onboard does not pull 1080p. */
   setDisplayHeight(px: number): void {
+    if (this.audioOnly) return;
     const tiers = [360, 540, 720, 1080];
     const want = Math.ceil(px * (window.devicePixelRatio || 1));
     const cap = tiers.find((t) => t >= want) ?? Infinity;
@@ -376,6 +430,14 @@ export class StreamHandle {
   destroy(): void {
     if (this.destroyed) return;
     this.destroyed = true;
+    this.audioOutputGate = null;
+    const cleanup = this.audioOutputCleanup;
+    this.audioOutputCleanup = null;
+    try {
+      cleanup?.();
+    } catch {
+      // Already disconnected.
+    }
     const { video, player } = this;
     this.player = null;
     try {

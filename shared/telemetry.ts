@@ -37,6 +37,7 @@ export const BUILT_IN_TILES = [
   'race_status',
   'sector_table',
   'speed_ribbon',
+  'team_radio',
   'timing_tower',
   'track_map',
   'tyre_deg',
