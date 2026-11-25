@@ -40,4 +40,4 @@ Read the one that covers what you're changing. [README.md](README.md) has how to
 | [STATUS.md](docs/STATUS.md) | What's verified on real sessions, what isn't, known issues, and what's deferred |
 | [PI_DURABLE.md](docs/PI_DURABLE.md) | Why the agent moved from pi-coding-agent to pi-durable, what each part became, and what changed |
 | [CAPTIONS.md](docs/CAPTIONS.md) | Research for a deferred feature: F1 TV's commentary caption tracks, by season. Captions contain the race |
-| [TEAM_RADIO.md](docs/TEAM_RADIO.md) | Driver team radio pre-transcription design: onboard stream multiplexing, stereo DSP worklets, DPDFNet2 denoising, TEN VAD detection, named audio channels with FIFO ducking, and host primitives |
+| [TEAM_RADIO.md](docs/TEAM_RADIO.md) | Team radio: how it's detected in the onboard audio and denoised, audio channels and taking turns, the messages it stores and their recordings, and the host's hooks and ops for listening, reading and playing |

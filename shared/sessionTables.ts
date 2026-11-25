@@ -16,7 +16,8 @@ export type RowTable =
 
 export interface TableDefinition {
   name: RowTable;
-  dataset: Dataset;
+  /** Which ingest fills it, and clears it to fill it again. `local` is what this app made itself: no ingest touches it. */
+  dataset: Dataset | 'local';
   /** Columns making a row unique within a session. Must never be null. */
   key: string[];
   /** Everything else. A type of '' keeps whatever's stored, for columns that can hold a number or text. */
@@ -134,6 +135,27 @@ export const TABLES: TableDefinition[] = [
     },
     versioned: false,
     hidden: ['row_key'],
+  },
+  {
+    // Written by electron/radio/utterances.ts, not by a processor: what this app heard on a driver's onboard.
+    name: 'radio_utterances',
+    dataset: 'local',
+    key: ['utterance_id'],
+    columns: {
+      driver_number: 'INTEGER',
+      date_start: 'INTEGER',
+      date_end: 'INTEGER',
+      lap_number: 'INTEGER',
+      duration_ms: 'INTEGER',
+      partial: 'INTEGER',
+      has_audio: 'INTEGER',
+    },
+    versioned: false,
+    booleans: ['partial', 'has_audio'],
+    about:
+      "Team radio messages this app detected on a driver's onboard audio, one row each, shown once the message has ended. " +
+      'It only holds what was heard while a tile was listening to that driver, so it has gaps: an empty result does not mean nobody spoke. ' +
+      'partial is 1 when the start or end was cut off by a seek. has_audio is 1 while the recording is still kept. There is no transcript.',
   },
   {
     name: 'pit',

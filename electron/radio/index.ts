@@ -13,7 +13,9 @@ import type {
   RadioStartStreamArgs,
   RadioWorkerEvent,
 } from '../../shared/radio';
+import type { RadioUtteranceAudioArgs } from '../../shared/radio';
 import { defaultModelsDir, RadioModelManager } from './models';
+import { UtteranceRecorder, type UtteranceIndex } from './utterances';
 import type { WorkerCommand } from './worker';
 
 export interface RadioServiceOptions {
@@ -29,14 +31,49 @@ export class RadioService {
   private worker: UtilityProcess | null = null;
   private activeStreams = new Map<string, RadioStartStreamArgs>();
   private shuttingDown = false;
+  private readonly cacheDir: string;
+  /** Stores what's detected. Null until the session database is attached, and then nothing is kept. */
+  private recorder: UtteranceRecorder | null = null;
 
   constructor(opts: RadioServiceOptions) {
     this.sendEvent = opts.sendEvent;
     this.workerPath = opts.workerPath ?? path.join(__dirname, 'worker.js');
+    this.cacheDir = path.join(opts.userDataDir, 'radio-cache');
     this.models = new RadioModelManager({
       modelsDir: defaultModelsDir(opts.userDataDir),
       onStatus: (status) => this.sendEvent({ type: 'status', status }),
     });
+  }
+
+  /** Gives the service somewhere to keep messages: the session database's `radio_utterances` table. */
+  attachIndex(index: UtteranceIndex): void {
+    this.recorder = new UtteranceRecorder({ dir: this.cacheDir, index });
+  }
+
+  utteranceAudio(args: RadioUtteranceAudioArgs): Promise<Float32Array | null> {
+    return this.recorder?.audioOf(args.sessionKey, args.id, args.denoise) ?? Promise.resolve(null);
+  }
+
+  /** Passes a worker's event on to the renderer, recording messages on the way. */
+  private onWorkerEvent(event: RadioWorkerEvent): void {
+    const recorder = this.recorder;
+    switch (event.type) {
+      case 'speechStart':
+        this.sendEvent({ ...event, rowId: recorder?.start(event) ?? null });
+        return;
+      case 'speechAudio':
+        recorder?.audio(event);
+        this.sendEvent(event);
+        return;
+      case 'speechEnd': {
+        this.sendEvent(event);
+        const { key, driver, utteranceId } = event;
+        void (recorder?.end(event) ?? Promise.resolve(null)).then((row) => this.sendEvent({ type: 'utterance', key, driver, utteranceId, row }));
+        return;
+      }
+      default:
+        this.sendEvent(event);
+    }
   }
 
   status(): RadioModelStatus {
@@ -81,6 +118,7 @@ export class RadioService {
 
   pushAudio(args: RadioPushAudioArgs): void {
     if (!this.worker || !this.activeStreams.has(args.key)) return;
+    if (args.sessionKey != null) void this.recorder?.prepare(args.sessionKey);
     this.post({ type: 'pushAudio', args });
   }
 
@@ -120,7 +158,7 @@ export class RadioService {
     });
     child.on('message', (msg: unknown) => {
       if (msg && typeof msg === 'object' && 'type' in msg) {
-        this.sendEvent(msg as RadioWorkerEvent);
+        this.onWorkerEvent(msg as RadioWorkerEvent);
       }
     });
     child.on('exit', (code) => {

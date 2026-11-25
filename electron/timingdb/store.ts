@@ -19,6 +19,7 @@ import {
   type SqlTableInfo,
   type SyncMark,
 } from '../../shared/sessionData';
+import type { RadioUtterance } from '../../shared/radio';
 import type { Emission } from './processors';
 import {
   asOfSql,
@@ -276,6 +277,42 @@ export class TimingStore {
     for (const table of TABLES) {
       if (table.dataset === dataset) this.statement(`DELETE FROM t_${table.name} WHERE session_key = ?`).run(sessionKey);
     }
+  }
+
+  // --- Team radio, which this app detects itself ---
+
+  /** Every message stored for a session, whatever the playhead: for matching a new detection to its row. */
+  radioUtterances(sessionKey: number): RadioUtterance[] {
+    const rows = this.statement(
+      'SELECT utterance_id, driver_number, date_start, date_end, lap_number, duration_ms, partial, has_audio FROM t_radio_utterances WHERE session_key = ? ORDER BY date_start',
+    ).all(sessionKey) as Array<Record<string, number | string | null>>;
+    return rows.map((row) => ({
+      id: String(row.utterance_id),
+      driver: Number(row.driver_number),
+      startDateMs: Number(row.date_start),
+      endDateMs: Number(row.date_end),
+      lap: row.lap_number === null ? null : Number(row.lap_number),
+      durationMs: Number(row.duration_ms),
+      partial: row.partial === 1,
+      hasAudio: row.has_audio === 1,
+    }));
+  }
+
+  /** Writes a message, over the row with its id if there is one. It shows once the playhead passes its end. */
+  putRadioUtterance(sessionKey: number, row: RadioUtterance): void {
+    this.statement(
+      `INSERT OR REPLACE INTO t_radio_utterances (session_key, meeting_key, utterance_id, driver_number, date_start, date_end, lap_number, duration_ms, partial, has_audio, visible_from)
+       VALUES (?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(sessionKey, row.id, row.driver, row.startDateMs, row.endDateMs, row.lap, row.durationMs, row.partial ? 1 : 0, row.hasAudio ? 1 : 0, row.endDateMs);
+  }
+
+  deleteRadioUtterances(sessionKey: number, ids: string[]): void {
+    for (const id of ids) this.statement('DELETE FROM t_radio_utterances WHERE session_key = ? AND utterance_id = ?').run(sessionKey, id);
+  }
+
+  /** Marks a session's recordings as gone, once the cache has dropped them. */
+  dropRadioAudio(sessionKey: number): void {
+    this.statement('UPDATE t_radio_utterances SET has_audio = 0 WHERE session_key = ?').run(sessionKey);
   }
 
   // --- What has been ingested ---

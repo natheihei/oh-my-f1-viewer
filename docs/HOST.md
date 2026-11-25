@@ -35,7 +35,8 @@ A selector must return a value or an existing reference. Building a new object o
 | `feeds` | `Channel[]` | The feeds the open session offers: `id` (`${contentId}:${channelId ?? 0}`), `kind` (`main`, `onboard`, `data`, `tracker`, `other`), `label` (a driver code like HAM, or the channel name), `title`, and for onboards `driverName`, `driverCode`, `team`, `number` |
 | `streams` | `Record<videoId, StreamView>` | Every video playing: `id`, `feed`, `tile` (the tile it's in, or null in a preview), `quiet` (a preview's, never heard), `status` and `error`. A feed shown in two places is two videos, each its own stream, in the order they started |
 | `audio` | `string \| null` | The one video heard, by its id, or null if none is |
-| `audioChannels` | `Record<string, AudioChannelView>` | Named audio output channels: `name`, `volume` (0 to 1), `muted`, `active` (`AudioChannelLease \| null`) and `queue` (`AudioChannelLease[]`). Built-in `'stream'` (`STREAM_CHANNEL`) mirrors `live.audio`; `'team_radio'` (`TEAM_RADIO_CHANNEL`) and any mod channel coordinate exclusive FIFO leases and automatically duck `'stream'` (`STREAM_DUCK_FACTOR`) while active and audible |
+| `audioChannels` | `Record<string, AudioChannelView>` | Named audio output channels: `name`, `volume` (0 to 1), `muted`, `active` and `queue`. Each plays one thing at a time. What's playing and each one waiting says `owner`, `label`, `drivers` (car numbers) and `utterance` (the team radio message's id, when it has one), so a tile can mark the row on air without holding anything. Built-in `'stream'` (`STREAM_CHANNEL`) mirrors `live.audio`; `'team_radio'` (`TEAM_RADIO_CHANNEL`) and any other name carry team radio, and turn `'stream'` down (`STREAM_DUCK_FACTOR`) while they play |
+| `radio` | `Record<number, RadioDriverView>` | The drivers whose team radio something is listening to, by car number: `status` (`no_onboard`, `loading`, `listening`, `over_limit`, `error`), `speaking`, `utterance` (the message in progress, by its id) and `error`. A driver nobody listens to isn't in it |
 | `volume` | `number` | Master volume from 0 to 1. It carries over from one session to the next, and the shell saves it across restarts |
 | `clock` | `ClockState` | `timeSec`, `playing`, `buffering`, `live`, `start`/`end` (the range you can seek in), `atLiveEdge`, `wallClockMs` |
 | `headers` | `Record<tileId, TileHeader>` | What each tile's component says its title bar shows, where it says: `label`, `drivers`, `status` (`load`, `sync` or `error`) and `audio` (`on`, `queued` or `muted`). See `useTileHeader` below |
@@ -208,16 +209,27 @@ All of these act on every stream at once.
 | `setVolume` | `volume: number` (0 to 1) | Sets the master volume. The heard video stays the same |
 | `changeVolumeBy` | `amount: number` | Raises the master volume, or lowers it with a negative number |
 | `toggleMute` | none | Mutes the master volume or restores it. If no video is heard, makes the default one heard: the main feed's oldest, else the oldest |
-| `acquireChannel` | `channel: string`, `owner: string`, `label?: string` | Requests an exclusive FIFO lease on a named audio output channel (any name other than `'stream'`). Returns an `active` lease (`position: 0`) if the channel is free, or a `queued` lease (`position: 1..N`) that promotes in order |
-| `releaseChannel` | `leaseId: string` | Releases an active or queued audio channel lease by id, immediately promoting the next queued consumer if it was active. Returns whether the lease existed |
 | `setChannelVolume` | `channel: string`, `volume: number` (0 to 1) | Sets the relative volume of a named audio channel, multiplied by master volume |
 | `setChannelMuted` | `channel: string`, `muted: boolean` | Mutes or unmutes a named audio channel |
 
 When the heard video stops, the sound moves to the first of: the video that takes it over (a preview becoming its tile, or a
 component drawn again, keeps its video and id); another video of the same feed; a video its tile started in the same moment, the same
-`slot` first, so a tile switching pictures keeps the sound; the main feed's oldest video; none. While any non-`'stream'` channel holds an
-active, unmuted lease with positive volume, the `'stream'` video audio ducks by `STREAM_DUCK_FACTOR` (`0.35`) so team radio or mod audio
-reads clearly over commentary.
+`slot` first, so a tile switching pictures keeps the sound; the main feed's oldest video; none. While any other channel is playing,
+unmuted and above zero, the `'stream'` video is turned down by `STREAM_DUCK_FACTOR` (`0.35`) so team radio reads clearly over commentary.
+
+Nothing here takes a channel. What plays on one comes from `useRadioPlayback` and `host.radio.replay`, which take the turn and give it
+back themselves, so a component that throws or is drawn again can't leave a channel held.
+
+### `host.radio`
+
+Team radio is detected in the onboard audio, for the drivers some tile is listening to (`useDriverRadio`, below). [TEAM_RADIO.md](TEAM_RADIO.md)
+has how.
+
+| Op | Args | What it does |
+| --- | --- | --- |
+| `utterances` | `drivers?: number[]`, `sinceDateMs?: number`, `limit?: number` (default 50) | A query. The messages detected so far at the frame on screen, oldest first: `id`, `driver`, `startDateMs`, `endDateMs`, `lap`, `durationMs`, `partial`, `hasAudio`. The same rows as the `radio_utterances` table |
+| `replay` | `utterance: string`, `channel?: string`, `denoise?: boolean`, `policy?: 'interrupt' \| 'queue'` | Plays a stored message again on a channel (default `'team_radio'`), cutting in on what's playing unless `policy` is `'queue'`. Fails for a message later than the frame on screen, and for one whose recording the cache has dropped. A seek ends it |
+| `skip` | `channel?: string` | Ends whatever the channel is playing, so the next one waiting starts. Returns whether anything was playing |
 
 ### `host.layout`
 
@@ -359,25 +371,47 @@ These live on the host too, but they aren't ops: they have no schema, and the ag
   from 0. The heard one keeps its mark when its tile has more than one picture. `<Video feed={id} />` holds one and draws it.
 - `streamSlots(...streams)` turns a component's videos into the title bar's slots: the worst status and the sound. Spread it into
   `useTileHeader`.
-- `useAudioLease(channel, { want, label?, owner? })` holds a FIFO exclusive lease on a named audio output channel while `want` is true,
-  and releases it automatically when `want` turns false or the component unmounts. Returns an `AudioLeaseHandle`: `channel`, `state`
-  (`idle`, `queued` or `active`), `queuePosition`, `channelActive`, `channelQueueLength`, `leaseId` and `muted`. Inside a `<PreviewScope>`
-  it stays `idle` and never acquires a lease.
-- `useDriverRadio(driver, { channel?, play?, denoise?, enabled? })` monitors a driver's onboard audio stream for team radio speech,
-  denoising voice (DPDFNet2) and running speech detection (TEN VAD) in a utility process. Multiple tiles monitoring the same driver (or
-  an open onboard `<Video>`) automatically share one stream and one denoiser/VAD pipeline. Returns `DriverRadioState`: `driver`, `status`
-  (`idle`, `no_onboard`, `downloading`, `connecting`, `listening`, `speaking`, `queued`, `error`), `downloadProgress`, `statusDetail`,
-  `error`, `speaking`, `playing`, `queued`, `queuePosition`, `speechProb`, `voiceRms`, `channel` and `muted`. Inside a `<PreviewScope>` it
-  stays `idle` with zero streams, downloads or leases.
-- `audioChannelSlots(source)` turns a `DriverRadioState` or `AudioLeaseHandle` into title bar slots (`status` and `audio`: `'on'`,
-  `'queued'` or `'muted'`), like `streamSlots(...)`. Spread it into `useTileHeader`.
+- `useDriverRadio(driver, { enabled? })` listens to a driver's onboard for team radio while the component is drawn, and plays nothing.
+  It returns `status` (`idle`, `no_onboard`, `loading`, `listening`, `over_limit`, `error`), `speaking`, `utterance` (the message in
+  progress, by its id), `error`, and `loadingDetail` and `downloadProgress` while loading. Everything listening to one driver shares one
+  stream and one detector, and an onboard already on screen is used instead of a second stream. At most `MAX_LISTENED_DRIVERS` (8) are
+  listened to at once, and one past that says `over_limit` until another is let go.
+- `useRadioLevel(driver)` is a listened driver's meter: `speechProb` and `voiceRms`, each 0 to 1, about eleven times a second. It's
+  apart from `useDriverRadio` so only the meter draws again that often.
+- `useRadioPlayback(driver, { channel?, denoise?, policy?, maxDelaySec?, enabled? })` plays a driver's radio as it happens, and listens
+  for it. `policy` says what happens when they speak while the channel is taken: `queue` (the default) keeps the message and plays it in
+  turn, `skip` lets it go, `interrupt` cuts in. `maxDelaySec` drops a waiting message once it would start that far behind the picture.
+  It returns `channel`, `state` (`idle`, `queued`, `playing`), `queuePosition`, `delaySec` (how far behind the picture the one playing
+  started) and `muted`.
+- `useRadioUtterances({ drivers?, limit? })` is the messages heard so far, oldest first, as of the playhead: the newest `limit` (default
+  50). A message appears once it has ended. It reads `radio_utterances` through `useSql`, so it holds what was detected in earlier
+  viewings of the session too, and nothing later than the frame on screen.
+- **Several drivers from one component.** The radio hooks take one driver, and a hook can't be called in a loop, so a component about
+  a list of drivers draws one child per driver, keyed by the driver, and the child holds the hooks:
+
+  ```tsx
+  function DriverRadio({ driver }: { driver: number }) {
+    const playback = useRadioPlayback(driver, { policy: 'queue', maxDelaySec: 20 });
+    const level = useRadioLevel(driver);
+    return <Row driver={driver} state={playback.state} position={playback.queuePosition} level={level} />;
+  }
+
+  const RadioWall = ({ props }: { props: { drivers: number[] } }) => props.drivers.map((d) => <DriverRadio key={d} driver={d} />);
+  ```
+
+  The children take turns on the channel by themselves, and one whose driver leaves the list stops listening and gives up its turn.
+  The parent reads who is on air and who waits from `live.audioChannels`, and who is speaking from `live.radio`, not from its
+  children, and it alone calls `useTileHeader`. A child may return `null`. It costs the same as a hook taking a list would: the
+  stream and the denoiser are per driver, however many callers there are.
+- `audioChannelSlots(radio, playback)` turns what `useDriverRadio` and `useRadioPlayback` return into title bar slots (`status`, and
+  `audio`: `'on'`, `'queued'` or `'muted'`), like `streamSlots(...)`. Spread it into `useTileHeader`.
 - `useTileHeader({ label, drivers, status, audio })` says what the tile's title bar shows, for as long as the component is drawn. Each
   field left out comes from the spec, so a component whose content changes as the viewer uses it, like the battle showing whichever
   fight was picked, names what it shows itself. The host draws the bar; build mode's mark and looking ahead stay the host's.
 - `useTileState(key, initial)` is `useState` kept with the tile: a component drawn again, as when its mod is saved, gets back what it
   had. It goes when the tile leaves the grid. `useTilePlace()` says which tile or preview a component is drawn in.
-- `<PreviewScope>` marks what is inside as a preview: videos show their feed and are never heard, and `useAudioLease` / `useDriverRadio`
-  stay idle with no streams, downloads or channel leases. The suggestion strip uses it.
+- `<PreviewScope>` marks what is inside as a preview: videos show their feed and are never heard, and `useDriverRadio` and
+  `useRadioPlayback` stay idle with no streams, downloads or sound. The suggestion strip uses it.
 - `<Grid />` draws the layout, showing each tile with the registered component its spec names, along with where a dragged
   suggestion would land. Every tile has an error boundary: a component that throws while drawing shows the error in its own tile, and
   a new version of the component gets a fresh try. A tile whose props lack one its component requires shows what it needs instead

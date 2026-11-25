@@ -21,6 +21,7 @@ export const SQL_TABLES = [
   'pit_lane',
   'position',
   'race_control',
+  'radio_utterances',
   'session_result',
   'starting_grid',
   'stints',

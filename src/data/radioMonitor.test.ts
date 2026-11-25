@@ -134,7 +134,11 @@ const {
   __triggerPlayStateForTest,
   __triggerSeekForTest,
   acquireDriverMonitor,
+  MAX_LISTENED_DRIVERS,
+  replayUtterance,
+  skipChannel,
   useRadioConsumerStore,
+  useRadioDrivers,
 } = await import('./radioMonitor');
 
 const READY_STATUS: RadioModelStatus = {
@@ -230,6 +234,7 @@ let startStreamCalls: Parameters<RadioApi['startStream']>[0][];
 let stopStreamCalls: string[];
 let resetStreamCalls: string[];
 let ensureModelCallCount: number;
+let replayAudio: Float32Array | null;
 
 function snapshot(id: string) {
   return useRadioConsumerStore.getState().snapshots[id];
@@ -246,6 +251,7 @@ beforeEach(() => {
   stopStreamCalls = [];
   resetStreamCalls = [];
   ensureModelCallCount = 0;
+  replayAudio = null;
 
   const listeners = new Set<(event: RadioWorkerEvent) => void>();
   emitWorkerEvent = (event) => {
@@ -268,6 +274,7 @@ beforeEach(() => {
       resetStreamCalls.push(key);
     }),
     pushAudio: vi.fn(),
+    utteranceAudio: vi.fn(async () => replayAudio),
     onEvent: (cb) => {
       listeners.add(cb);
       return () => listeners.delete(cb);
@@ -780,5 +787,183 @@ describe('radioMonitor', () => {
       vi.advanceTimersByTime(1);
       expect(audioCleanupCalled).toBe(true);
     });
+  });
+});
+
+describe('radioMonitor: policies, rows, the cap and replay', () => {
+  const start = (driver: number, id: string, clockSec = 500, rowId: string | null = null) =>
+    emitWorkerEvent({ type: 'speechStart', key: `driver:100:${driver}`, driver, utteranceId: id, clockSec, playheadMs: null, lap: 18, rowId });
+  const audio = (driver: number, id: string, pcm = new Float32Array([0.1, 0.2])) =>
+    emitWorkerEvent({ type: 'speechAudio', key: `driver:100:${driver}`, driver, utteranceId: id, pcm, rawPcm: pcm });
+  const end = (driver: number, id: string) =>
+    emitWorkerEvent({ type: 'speechEnd', key: `driver:100:${driver}`, driver, utteranceId: id, clockSec: 505, playheadMs: null });
+  const channel = () => useAudioChannels.getState().channels[TEAM_RADIO_CHANNEL];
+
+  it('lets a message go under `skip` when the channel is taken', async () => {
+    const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: true });
+    const ver = acquireDriverMonitor(3, { owner: 'tile-ver', label: 'VER', play: true, policy: 'skip' });
+    await flushMicrotasks();
+
+    start(44, 'u-ham');
+    audio(44, 'u-ham');
+    start(3, 'u-ver');
+    audio(3, 'u-ver');
+    end(3, 'u-ver');
+    await flushMicrotasks();
+
+    expect(channel().queue).toHaveLength(0);
+    expect(snapshot(ver.id)).toMatchObject({ playing: false, queued: false });
+
+    end(44, 'u-ham');
+    sinks[0].drain();
+    await flushMicrotasks();
+    expect(channel().active).toBeNull();
+    expect(sinks).toHaveLength(1);
+
+    ham.release();
+    ver.release();
+  });
+
+  it('cuts in under `interrupt`, and the one cut off stops', async () => {
+    const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: true });
+    const ver = acquireDriverMonitor(3, { owner: 'tile-ver', label: 'VER', play: true, policy: 'interrupt' });
+    await flushMicrotasks();
+
+    start(44, 'u-ham');
+    audio(44, 'u-ham');
+    await flushMicrotasks();
+    expect(channel().active?.owner).toBe('tile-ham');
+
+    start(3, 'u-ver', 501, '3-1000');
+    audio(3, 'u-ver');
+    await flushMicrotasks();
+
+    expect(channel().active).toMatchObject({ owner: 'tile-ver', drivers: [3], utterance: '3-1000' });
+    expect(snapshot(ham.id)).toMatchObject({ playing: false, queued: false });
+    expect(sinks[0].flushedCount).toBeGreaterThan(0);
+    expect(snapshot(ver.id)).toMatchObject({ playing: true, utterance: '3-1000' });
+
+    ham.release();
+    ver.release();
+  });
+
+  it('drops a queued message that would start further behind the picture than maxDelaySec', async () => {
+    const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: true });
+    const ver = acquireDriverMonitor(3, { owner: 'tile-ver', label: 'VER', play: true, maxDelaySec: 20 });
+    await flushMicrotasks();
+
+    start(44, 'u-ham');
+    audio(44, 'u-ham');
+    start(3, 'u-ver', 501);
+    audio(3, 'u-ver');
+    end(3, 'u-ver');
+    await flushMicrotasks();
+    expect(snapshot(ver.id)).toMatchObject({ queued: true });
+
+    // HAM talks for half a minute: by the time VER's turn comes, its message is 29 s old.
+    useSession.setState({ clock: { ...useSession.getState().clock, timeSec: 530 } });
+    end(44, 'u-ham');
+    sinks[0].drain();
+    await flushMicrotasks();
+
+    expect(channel().active).toBeNull();
+    expect(snapshot(ver.id)).toMatchObject({ playing: false, queued: false });
+    expect(sinks.slice(1).every((sink) => sink.startedCount === 0)).toBe(true);
+
+    ham.release();
+    ver.release();
+  });
+
+  it('reports how late a queued message starts', async () => {
+    const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: true });
+    const ver = acquireDriverMonitor(3, { owner: 'tile-ver', label: 'VER', play: true, maxDelaySec: 20 });
+    await flushMicrotasks();
+    start(44, 'u-ham');
+    audio(44, 'u-ham');
+    start(3, 'u-ver', 501);
+    audio(3, 'u-ver');
+    await flushMicrotasks();
+
+    useSession.setState({ clock: { ...useSession.getState().clock, timeSec: 509 } });
+    end(44, 'u-ham');
+    sinks[0].drain();
+    await flushMicrotasks();
+    expect(snapshot(ver.id)).toMatchObject({ playing: true, delaySec: 8 });
+
+    ham.release();
+    ver.release();
+  });
+
+  it('publishes each listened driver for live.radio, and takes it away when nobody listens', async () => {
+    const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: false, channel: null });
+    await flushMicrotasks();
+    expect(useRadioDrivers.getState().drivers[44]).toMatchObject({ driver: 44, status: 'listening', speaking: false, utterance: null });
+
+    start(44, 'u-ham', 500, '44-5000');
+    expect(useRadioDrivers.getState().drivers[44]).toMatchObject({ speaking: true, utterance: '44-5000' });
+    end(44, 'u-ham');
+    expect(useRadioDrivers.getState().drivers[44]).toMatchObject({ speaking: false, utterance: null });
+
+    ham.release();
+    expect(useRadioDrivers.getState().drivers[44]).toBeUndefined();
+  });
+
+  it('refuses a driver past the cap, and lets it in when another is let go', async () => {
+    const extra = Array.from({ length: MAX_LISTENED_DRIVERS + 1 }, (_, i) => onboard(`D${i}`, `Driver ${i}`, 'Team', 60 + i));
+    useSession.setState({ channels: [...channels, ...extra] });
+    const handles = extra.map((c) => acquireDriverMonitor(c.number!, { owner: `tile-${c.number}`, play: false, channel: null }));
+    await flushMicrotasks();
+
+    const last = handles[handles.length - 1];
+    expect(acquiredFeeds).toHaveLength(MAX_LISTENED_DRIVERS);
+    expect(snapshot(last.id)).toMatchObject({ status: 'over_limit' });
+
+    handles[0].release();
+    await flushMicrotasks();
+    expect(acquiredFeeds).toHaveLength(MAX_LISTENED_DRIVERS + 1);
+    expect(snapshot(last.id).status).not.toBe('over_limit');
+
+    for (const handle of handles.slice(1)) handle.release();
+  });
+
+  it('plays a stored message again, cutting in, and lets the channel go when it has drained', async () => {
+    const row = { id: '44-5000', driver: 44, startDateMs: 5000, endDateMs: 7000, lap: 3, durationMs: 2000, partial: false, hasAudio: true };
+    replayAudio = new Float32Array(40_000).fill(0.2);
+
+    expect(await replayUtterance({ sessionKey: 9, row, label: 'HAM' })).toBe(true);
+    await flushMicrotasks();
+
+    expect(radioApi.utteranceAudio).toHaveBeenCalledWith({ sessionKey: 9, id: '44-5000', denoise: true });
+    expect(channel().active).toMatchObject({ drivers: [44], utterance: '44-5000', label: 'HAM' });
+    expect(sinks[0].startedCount).toBe(1);
+    expect(sinks[0].pushed.reduce((sum, chunk) => sum + chunk.length, 0)).toBe(40_000);
+    expect(sinks[0].endedCount).toBe(1);
+
+    sinks[0].drain();
+    expect(channel().active).toBeNull();
+    expect(sinks[0].destroyed).toBe(true);
+  });
+
+  it('says a replay failed when the recording is gone, and takes no lease', async () => {
+    const row = { id: '44-5000', driver: 44, startDateMs: 5000, endDateMs: 7000, lap: 3, durationMs: 2000, partial: false, hasAudio: true };
+    expect(await replayUtterance({ sessionKey: 9, row })).toBe(false);
+    expect(channel()?.active ?? null).toBeNull();
+  });
+
+  it('ends a replay on a seek, and skipChannel ends what is playing', async () => {
+    const row = { id: '44-5000', driver: 44, startDateMs: 5000, endDateMs: 7000, lap: 3, durationMs: 2000, partial: false, hasAudio: true };
+    replayAudio = new Float32Array(16_000).fill(0.2);
+    await replayUtterance({ sessionKey: 9, row });
+    await flushMicrotasks();
+    __triggerSeekForTest(100);
+    expect(channel().active).toBeNull();
+    expect(sinks[0].destroyed).toBe(true);
+
+    await replayUtterance({ sessionKey: 9, row });
+    await flushMicrotasks();
+    expect(skipChannel()).toBe(true);
+    expect(channel().active).toBeNull();
+    expect(sinks[1].destroyed).toBe(true);
+    expect(skipChannel()).toBe(false);
   });
 });

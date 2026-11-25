@@ -103,6 +103,15 @@ This one needs only the F1 TV sign-in, and puts a mod in the mods folder of an O
 node scripts/mods-check.mjs /tmp/mods-check
 ```
 
+This one needs only the F1 TV sign-in. It listens to team radio on the grid before a replay race's start, with the volume at 0, and
+waits for someone to speak, which can take minutes. It checks the cap on listened drivers, that a message is stored in
+`radio_utterances` and can be played again, that it keeps its row when the stretch is played a second time, and that it's hidden before
+its time: see [TEAM_RADIO.md](TEAM_RADIO.md). The speech models download on first use unless `~/.cache/omfv-models/radio` has them:
+
+```bash
+npm run build:electron && node scripts/radio-check.mjs /tmp/radio-check
+```
+
 This one needs only the F1 TV sign-in. It reads the usage counts a dev build logs, and checks the ones a session, its tiles and
 the `/` commands produce, and that `/settings-usage off` stops them: see [TELEMETRY.md](TELEMETRY.md):
 

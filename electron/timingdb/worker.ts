@@ -5,6 +5,7 @@
  */
 import { parentPort, workerData } from 'node:worker_threads';
 import { setImmediate as yieldNow } from 'node:timers/promises';
+import type { RadioUtterance } from '../../shared/radio';
 import type { SessionResultEntry, StartingGridEntry, SyncMark } from '../../shared/sessionData';
 import { ingestResults, ingestTelemetry, ingestTiming, LiveCapture, type FeedFiles, type LiveBackfillData, type LiveRecord } from './ingest';
 import type { SessionMeta } from './processors';
@@ -58,6 +59,10 @@ const operations = {
     liveGeneration++;
     capture = null;
   },
+  radioUtterances: (sessionKey: number) => store.radioUtterances(sessionKey),
+  putRadioUtterance: (sessionKey: number, row: RadioUtterance) => store.putRadioUtterance(sessionKey, row),
+  deleteRadioUtterances: (sessionKey: number, ids: string[]) => store.deleteRadioUtterances(sessionKey, ids),
+  dropRadioAudio: (sessionKey: number) => store.dropRadioAudio(sessionKey),
   saveSchedule: (schedule: Parameters<TimingStore['saveSchedule']>[0]) => store.saveSchedule(schedule),
   schedule: () => store.schedule(),
   saveCircuit: (circuit: Parameters<TimingStore['saveCircuit']>[0]) => store.saveCircuit(circuit),

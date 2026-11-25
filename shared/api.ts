@@ -234,6 +234,8 @@ export type {
   RadioModelStatus,
   RadioPushAudioArgs,
   RadioStartStreamArgs,
+  RadioUtterance,
+  RadioUtteranceAudioArgs,
   RadioWorkerEvent,
 } from './radio';
 

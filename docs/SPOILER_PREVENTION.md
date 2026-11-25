@@ -44,6 +44,11 @@ Protection comes in layers, from the data up. Each one assumes the layer above i
 
 Reading the whole session takes `host.data.sql({ asOf: 'session' })`, asked for by name. The host doesn't check who's calling: policy belongs to the caller.
 
+Team radio follows the same rule. It's detected in the audio at the playhead, so nothing is heard early, but `radio_utterances` keeps
+what an earlier viewing heard, which can be later than the frame on screen now. Its rows are visible from each message's end, so the
+table, `useRadioUtterances` and `host.radio.utterances` hold nothing past the playhead, and `host.radio.replay` looks the message up as
+of the playhead before playing it.
+
 ## What the agent is given
 
 Nothing that reaches the agent by default says how a session went:

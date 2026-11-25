@@ -14,13 +14,22 @@
  * - Seek handling: flushes sinks, drops pending utterances, and resets worker denoiser/VAD.
  */
 import { create } from 'zustand';
-import type { RadioApi, RadioModelStatus, RadioWorkerEvent } from '../../shared/radio';
+import type { RadioApi, RadioModelStatus, RadioUtterance, RadioWorkerEvent } from '../../shared/radio';
 import { INITIAL_RADIO_MODEL_STATUS } from '../../shared/radio';
 import { acquireChannel, findLease, releaseChannel, TEAM_RADIO_CHANNEL, useAudioChannels } from './audioChannels';
 import { attachStreamTap, createPlaybackSink, type AudioTapHandle, type RadioPlaybackSink } from './radioAudioGraph';
 import { sessionControl, useSession } from './session';
 import { useSessionData } from './sessionData';
 import type { StreamHandle, StreamStatus } from './stream';
+
+/**
+ * How many drivers can be listened to at once. Each one without an onboard on screen is another stream
+ * from F1 TV, and each runs its own denoiser, about a twelfth of a core. Past this, a driver reports `over_limit`.
+ */
+export const MAX_LISTENED_DRIVERS = 8;
+
+/** What a playing consumer does when its driver speaks while the channel is taken. */
+export type RadioQueuePolicy = 'queue' | 'skip' | 'interrupt';
 
 /** Cap buffered utterance audio at 60 seconds (16 kHz mono). */
 const MAX_UTTERANCE_SAMPLES = 16_000 * 60;
@@ -33,6 +42,7 @@ export type DriverRadioStatus =
   | 'listening'
   | 'speaking'
   | 'queued'
+  | 'over_limit'
   | 'error';
 
 export interface DriverRadioState {
@@ -57,6 +67,27 @@ export interface DriverRadioState {
   channel: string | null;
   /** Whether output is muted (master volume 0, channel muted/0, or no channel). */
   muted: boolean;
+  /** The message this driver is in the middle of, by its row id. Null between messages, and for one that can't be stored. */
+  utterance: string | null;
+  /** How many seconds behind the picture the message this consumer is playing started. Null when it isn't playing. */
+  delaySec: number | null;
+}
+
+/** One listened driver, as `live.radio` holds it. */
+export interface RadioDriverView {
+  driver: number;
+  status: 'no_onboard' | 'loading' | 'listening' | 'over_limit' | 'error';
+  speaking: boolean;
+  /** The message in progress, by its row id, when it has one. */
+  utterance: string | null;
+  error: string | null;
+}
+
+export interface RadioLevel {
+  /** Latest speech probability, 0 to 1. */
+  speechProb: number;
+  /** Latest denoised voice level, 0 to 1. */
+  voiceRms: number;
 }
 
 export interface DriverRadioConsumerOptions {
@@ -72,6 +103,10 @@ export interface DriverRadioConsumerOptions {
   denoise?: boolean;
   /** Whether monitoring is active. Default `true`. */
   enabled?: boolean;
+  /** What to do when the driver speaks while the channel is taken. Default `'queue'`. */
+  policy?: RadioQueuePolicy;
+  /** Drop a waiting message once it would start this many seconds behind the picture. Null, the default, never drops. */
+  maxDelaySec?: number | null;
 }
 
 export interface DriverRadioConsumerHandle {
@@ -95,6 +130,8 @@ export function emptyDriverRadioState(driver: number | null, channel: string | n
     voiceRms: 0,
     channel,
     muted: false,
+    utterance: null,
+    delaySec: null,
   };
 }
 
@@ -124,6 +161,10 @@ interface UtteranceChunk {
 
 interface UtteranceBuffer {
   id: string;
+  /** Its row in `radio_utterances`, when it can be stored. */
+  rowId: string | null;
+  /** The session clock where it started, for telling how late it plays. */
+  startClockSec: number;
   chunks: UtteranceChunk[];
   totalSamples: number;
   ended: boolean;
@@ -138,6 +179,9 @@ interface ConsumerPlayback {
   play: boolean;
   denoise: boolean;
   enabled: boolean;
+  policy: RadioQueuePolicy;
+  maxDelaySec: number | null;
+  delaySec: number | null;
 
   sink: RadioPlaybackSink | null;
   sinkPromise: Promise<RadioPlaybackSink | null> | null;
@@ -170,6 +214,10 @@ interface DriverMonitor {
   workerStartGen: number;
   workerError: string | null;
   speaking: boolean;
+  /** The row id of the message in progress. */
+  currentRowId: string | null;
+  /** Refused its stream and detector, because too many drivers are listened to already. */
+  overLimit: boolean;
   speechProb: number;
   voiceRms: number;
   utterances: Map<string, UtteranceBuffer>;
@@ -181,10 +229,18 @@ export const useRadioConsumerStore = create<{ snapshots: Record<string, DriverRa
   snapshots: {},
 }));
 
+/** Every listened driver, for `live.radio`. */
+export const useRadioDrivers = create<{ drivers: Record<number, RadioDriverView> }>(() => ({ drivers: {} }));
+
+/** Each listened driver's meter values. Kept apart because they change about eleven times a second. */
+export const useRadioLevels = create<{ levels: Record<number, RadioLevel> }>(() => ({ levels: {} }));
+
 let modelStatus: RadioModelStatus = { ...INITIAL_RADIO_MODEL_STATUS };
 const monitors = new Map<number, DriverMonitor>();
 const consumersById = new Map<string, ConsumerPlayback>();
 let nextConsumerId = 0;
+/** True while a closing session's monitors are torn down, so none is given the room another leaves. */
+let closing = false;
 let wired = false;
 let radioEventUnsub: (() => void) | null = null;
 let wiredRadioApi: RadioApi | null = null;
@@ -221,6 +277,8 @@ function computeConsumerSnapshot(monitor: DriverMonitor, c: ConsumerPlayback): D
   let status: DriverRadioStatus;
   if (!monitor.feedId) {
     status = 'no_onboard';
+  } else if (monitor.overLimit) {
+    status = 'over_limit';
   } else if (error) {
     status = 'error';
   } else if (needsModelDownload) {
@@ -251,6 +309,8 @@ function computeConsumerSnapshot(monitor: DriverMonitor, c: ConsumerPlayback): D
     voiceRms: monitor.voiceRms,
     channel: c.channel,
     muted,
+    utterance: monitor.currentRowId,
+    delaySec: playing ? c.delaySec : null,
   };
 }
 
@@ -273,7 +333,9 @@ function publishConsumer(monitor: DriverMonitor, c: ConsumerPlayback): void {
       prev.speechProb === next.speechProb &&
       prev.voiceRms === next.voiceRms &&
       prev.channel === next.channel &&
-      prev.muted === next.muted
+      prev.muted === next.muted &&
+      prev.utterance === next.utterance &&
+      prev.delaySec === next.delaySec
     ) {
       return state;
     }
@@ -281,8 +343,34 @@ function publishConsumer(monitor: DriverMonitor, c: ConsumerPlayback): void {
   });
 }
 
+function driverView(monitor: DriverMonitor): RadioDriverView {
+  const error = monitor.streamError ?? monitor.workerError ?? (modelStatus.state === 'failed' ? modelStatus.error : null);
+  const loading =
+    (modelStatus.state === 'downloading' && !modelStatus.vadReady) || !monitor.workerStarted || (monitor.streamStatus !== null && monitor.streamStatus !== 'ready');
+  const status: RadioDriverView['status'] = !monitor.feedId ? 'no_onboard' : monitor.overLimit ? 'over_limit' : error ? 'error' : loading ? 'loading' : 'listening';
+  return { driver: monitor.driver, status, speaking: monitor.speaking, utterance: monitor.currentRowId, error: status === 'error' ? error : null };
+}
+
+/** Keeps `live.radio` to the drivers someone is listening to. */
+function publishDriver(monitor: DriverMonitor): void {
+  const listened = monitors.get(monitor.driver) === monitor && anyEnabledConsumer(monitor);
+  useRadioDrivers.setState((state) => {
+    const prev = state.drivers[monitor.driver];
+    if (!listened) {
+      if (!prev) return state;
+      const drivers = { ...state.drivers };
+      delete drivers[monitor.driver];
+      return { drivers };
+    }
+    const next = driverView(monitor);
+    if (prev && prev.status === next.status && prev.speaking === next.speaking && prev.utterance === next.utterance && prev.error === next.error) return state;
+    return { drivers: { ...state.drivers, [monitor.driver]: next } };
+  });
+}
+
 function publishMonitor(monitor: DriverMonitor): void {
   for (const c of monitor.consumers.values()) publishConsumer(monitor, c);
+  publishDriver(monitor);
 }
 
 function publishAllMonitors(): void {
@@ -338,6 +426,7 @@ function ensureSink(monitor: DriverMonitor, c: ConsumerPlayback): void {
       if (!useSession.getState().clock.playing) sink.pause();
       // If lease became active while sink was initializing, pump buffered chunks now!
       flushActiveUtteranceToSink(monitor, c);
+      publishConsumer(monitor, c);
       return sink;
     })
     .catch((err) => {
@@ -363,6 +452,7 @@ function resetConsumerPlayback(monitor: DriverMonitor, c: ConsumerPlayback): voi
   clearDrainTimer(c);
   c.drainGraceMs = 0;
   c.sink?.flush();
+  c.delaySec = null;
   c.activeUtteranceId = null;
   c.pendingUtterances = [];
   c.sentChunkIdx = 0;
@@ -375,6 +465,7 @@ function resetConsumerPlayback(monitor: DriverMonitor, c: ConsumerPlayback): voi
 function finishActiveUtterance(monitor: DriverMonitor, c: ConsumerPlayback): void {
   clearDrainTimer(c);
   c.drainGraceMs = 0;
+  c.delaySec = null;
   c.activeUtteranceId = null;
   c.sentChunkIdx = 0;
   c.endSignaled = false;
@@ -405,6 +496,13 @@ function flushActiveUtteranceToSink(monitor: DriverMonitor, c: ConsumerPlayback)
   }
 
   if (!c.startedPlaying) {
+    // How far behind the picture this starts: about half a second straight away, more after waiting its turn.
+    const delaySec = Math.max(0, useSession.getState().clock.timeSec - buf.startClockSec);
+    if (c.maxDelaySec != null && delaySec > c.maxDelaySec) {
+      finishActiveUtterance(monitor, c);
+      return;
+    }
+    c.delaySec = delaySec;
     c.startedPlaying = true;
     c.sink.start();
     if (!useSession.getState().clock.playing) c.sink.pause();
@@ -459,10 +557,14 @@ function pumpConsumerPlayback(monitor: DriverMonitor, c: ConsumerPlayback): void
 
   // Ensure a FIFO channel lease exists.
   if (!c.leaseId) {
+    const rowId = monitor.utterances.get(c.activeUtteranceId)?.rowId;
     const lease = acquireChannel({
       channel: c.channel,
       owner: c.owner,
       label: c.label,
+      drivers: [monitor.driver],
+      ...(rowId != null ? { utterance: rowId } : {}),
+      preempt: c.policy === 'interrupt',
     });
     c.leaseId = lease.id;
     c.leaseActive = lease.state === 'active';
@@ -474,6 +576,7 @@ function pumpConsumerPlayback(monitor: DriverMonitor, c: ConsumerPlayback): void
 }
 
 function handleChannelStateChanged(): void {
+  for (const replay of [...replays]) replay.advance();
   for (const monitor of monitors.values()) {
     let anyChanged = false;
     for (const c of monitor.consumers.values()) {
@@ -485,7 +588,10 @@ function handleChannelStateChanged(): void {
           c.activeUtteranceId = null;
           c.startedPlaying = false;
           c.endSignaled = false;
+          c.delaySec = null;
+          clearDrainTimer(c);
           c.sink?.flush();
+          gcUtterances(monitor);
           anyChanged = true;
         } else {
           const nowActive = lease.state === 'active';
@@ -512,6 +618,9 @@ function handleWorkerEvent(event: RadioWorkerEvent): void {
     return;
   }
 
+  // The stored row is read back through SQL, which runs again within the second.
+  if (event.type === 'utterance') return;
+
   const monitor = [...monitors.values()].find((m) => m.key === event.key);
   if (!monitor) return;
 
@@ -519,9 +628,12 @@ function handleWorkerEvent(event: RadioWorkerEvent): void {
     case 'speechStart': {
       monitor.workerError = null;
       monitor.speaking = true;
+      monitor.currentRowId = event.rowId ?? null;
       if (!monitor.utterances.has(event.utteranceId)) {
         monitor.utterances.set(event.utteranceId, {
           id: event.utteranceId,
+          rowId: event.rowId ?? null,
+          startClockSec: event.clockSec,
           chunks: [],
           totalSamples: 0,
           ended: false,
@@ -529,6 +641,8 @@ function handleWorkerEvent(event: RadioWorkerEvent): void {
       }
       for (const c of monitor.consumers.values()) {
         if (c.enabled && c.play && c.channel) {
+          // `skip` lets a message go when the channel is taken, by this consumer's last one included.
+          if (c.policy === 'skip' && useAudioChannels.getState().channels[c.channel]?.active) continue;
           if (c.activeUtteranceId !== event.utteranceId && !c.pendingUtterances.includes(event.utteranceId)) {
             c.pendingUtterances.push(event.utteranceId);
           }
@@ -541,7 +655,7 @@ function handleWorkerEvent(event: RadioWorkerEvent): void {
     case 'speechAudio': {
       let buf = monitor.utterances.get(event.utteranceId);
       if (!buf) {
-        buf = { id: event.utteranceId, chunks: [], totalSamples: 0, ended: false };
+        buf = { id: event.utteranceId, rowId: null, startClockSec: useSession.getState().clock.timeSec, chunks: [], totalSamples: 0, ended: false };
         monitor.utterances.set(event.utteranceId, buf);
       }
       if (buf.totalSamples < MAX_UTTERANCE_SAMPLES && event.pcm.length > 0) {
@@ -557,6 +671,7 @@ function handleWorkerEvent(event: RadioWorkerEvent): void {
     }
     case 'speechEnd': {
       monitor.speaking = false;
+      monitor.currentRowId = null;
       const buf = monitor.utterances.get(event.utteranceId);
       if (buf) buf.ended = true;
       for (const c of monitor.consumers.values()) {
@@ -572,6 +687,8 @@ function handleWorkerEvent(event: RadioWorkerEvent): void {
       monitor.speechProb = event.speechProb;
       monitor.voiceRms = event.voiceRms;
       monitor.speaking = event.speaking;
+      if (!event.speaking) monitor.currentRowId = null;
+      useRadioLevels.setState((state) => ({ levels: { ...state.levels, [monitor.driver]: { speechProb: event.speechProb, voiceRms: event.voiceRms } } }));
       publishMonitor(monitor);
       break;
     }
@@ -622,6 +739,7 @@ function attachMonitorToStream(monitor: DriverMonitor, handle: StreamHandle | nu
         clockSec: clock.timeSec,
         playheadMs: sd.state === 'ready' ? sd.playheadMs : null,
         lap: sd.state === 'ready' ? (sd.lapCount?.current ?? null) : null,
+        sessionKey: sd.state === 'ready' ? sd.sessionKey : null,
       });
     })
     .then((tap) => {
@@ -646,6 +764,17 @@ function syncWorkerAndStream(monitor: DriverMonitor): void {
     teardownMonitorResources(monitor);
     publishMonitor(monitor);
     return;
+  }
+
+  // Past the cap, a driver gets no stream or detector until another is let go.
+  if (!monitor.monitorAcquired) {
+    let held = 0;
+    for (const other of monitors.values()) if (other.monitorAcquired) held += 1;
+    monitor.overLimit = held >= MAX_LISTENED_DRIVERS;
+    if (monitor.overLimit) {
+      publishMonitor(monitor);
+      return;
+    }
   }
 
   // Acquire shared audio source (reuses an open onboard <video> tile if present, else audio-only Shaka fallback).
@@ -716,6 +845,7 @@ function teardownMonitorResources(monitor: DriverMonitor): void {
   monitor.tap?.detach();
   monitor.tap = null;
 
+  const released = monitor.monitorAcquired;
   if (monitor.monitorAcquired && monitor.feedId) {
     monitor.monitorAcquired = false;
     deps.releaseAudioMonitor(monitor.feedId);
@@ -731,17 +861,36 @@ function teardownMonitorResources(monitor: DriverMonitor): void {
   monitor.workerStartGen += 1;
   monitor.workerStarting = false;
   monitor.speaking = false;
+  monitor.currentRowId = null;
+  monitor.overLimit = false;
   monitor.speechProb = 0;
   monitor.voiceRms = 0;
   monitor.utterances.clear();
+  useRadioLevels.setState((state) => {
+    if (!(monitor.driver in state.levels)) return state;
+    const levels = { ...state.levels };
+    delete levels[monitor.driver];
+    return { levels };
+  });
+  if (released) admitWaiting();
+}
+
+/** Gives a driver that was over the cap its stream, once there's room. */
+function admitWaiting(): void {
+  if (closing) return;
+  for (const other of monitors.values()) {
+    if (other.overLimit && anyEnabledConsumer(other)) syncWorkerAndStream(other);
+  }
 }
 
 function handleSeek(_newClockSec: number): void {
+  for (const replay of [...replays]) replay.cancel();
   const api = deps.getRadioApi();
   for (const monitor of monitors.values()) {
     monitor.tap?.reset();
     monitor.workerError = null;
     monitor.speaking = false;
+    monitor.currentRowId = null;
     monitor.speechProb = 0;
     monitor.voiceRms = 0;
     monitor.utterances.clear();
@@ -756,6 +905,7 @@ function handleSeek(_newClockSec: number): void {
 }
 
 function handlePlayState(playing: boolean): void {
+  for (const replay of replays) replay.setPlaying(playing);
   for (const monitor of monitors.values()) {
     for (const c of monitor.consumers.values()) {
       if (!c.sink || !c.startedPlaying) continue;
@@ -771,6 +921,8 @@ function handlePlayState(playing: boolean): void {
 }
 
 function handleSessionClose(): void {
+  closing = true;
+  for (const replay of [...replays]) replay.cancel();
   for (const monitor of monitors.values()) {
     for (const c of monitor.consumers.values()) {
       resetConsumerPlayback(monitor, c);
@@ -779,6 +931,7 @@ function handleSessionClose(): void {
     monitor.feedId = null;
     publishMonitor(monitor);
   }
+  closing = false;
 }
 
 function ensureRadioApiSubscription(): void {
@@ -852,6 +1005,8 @@ function getOrCreateMonitor(driver: number, sessionId: number): DriverMonitor {
     workerStartGen: 0,
     workerError: null,
     speaking: false,
+    currentRowId: null,
+    overLimit: false,
     speechProb: 0,
     voiceRms: 0,
     utterances: new Map(),
@@ -881,6 +1036,9 @@ export function acquireDriverMonitor(driver: number, options: DriverRadioConsume
     play: options.play ?? false,
     denoise: options.denoise ?? true,
     enabled: options.enabled ?? true,
+    policy: options.policy ?? 'queue',
+    maxDelaySec: options.maxDelaySec ?? null,
+    delaySec: null,
     sink: null,
     sinkPromise: null,
     leaseId: null,
@@ -911,6 +1069,8 @@ export function acquireDriverMonitor(driver: number, options: DriverRadioConsume
       if (next.play !== undefined) consumer.play = next.play;
       if (next.denoise !== undefined) consumer.denoise = next.denoise;
       if (next.enabled !== undefined) consumer.enabled = next.enabled;
+      if (next.policy !== undefined) consumer.policy = next.policy;
+      if (next.maxDelaySec !== undefined) consumer.maxDelaySec = next.maxDelaySec;
 
       if (consumer.channel !== prevChannel) {
         if (consumer.channel && consumer.sink) consumer.sink.setChannel(consumer.channel);
@@ -937,13 +1097,127 @@ export function acquireDriverMonitor(driver: number, options: DriverRadioConsume
         return { snapshots };
       });
       if (monitor.consumers.size === 0) {
-        teardownMonitorResources(monitor);
         monitors.delete(monitor.driver);
+        teardownMonitorResources(monitor);
+        publishDriver(monitor);
       } else {
         syncWorkerAndStream(monitor);
       }
     },
   };
+}
+
+// --- Playing a stored message again ---
+
+interface Replay {
+  /** Starts it once its lease is active, and ends it if the lease is gone. */
+  advance(): void;
+  setPlaying(playing: boolean): void;
+  cancel(): void;
+}
+
+const replays = new Set<Replay>();
+/** The player takes audio a second at a time. */
+const REPLAY_CHUNK_SAMPLES = 16_000;
+
+export interface ReplayOptions {
+  sessionKey: number;
+  row: RadioUtterance;
+  channel?: string;
+  /** The denoised voice (the default) or the raw onboard audio. */
+  denoise?: boolean;
+  /** `interrupt`, the default, cuts in on whatever is playing. `queue` waits its turn. */
+  policy?: 'interrupt' | 'queue';
+  label?: string;
+}
+
+/**
+ * Plays a stored message on a channel: takes the lease, plays the recording and lets the lease go when
+ * it has drained. Resolves to false when the recording is no longer kept. A seek ends it.
+ */
+export async function replayUtterance(options: ReplayOptions): Promise<boolean> {
+  ensureGlobalSubscriptions();
+  const api = deps.getRadioApi();
+  if (!api) return false;
+  const { row, sessionKey } = options;
+  const channel = options.channel?.trim() || TEAM_RADIO_CHANNEL;
+  const pcm = await api.utteranceAudio({ sessionKey, id: row.id, denoise: options.denoise !== false });
+  if (!pcm || pcm.length === 0) return false;
+
+  const lease = acquireChannel({
+    channel,
+    owner: `replay:${row.id}`,
+    label: options.label,
+    drivers: [row.driver],
+    utterance: row.id,
+    preempt: options.policy !== 'queue',
+  });
+  let sink: RadioPlaybackSink | null = null;
+  let started = false;
+  let done = false;
+  let watchdog: ReturnType<typeof setTimeout> | null = null;
+  const watchdogMs = Math.ceil((pcm.length / 16_000) * 1000) + 4_000;
+
+  const arm = () => {
+    if (watchdog) clearTimeout(watchdog);
+    watchdog = useSession.getState().clock.playing ? setTimeout(() => replay.cancel(), watchdogMs) : null;
+  };
+  const replay: Replay = {
+    advance() {
+      if (done) return;
+      const now = findLease(lease.id);
+      if (!now) {
+        replay.cancel();
+        return;
+      }
+      if (now.state !== 'active' || started) return;
+      started = true;
+      void deps
+        .createSink(channel, () => replay.cancel())
+        .then((made) => {
+          if (done) {
+            made.destroy();
+            return;
+          }
+          sink = made;
+          made.start();
+          if (!useSession.getState().clock.playing) made.pause();
+          for (let at = 0; at < pcm.length; at += REPLAY_CHUNK_SAMPLES) made.pushChunk(pcm.subarray(at, at + REPLAY_CHUNK_SAMPLES));
+          made.endOfUtterance();
+          arm();
+        })
+        .catch(() => replay.cancel());
+    },
+    setPlaying(playing) {
+      if (!sink) return;
+      if (playing) {
+        sink.resume();
+        arm();
+      } else {
+        sink.pause();
+        if (watchdog) clearTimeout(watchdog);
+        watchdog = null;
+      }
+    },
+    cancel() {
+      if (done) return;
+      done = true;
+      if (watchdog) clearTimeout(watchdog);
+      replays.delete(replay);
+      sink?.destroy();
+      sink = null;
+      releaseChannel(lease.id);
+    },
+  };
+  replays.add(replay);
+  replay.advance();
+  return true;
+}
+
+/** Ends whatever is playing on a channel, so the next in line starts. Returns whether anything was. */
+export function skipChannel(channel: string = TEAM_RADIO_CHANNEL): boolean {
+  const active = useAudioChannels.getState().channels[channel.trim() || TEAM_RADIO_CHANNEL]?.active;
+  return active ? releaseChannel(active.id) : false;
 }
 
 /** Test-only helper to inject fake radio IPC/WebAudio/stream dependencies and reset module state. */
@@ -961,6 +1235,9 @@ export function __resetRadioMonitorForTest(overrides?: Partial<RadioMonitorDeps>
   nextConsumerId = 0;
   modelStatus = { ...INITIAL_RADIO_MODEL_STATUS };
   useRadioConsumerStore.setState({ snapshots: {} });
+  useRadioDrivers.setState({ drivers: {} });
+  useRadioLevels.setState({ levels: {} });
+  for (const replay of [...replays]) replay.cancel();
   radioEventUnsub?.();
   radioEventUnsub = null;
   wiredRadioApi = null;

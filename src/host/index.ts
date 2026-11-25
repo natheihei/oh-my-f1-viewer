@@ -21,6 +21,7 @@ import { componentOps } from './components';
 import { healthOps } from './health';
 import { layoutOps } from './layoutOps';
 import { query, write } from './op';
+import { radioOps } from './radio';
 import { suggestionOps } from './suggestions';
 import { syncOps } from './sync';
 import { PreviewContext } from './tile';
@@ -74,22 +75,22 @@ export { useSql, type SqlView } from './useSql';
 export { useSqlWindow } from './useSqlWindow';
 export type { Op } from './op';
 export { streamSlots, useStream, Video, type Stream } from './Video';
+export { STREAM_CHANNEL, STREAM_DUCK_FACTOR, TEAM_RADIO_CHANNEL, type AudioChannelLease, type AudioChannelView } from './audioChannels';
 export {
   audioChannelSlots,
-  STREAM_CHANNEL,
-  STREAM_DUCK_FACTOR,
-  TEAM_RADIO_CHANNEL,
-  useAudioLease,
-  type AudioChannelLease,
-  type AudioChannelView,
-  type AudioLeaseHandle,
-  type AudioLeaseOptions,
-} from './audioChannels';
-export {
+  MAX_LISTENED_DRIVERS,
   useDriverRadio,
-  type DriverRadioState,
-  type DriverRadioStatus,
+  useRadioLevel,
+  useRadioPlayback,
+  useRadioUtterances,
+  type DriverRadio,
+  type RadioDriverView,
+  type RadioLevel,
+  type RadioPlayback,
+  type RadioQueuePolicy,
+  type RadioUtterance,
   type UseDriverRadioOptions,
+  type UseRadioPlaybackOptions,
 } from './radio';
 export { useTileHeader, useTilePlace, useTileState, type TileHeader, type TilePlace } from './tile';
 
@@ -210,7 +211,7 @@ const data = {
   sql: query(
     {
       description:
-        'Read the open session with SQL. Tables: car_data, championship_drivers, championship_teams, drivers, intervals, lap_summary, laps, location, overtakes, pit, pit_lane, position, race_control, session_result, starting_grid, stints, track_status, weather. ' +
+        'Read the open session with SQL. Tables: car_data, championship_drivers, championship_teams, drivers, intervals, lap_summary, laps, location, overtakes, pit, pit_lane, position, race_control, radio_utterances, session_result, starting_grid, stints, track_status, weather. ' +
         'Each holds only what the feed had revealed at the frame on screen, unless asOf is "session": then everything the session holds. ' +
         'Times are UTC milliseconds. In car_data, a throttle or brake of 104 means the feed has no reading, and drs is empty from 2026. SELECT only.',
       args: Type.Object({
@@ -227,6 +228,7 @@ export const host = {
   session,
   playback,
   audio,
+  radio: radioOps,
   layout: layoutOps,
   /** What tiles can show. The app registers its components once at start, and mods theirs on each save. */
   components: componentOps,
