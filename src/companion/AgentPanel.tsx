@@ -9,7 +9,7 @@
  * - Attached tile errors tray with dismiss
  * - Prompt input with `@` mention picker (tiles, drivers, teams) and `/` command suggestions + Send / Stop button
  */
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import type { CompanionLookAheadAnswer, CompanionMention, CompanionPaletteEntry, CompanionPromptPart } from '../../shared/companion';
 import { fixBusyLabel, fixHandoffReason, fixSurface } from '../../shared/companionSurface';
 import { rosterOf } from '../../shared/sessionData';
@@ -77,9 +77,11 @@ function EntryParts({ parts }: { parts: CompanionPromptPart[] }) {
 export function AgentPanel({
   draftPrompt,
   onDraftConsumed,
+  onFocusChange,
 }: {
   draftPrompt: { text: string; seq: number } | null;
   onDraftConsumed: () => void;
+  onFocusChange?: (focused: boolean) => void;
 }) {
   const snapshot = useCompanionSlice((s) => s.snapshot);
   const { palette, lookAhead, build, attached, commands, session, agentBusy, desktopHandoff, tv } = snapshot;
@@ -88,9 +90,10 @@ export function AgentPanel({
   const [cursor, setCursor] = useState(0);
   const [inserted, setInserted] = useState<InsertedMention[]>([]);
   const [sending, setSending] = useState(false);
+  const [focused, setFocused] = useState(false);
 
   const historyRef = useRef<HTMLDivElement | null>(null);
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
 
   const busy = palette.busy || agentBusy;
 
@@ -103,6 +106,14 @@ export function AgentPanel({
     inputRef.current?.focus();
     onDraftConsumed();
   }, [draftPrompt, onDraftConsumed]);
+
+  // Smoothly auto-resize the multiline composer from 1 line up to ~4 lines (96px max).
+  useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
+  }, [input]);
 
   // Auto-scroll chat history to newest line.
   useLayoutEffect(() => {
@@ -147,8 +158,7 @@ export function AgentPanel({
     });
   };
 
-  const submit = async (e?: FormEvent) => {
-    e?.preventDefault();
+  const submit = async () => {
     const payload = buildAgentPayload(snapshot, input, inserted);
     if (!payload.text && attached.length === 0) return;
 
@@ -163,6 +173,22 @@ export function AgentPanel({
     } finally {
       setSending(false);
     }
+  };
+
+  const handleFocus = () => {
+    setFocused(true);
+    onFocusChange?.(true);
+  };
+
+  const handleBlur = () => {
+    setFocused(false);
+    onFocusChange?.(false);
+  };
+
+  const dismissKeyboard = () => {
+    inputRef.current?.blur();
+    setFocused(false);
+    onFocusChange?.(false);
   };
 
   const stop = () => {
@@ -479,14 +505,24 @@ export function AgentPanel({
         </div>
       ) : null}
 
-      {/* Prompt Input Row */}
-      <form className="c-input-row" onSubmit={(e) => void submit(e)}>
+      {/* Prompt Composer Row (div + textarea outside <form> to suppress iOS Safari AutoFill bar) */}
+      <div className="c-input-row">
         <span className={`c-prompt-mark ${busy ? 'c-prompt-busy' : ''}`}>{busy ? '…' : '>'}</span>
-        <input
+        <textarea
           ref={inputRef}
-          type="text"
+          rows={1}
           className="c-chat-input"
           data-testid="companion-chat-input"
+          name="omfv-prompt"
+          autoComplete="off"
+          autoCorrect="on"
+          autoCapitalize="sentences"
+          spellCheck={true}
+          enterKeyHint="send"
+          inputMode="text"
+          data-1p-ignore="true"
+          data-lpignore="true"
+          data-form-type="other"
           placeholder={
             build.active
               ? 'describe a tile to build or change…'
@@ -495,13 +531,33 @@ export function AgentPanel({
                 : 'name a session, or / for commands…'
           }
           value={input}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
           onChange={(e) => {
             setInput(e.target.value);
             setCursor(e.target.selectionStart ?? e.target.value.length);
           }}
-          onClick={(e) => setCursor((e.target as HTMLInputElement).selectionStart ?? input.length)}
-          onKeyUp={(e) => setCursor((e.target as HTMLInputElement).selectionStart ?? input.length)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+              e.preventDefault();
+              void submit();
+            }
+          }}
+          onClick={(e) => setCursor((e.target as HTMLTextAreaElement).selectionStart ?? input.length)}
+          onKeyUp={(e) => setCursor((e.target as HTMLTextAreaElement).selectionStart ?? input.length)}
         />
+        {focused ? (
+          <button
+            type="button"
+            className="c-dismiss-btn"
+            data-testid="companion-keyboard-dismiss"
+            aria-label="Dismiss keyboard"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={dismissKeyboard}
+          >
+            Done
+          </button>
+        ) : null}
         {busy ? (
           <button
             type="button"
@@ -513,15 +569,16 @@ export function AgentPanel({
           </button>
         ) : (
           <button
-            type="submit"
+            type="button"
             className="c-send-btn"
             data-testid="companion-chat-send"
             disabled={sending || (!input.trim() && attached.length === 0)}
+            onClick={() => void submit()}
           >
             SEND
           </button>
         )}
-      </form>
+      </div>
     </section>
   );
 }

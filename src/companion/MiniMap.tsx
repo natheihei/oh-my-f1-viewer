@@ -11,7 +11,7 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import type { CompanionComponentSpec, CompanionTile } from '../../shared/companion';
 import { tileTitle, TitleDriver } from './hostShim';
-import { callRpc, useCompanionStore } from './wsClient';
+import { callRpc, useCompanionSlice } from './wsClient';
 
 const GRID_COLUMNS = 24;
 const GRID_ROWS = 24;
@@ -23,22 +23,24 @@ export interface PlacementTarget {
 
 export function MiniMap({
   placement,
+  compactHidden = false,
   onChangePlacementMode,
   onCancelPlacement,
 }: {
   placement: PlacementTarget | null;
+  compactHidden?: boolean;
   onChangePlacementMode: (mode: 'replace' | 'swap') => void;
   onCancelPlacement: () => void;
 }) {
-  const layout = useCompanionStore((s) => s.snapshot.layout);
-  const streams = useCompanionStore((s) => s.snapshot.streams);
-  const audio = useCompanionStore((s) => s.snapshot.audio);
-  const volume = useCompanionStore((s) => s.snapshot.volume);
-  const headers = useCompanionStore((s) => s.snapshot.headers);
-  const pointed = useCompanionStore((s) => s.snapshot.pointed);
-  const highlightKey = useCompanionStore((s) => s.snapshot.suggestions.highlight);
-  const build = useCompanionStore((s) => s.snapshot.build);
-  const health = useCompanionStore((s) => s.snapshot.health);
+  const layout = useCompanionSlice((s) => s.snapshot.layout);
+  const streams = useCompanionSlice((s) => s.snapshot.streams);
+  const audio = useCompanionSlice((s) => s.snapshot.audio);
+  const volume = useCompanionSlice((s) => s.snapshot.volume);
+  const headers = useCompanionSlice((s) => s.snapshot.headers);
+  const pointed = useCompanionSlice((s) => s.snapshot.pointed);
+  const highlightKey = useCompanionSlice((s) => s.snapshot.suggestions.highlight);
+  const build = useCompanionSlice((s) => s.snapshot.build);
+  const health = useCompanionSlice((s) => s.snapshot.health);
 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [swapSourceId, setSwapSourceId] = useState<string | null>(null);
@@ -116,9 +118,15 @@ export function MiniMap({
     setSelectedId((prev) => (prev === tile.id ? null : tile.id));
   };
 
+  const effectiveCollapsed = collapsed || (compactHidden && !placement);
+
   if (layout.tiles.length === 0) {
     return (
-      <section className="c-minimap-section" data-testid="companion-minimap">
+      <section
+        className="c-minimap-section"
+        data-testid="companion-minimap"
+        data-collapsed={effectiveCollapsed ? 'true' : 'false'}
+      >
         <div className="c-section-head">
           <span>TV GRID · EMPTY</span>
         </div>
@@ -127,10 +135,25 @@ export function MiniMap({
   }
 
   return (
-    <section className={`c-minimap-section ${placement ? 'c-minimap-placing' : ''}`} data-testid="companion-minimap">
+    <section
+      className={`c-minimap-section ${placement ? 'c-minimap-placing' : ''}`}
+      data-testid="companion-minimap"
+      data-collapsed={effectiveCollapsed ? 'true' : 'false'}
+    >
       <div className="c-section-head">
-        <button type="button" className="c-section-toggle" onClick={() => setCollapsed((c) => !c)}>
-          <span>{collapsed ? '▸' : '▾'}</span>
+        <button
+          type="button"
+          className="c-section-toggle"
+          aria-expanded={!effectiveCollapsed}
+          onClick={() => {
+            if (compactHidden && !placement) {
+              setCollapsed(false);
+            } else {
+              setCollapsed((c) => !c);
+            }
+          }}
+        >
+          <span>{effectiveCollapsed ? '▸' : '▾'}</span>
           <span>
             TV GRID · {layout.tiles.length} {layout.tiles.length === 1 ? 'TILE' : 'TILES'}
           </span>
@@ -179,7 +202,7 @@ export function MiniMap({
         </div>
       ) : null}
 
-      {!collapsed ? (
+      {!effectiveCollapsed ? (
         <>
           <div className="c-minimap-canvas" role="group" aria-label="TV layout mini-map">
             {layout.tiles.map((tile) => {

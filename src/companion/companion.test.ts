@@ -44,6 +44,8 @@ import {
 } from './hostShim';
 import { initCompanionModRuntime } from './modLoader';
 import { AgentPanel } from './AgentPanel';
+import { CompanionApp, isViewportShrunkForKeyboard } from './CompanionApp';
+import { MiniMap } from './MiniMap';
 import { buildQuickSessions } from './SessionPicker';
 import { DisplaySheet } from './DisplaySheet';
 import { formatClockSec, TopBar } from './TopBar';
@@ -426,8 +428,9 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
     expect(formatClockSec(3669)).toBe('1:01:09');
   });
 
-  it('renders Display and Fullscreen controls in TopBar and lists displays & badges in DisplaySheet', () => {
+  it('renders single-row TV pill in TopBar and unified TV & Display controls in DisplaySheet', () => {
     const snap = sampleSnapshot({
+      tv: { tvMode: true, autoTvMode: true, showStripOnTv: true, connectedCount: 1 },
       window: {
         fullscreen: true,
         displayId: 2,
@@ -443,12 +446,17 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
 
     const topBarHtml = renderToStaticMarkup(createElement(TopBar, { displaySheetOpen: true }));
     expect(topBarHtml).toContain('data-testid="companion-display-btn"');
-    expect(topBarHtml).toContain('DISPLAY · 2');
-    expect(topBarHtml).toContain('data-testid="companion-fullscreen-btn"');
-    expect(topBarHtml).toContain('EXIT FULL');
+    expect(topBarHtml).toContain('TV ON ▾');
+    expect(topBarHtml).toContain('data-testid="companion-tv-indicator"');
+    expect(topBarHtml).not.toContain('data-testid="companion-tv-toggle"');
+    expect(topBarHtml).not.toContain('data-testid="companion-strip-toggle"');
+    expect(topBarHtml).not.toContain('data-testid="companion-fullscreen-btn"');
 
     const sheetHtml = renderToStaticMarkup(createElement(DisplaySheet, { onClose: () => undefined }));
     expect(sheetHtml).toContain('data-testid="companion-display-sheet"');
+    expect(sheetHtml).toContain('data-testid="companion-tv-toggle"');
+    expect(sheetHtml).toContain('data-testid="companion-strip-toggle"');
+    expect(sheetHtml).toContain('data-testid="companion-fullscreen-btn"');
     expect(sheetHtml).toContain('data-testid="companion-awake-badge"');
     expect(sheetHtml).toContain('AWAKE');
     expect(sheetHtml).toContain('Apple TV');
@@ -458,6 +466,67 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
     expect(sheetHtml).toContain('PRIMARY');
     expect(sheetHtml).toContain('data-testid="companion-display-move-2"');
     expect(sheetHtml).not.toContain('data-testid="companion-airplay-tip"');
+  });
+
+  it('renders textarea composer outside <form> with iOS AutoFill suppression attributes', () => {
+    useCompanionStore.setState({ snapshot: sampleSnapshot(), hasSnapshot: true });
+    const html = renderToStaticMarkup(
+      createElement(AgentPanel, { draftPrompt: null, onDraftConsumed: () => undefined }),
+    );
+    const lower = html.toLowerCase();
+    expect(lower).not.toContain('<form');
+    expect(lower).toContain('<textarea');
+    expect(lower).toContain('rows="1"');
+    expect(lower).toContain('data-testid="companion-chat-input"');
+    expect(lower).toContain('name="omfv-prompt"');
+    expect(lower).toContain('autocomplete="off"');
+    expect(lower).toContain('autocorrect="on"');
+    expect(lower).toContain('autocapitalize="sentences"');
+    expect(lower).toContain('spellcheck="true"');
+    expect(lower).toContain('enterkeyhint="send"');
+    expect(lower).toContain('inputmode="text"');
+    expect(lower).toContain('data-1p-ignore="true"');
+    expect(lower).toContain('data-lpignore="true"');
+    expect(lower).toContain('data-form-type="other"');
+  });
+
+  it('tracks keyboard viewport shrink and auto-collapses MiniMap unless placing a suggestion', () => {
+    expect(isViewportShrunkForKeyboard(420, 844)).toBe(true);
+    expect(isViewportShrunkForKeyboard(650, 844)).toBe(true);
+    expect(isViewportShrunkForKeyboard(700, 844)).toBe(false);
+    expect(isViewportShrunkForKeyboard(844, 844)).toBe(false);
+
+    const snap = sampleSnapshot();
+    useCompanionStore.setState({ snapshot: snap, hasSnapshot: true });
+
+    const appHtml = renderToStaticMarkup(createElement(CompanionApp));
+    expect(appHtml).toContain('data-keyboard="closed"');
+    expect(appHtml).toContain('data-testid="companion-playback"');
+
+    const hiddenMiniMap = renderToStaticMarkup(
+      createElement(MiniMap, {
+        placement: null,
+        compactHidden: true,
+        onChangePlacementMode: () => undefined,
+        onCancelPlacement: () => undefined,
+      }),
+    );
+    expect(hiddenMiniMap).toContain('data-collapsed="true"');
+    expect(hiddenMiniMap).not.toContain('c-minimap-canvas');
+
+    const placingMiniMap = renderToStaticMarkup(
+      createElement(MiniMap, {
+        placement: {
+          spec: { type: 'timing_tower', key: 'timing_tower', label: 'Timing Tower', props: {} },
+          mode: 'replace',
+        },
+        compactHidden: true,
+        onChangePlacementMode: () => undefined,
+        onCancelPlacement: () => undefined,
+      }),
+    );
+    expect(placingMiniMap).toContain('data-collapsed="false"');
+    expect(placingMiniMap).toContain('c-minimap-canvas');
   });
 
   it('shows AirPlay living-room tip when only 1 display is connected and macOS Display Settings button only on darwin', () => {

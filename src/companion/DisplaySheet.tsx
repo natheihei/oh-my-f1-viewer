@@ -1,11 +1,11 @@
 /**
- * Touch-friendly Display Routing sheet for the OMFV Phone Companion.
+ * Unified TV & Display bottom sheet for the OMFV Phone Companion.
  *
- * Lists every connected display on desktop OMFV (e.g. MacBook screen, Apple TV AirPlay Extended
- * Display, HDMI TV), lets one tap move & fullscreen OMFV onto that display, offers a secondary
- * windowed "Move" option and Fullscreen toggle, displays the Mac `AWAKE` keep-awake badge,
- * and shows a concise AirPlay setup tip + "Open Mac Display Settings" shortcut when only 1 display
- * is connected.
+ * Houses:
+ * - Toggle rows for Remote TV Mode, Show Strip on TV, and Fullscreen, plus the Mac `AWAKE` badge
+ * - Connected desktop displays list (e.g. MacBook screen, Apple TV AirPlay Extended Display, HDMI TV)
+ *   with one-tap Move & Fullscreen and secondary windowed Move action
+ * - Concise Apple TV AirPlay setup tip + "Open Mac Display Settings" shortcut on single-display setups
  */
 import { useEffect, useState } from 'react';
 import type { CompanionDisplay } from '../../shared/companion';
@@ -21,6 +21,7 @@ export function formatDisplayResolution(display: CompanionDisplay): string {
 }
 
 export function DisplaySheet({ onClose }: { onClose: () => void }) {
+  const tv = useCompanionSlice((s) => s.snapshot.tv);
   const win = useCompanionSlice((s) => s.snapshot.window);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,6 +35,32 @@ export function DisplaySheet({ onClose }: { onClose: () => void }) {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+
+  const toggleTvMode = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await callRpc('tv.setMode', { tvMode: !tv.tvMode });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to toggle TV Mode');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const toggleStripOnTv = async () => {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await callRpc('tv.setMode', { showStripOnTv: !tv.showStripOnTv });
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Failed to toggle Strip on TV');
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const moveToDisplay = async (displayId: number, fullscreen: boolean) => {
     if (busy) return;
@@ -82,12 +109,12 @@ export function DisplaySheet({ onClose }: { onClose: () => void }) {
         className="c-sheet"
         role="dialog"
         aria-modal="true"
-        aria-label="TV Display Routing"
+        aria-label="TV and Display Controls"
         data-testid="companion-display-sheet"
       >
         <div className="c-sheet-head">
           <div className="c-sheet-title-group">
-            <span className="c-sheet-title">TV DISPLAY</span>
+            <span className="c-sheet-title">TV &amp; DISPLAY</span>
             {win.awakeHeld ? (
               <span
                 className="c-badge c-badge-awake"
@@ -100,8 +127,8 @@ export function DisplaySheet({ onClose }: { onClose: () => void }) {
           </div>
           <button
             type="button"
-            className="c-mini-btn"
-            aria-label="Close display sheet"
+            className="c-mini-btn c-sheet-close-btn"
+            aria-label="Close TV and Display sheet"
             data-testid="companion-display-sheet-close"
             onClick={onClose}
           >
@@ -110,20 +137,63 @@ export function DisplaySheet({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="c-sheet-body">
-          <div className="c-sheet-fs-row">
-            <span className="c-sheet-fs-label">
-              {win.fullscreen ? 'FULLSCREEN ACTIVE' : 'WINDOWED MODE'}
-            </span>
-            <button
-              type="button"
-              className={`c-mini-btn ${win.fullscreen ? 'c-mini-btn-on' : ''}`}
-              data-testid="companion-sheet-fullscreen-btn"
-              aria-pressed={win.fullscreen}
-              disabled={busy}
-              onClick={() => void toggleFullscreen()}
-            >
-              {win.fullscreen ? 'EXIT FULLSCREEN' : 'ENTER FULLSCREEN'}
-            </button>
+          <div className="c-sheet-toggles">
+            <div className="c-sheet-toggle-row">
+              <div className="c-sheet-toggle-copy">
+                <span className="c-sheet-toggle-title">Remote TV Mode</span>
+                <span className="c-sheet-toggle-sub">10-foot canvas, hides desktop palette</span>
+              </div>
+              <button
+                type="button"
+                className={`c-sheet-switch ${tv.tvMode ? 'c-sheet-switch-on' : ''}`}
+                data-testid="companion-tv-toggle"
+                aria-pressed={tv.tvMode}
+                disabled={busy}
+                onClick={() => void toggleTvMode()}
+              >
+                {tv.tvMode ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="c-sheet-toggle-row">
+              <div className="c-sheet-toggle-copy">
+                <span className="c-sheet-toggle-title">Show Strip on TV</span>
+                <span className="c-sheet-toggle-sub">Translucent suggestion strip on TV</span>
+              </div>
+              <button
+                type="button"
+                className={`c-sheet-switch ${tv.showStripOnTv ? 'c-sheet-switch-on' : ''}`}
+                data-testid="companion-strip-toggle"
+                aria-pressed={tv.showStripOnTv}
+                disabled={busy}
+                onClick={() => void toggleStripOnTv()}
+              >
+                {tv.showStripOnTv ? 'ON' : 'OFF'}
+              </button>
+            </div>
+
+            <div className="c-sheet-toggle-row">
+              <div className="c-sheet-toggle-copy">
+                <span className="c-sheet-toggle-title">Fullscreen</span>
+                <span className="c-sheet-toggle-sub">
+                  {win.fullscreen ? 'Desktop window is fullscreen' : 'Desktop window is windowed'}
+                </span>
+              </div>
+              <button
+                type="button"
+                className={`c-sheet-switch ${win.fullscreen ? 'c-sheet-switch-on' : ''}`}
+                data-testid="companion-fullscreen-btn"
+                aria-pressed={win.fullscreen}
+                disabled={busy}
+                onClick={() => void toggleFullscreen()}
+              >
+                {win.fullscreen ? 'ON' : 'OFF'}
+              </button>
+            </div>
+          </div>
+
+          <div className="c-sheet-subhead">
+            <span>DISPLAYS{win.displays.length > 0 ? ` · ${win.displays.length}` : ''}</span>
           </div>
 
           {win.displays.length > 0 ? (

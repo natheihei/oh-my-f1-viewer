@@ -64,7 +64,7 @@ Each desktop capability belongs to one of three surfaces:
 
 ### Desktop panels (`PANEL_SURFACE`)
 
-All desktop palette panels (`companion`, `agent`, `background`, `usage`) are `desktop-only`. `CommandPalette.tsx` suppresses the palette in TV Mode only when no panel is open (`if (tvMode && !panel) return null`) — an open desktop panel is **never** hidden behind TV Mode. The phone gets its own touch-native `TopBar` and `DisplaySheet` for remote TV/display controls rather than mirroring the QR/token panel.
+All desktop palette panels (`companion`, `agent`, `background`, `usage`) are `desktop-only`. `CommandPalette.tsx` suppresses the palette in TV Mode only when no panel is open (`if (tvMode && !panel) return null`) — an open desktop panel is **never** hidden behind TV Mode. The phone gets a single-row `TopBar` (`TV ON ▾` / `TV OFF ▾`) opening a unified `DisplaySheet` bottom sheet for TV Mode, Strip on TV, Fullscreen, `AWAKE` status, and display routing, plus a `visualViewport`-aware `<textarea>` composer that suppresses iOS Safari's AutoFill accessory bar and collapses the mini-map & playback bar while typing.
 
 ### Snapshot allowlist (`COMPANION_SNAPSHOT_KEYS`)
 

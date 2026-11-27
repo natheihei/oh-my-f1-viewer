@@ -8,15 +8,15 @@
  */
 import { useState } from 'react';
 import { formatClockSec } from './TopBar';
-import { callRpc, useCompanionStore } from './wsClient';
+import { callRpc, useCompanionSlice } from './wsClient';
 
 export function PlaybackBar() {
-  const session = useCompanionStore((s) => s.snapshot.session);
-  const clock = useCompanionStore((s) => s.snapshot.clock);
-  const volume = useCompanionStore((s) => s.snapshot.volume);
-  const audio = useCompanionStore((s) => s.snapshot.audio);
-  const streams = useCompanionStore((s) => s.snapshot.streams);
-  const feeds = useCompanionStore((s) => s.snapshot.feeds);
+  const session = useCompanionSlice((s) => s.snapshot.session);
+  const clock = useCompanionSlice((s) => s.snapshot.clock);
+  const volume = useCompanionSlice((s) => s.snapshot.volume);
+  const audio = useCompanionSlice((s) => s.snapshot.audio);
+  const streams = useCompanionSlice((s) => s.snapshot.streams);
+  const feeds = useCompanionSlice((s) => s.snapshot.feeds);
 
   const [scrubValue, setScrubValue] = useState<number | null>(null);
   const [volumeDrag, setVolumeDrag] = useState<number | null>(null);
