@@ -103,14 +103,28 @@ try {
   check('desktop /tv panel displays pairing URL with token', /^http:\/\/.+:\d+\/\?token=[a-f0-9]{64}$/i.test(displayedUrl), displayedUrl.replace(/token=[a-f0-9]+/i, 'token=<redacted>'));
   check('desktop /tv starts with 0 phones connected', /0 phones connected/.test((await page.locator('[data-testid=tv-connected-count]').textContent()) ?? ''));
 
-  await saveShot(page, '01-desktop-tv-qr-panel.png', 'Desktop /tv pairing panel with inline QR SVG');
+  const initialWindowState = await waitUntil(() =>
+    page.evaluate(() => {
+      const w = window.__e2e.read().companion.window;
+      return w && w.displays.length > 0 ? w : null;
+    }),
+  );
+  check('desktop /tv panel renders TV Display controls & fullscreen toggle', Boolean(
+    initialWindowState &&
+      (await page.locator('[data-testid=tv-display-section]').isVisible()) &&
+      (await page.locator('[data-testid=tv-fullscreen-toggle]').isVisible()) &&
+      (await page.locator('[data-testid=tv-display-list]').isVisible()),
+  ), `displays=${initialWindowState?.displays.length ?? 0}`);
+  check('keep-awake starts released (awakeHeld: false) before TV Mode', initialWindowState?.awakeHeld === false, `awakeHeld=${initialWindowState?.awakeHeld}`);
+
+  await saveShot(page, '01-desktop-tv-qr-panel.png', 'Desktop /tv panel with QR code and TV Display controls');
 
   const parsedPairing = new URL(displayedUrl);
   const token = parsedPairing.searchParams.get('token');
   const localOrigin = `http://127.0.0.1:${parsedPairing.port}`;
 
   // -------------------------------------------------------------------------
-  // 2. Security & Auth audit over HTTP + unauthenticated mobile browser
+  // 2. Security, Public PWA Assets & Auth audit over HTTP + unauthenticated mobile browser
   // -------------------------------------------------------------------------
   const unauthRoot = await fetch(`${localOrigin}/`);
   check('unauthenticated GET / returns 401', unauthRoot.status === 401, `status=${unauthRoot.status}`);
@@ -122,6 +136,58 @@ try {
   check('unauthenticated GET /mods/<name>/main.js returns 401', unauthMod.status === 401, `status=${unauthMod.status}`);
   const traversal = await fetch(`${localOrigin}/assets/..%2f..%2fpackage.json`);
   check('path traversal attempt rejected', traversal.status === 401 || traversal.status === 404, `status=${traversal.status}`);
+
+  // Public PWA manifest & icons must be reachable without auth and return valid JSON/PNG/SVG
+  const manifestRes = await fetch(`${localOrigin}/manifest.webmanifest`);
+  let manifestJson = null;
+  if (manifestRes.status === 200) {
+    try {
+      manifestJson = await manifestRes.json();
+    } catch {
+      manifestJson = null;
+    }
+  }
+  check(
+    'public GET /manifest.webmanifest returns 200 valid JSON without auth',
+    manifestRes.status === 200 && Boolean(manifestJson?.name && manifestJson?.display === 'standalone' && Array.isArray(manifestJson?.icons)),
+    `status=${manifestRes.status}, name=${manifestJson?.name}`,
+  );
+
+  const touchIconRes = await fetch(`${localOrigin}/apple-touch-icon.png`);
+  const touchIconBytes = new Uint8Array(await touchIconRes.arrayBuffer());
+  const isTouchIconPng =
+    touchIconBytes.length > 500 &&
+    touchIconBytes[0] === 0x89 &&
+    touchIconBytes[1] === 0x50 &&
+    touchIconBytes[2] === 0x4e &&
+    touchIconBytes[3] === 0x47;
+  check(
+    'public GET /apple-touch-icon.png returns 200 valid PNG without auth',
+    touchIconRes.status === 200 && isTouchIconPng,
+    `status=${touchIconRes.status}, bytes=${touchIconBytes.length}`,
+  );
+
+  const icon192Res = await fetch(`${localOrigin}/icon-192.png`);
+  const icon192Bytes = new Uint8Array(await icon192Res.arrayBuffer());
+  const isIcon192Png =
+    icon192Bytes.length > 500 &&
+    icon192Bytes[0] === 0x89 &&
+    icon192Bytes[1] === 0x50 &&
+    icon192Bytes[2] === 0x4e &&
+    icon192Bytes[3] === 0x47;
+  check(
+    'public GET /icon-192.png returns 200 valid PNG without auth',
+    icon192Res.status === 200 && isIcon192Png,
+    `status=${icon192Res.status}, bytes=${icon192Bytes.length}`,
+  );
+
+  const iconSvgRes = await fetch(`${localOrigin}/icon.svg`);
+  const iconSvgText = await iconSvgRes.text();
+  check(
+    'public GET /icon.svg returns 200 valid SVG without auth',
+    iconSvgRes.status === 200 && /<svg[\s>]/i.test(iconSvgText),
+    `status=${iconSvgRes.status}, bytes=${iconSvgText.length}`,
+  );
 
   // Launch separate mobile Playwright Chromium context (390x844, touch enabled).
   const systemBrowser = ['/usr/bin/chromium', '/usr/bin/google-chrome-stable', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find((p) => existsSync(p));
@@ -163,11 +229,13 @@ try {
       tvMode: document.documentElement.dataset.tvMode,
       paletteCount: document.querySelectorAll('[data-testid=palette]').length,
       connected: window.__e2e.read().companion.server.connectedCount,
+      awakeHeld: window.__e2e.read().companion.window.awakeHeld,
       textM: getComputedStyle(document.documentElement).getPropertyValue('--text-m').trim(),
       row: getComputedStyle(document.documentElement).getPropertyValue('--row').trim(),
-    })).then((s) => (s.tvMode === 'true' && s.paletteCount === 0 && s.connected === 1 ? s : null)),
+    })).then((s) => (s.tvMode === 'true' && s.paletteCount === 0 && s.connected === 1 && s.awakeHeld === true ? s : null)),
   );
   check('desktop auto-enters TV Mode and auto-closes /tv panel on phone pair', Boolean(tvEntered), JSON.stringify(tvEntered));
+  check('entering TV Mode engages keep-awake (awakeHeld: true)', tvEntered?.awakeHeld === true, `awakeHeld=${tvEntered?.awakeHeld}`);
   check('desktop TV Mode boosts CSS typography scale', tvEntered?.textM === '18px' && tvEntered?.row === '30px', JSON.stringify(tvEntered));
 
   // Verify zero credential / pairing token leakage over WebSocket
@@ -297,6 +365,49 @@ try {
   await saveShot(phone, '03-phone-companion-main.png', 'Phone Companion mobile view: mini-map, chat, and playback bar');
 
   // -------------------------------------------------------------------------
+  // 5b. Phone Companion Display Sheet + AWAKE badge + Fullscreen RPC end-to-end
+  // -------------------------------------------------------------------------
+  const desktopWinBefore = await page.evaluate(() => window.__e2e.read().companion.window);
+  const activeDisplay = desktopWinBefore.displays.find((d) => d.current) ?? desktopWinBefore.displays[0];
+  await phone.locator('[data-testid=companion-display-btn]').click();
+  await phone.waitForSelector('[data-testid=companion-display-sheet]', { timeout: 8_000 });
+
+  const sheetText = (await phone.locator('[data-testid=companion-display-sheet]').textContent()) ?? '';
+  const awakeBadgeVisible = await phone.locator('[data-testid=companion-awake-badge]').isVisible();
+  const expectedRes = activeDisplay ? `${activeDisplay.width}×${activeDisplay.height}` : '';
+  check(
+    'phone Display Sheet lists active display, resolution, and AWAKE badge',
+    Boolean(activeDisplay) && /ACTIVE/.test(sheetText) && sheetText.includes(expectedRes) && awakeBadgeVisible,
+    `res=${expectedRes}, awakeBadge=${awakeBadgeVisible}`,
+  );
+
+  await saveShot(phone, '06-phone-display-sheet.png', 'Phone Companion Display Sheet with active display and AWAKE badge');
+
+  // Toggle Fullscreen ON and back OFF end-to-end via Phone Display Sheet RPC
+  const fsBefore = desktopWinBefore.fullscreen;
+  await phone.locator('[data-testid=companion-sheet-fullscreen-btn]').click();
+  const fsToggledOn = await waitUntil(
+    () => page.evaluate((prev) => window.__e2e.read().companion.window.fullscreen === !prev, fsBefore),
+    8_000,
+  );
+  const phoneFsPressed = await waitUntil(
+    async () => (await phone.locator('[data-testid=companion-sheet-fullscreen-btn]').getAttribute('aria-pressed')) === String(!fsBefore),
+    6_000,
+  );
+  check('phone Fullscreen toggle RPC enters desktop fullscreen end-to-end', Boolean(fsToggledOn && phoneFsPressed), `before=${fsBefore}, toggled=${fsToggledOn}, phonePressed=${phoneFsPressed}`);
+
+  // Restore original fullscreen state
+  await phone.locator('[data-testid=companion-sheet-fullscreen-btn]').click();
+  const fsRestored = await waitUntil(
+    () => page.evaluate((prev) => window.__e2e.read().companion.window.fullscreen === prev, fsBefore),
+    8_000,
+  );
+  check('phone Fullscreen toggle RPC restores desktop windowed state cleanly', Boolean(fsRestored), `restored=${fsRestored}`);
+
+  await phone.locator('[data-testid=companion-display-sheet-close]').click();
+  await waitUntil(async () => (await phone.locator('[data-testid=companion-display-sheet]').count()) === 0, 5_000);
+
+  // -------------------------------------------------------------------------
   // 6. Hybrid Suggestion Strip (Native Chart + Live Feed Card) + TV Toggles + Spoiler Check
   // -------------------------------------------------------------------------
   await page.evaluate((feed) => {
@@ -336,20 +447,30 @@ try {
   await phone.locator('[data-testid=companion-strip-toggle]').click();
   await waitUntil(async () => (await page.locator('[data-testid=tv-strip]').count()) === 0, 6_000);
 
-  // Toggle TV Mode OFF and back ON from phone
+  // Toggle TV Mode OFF and back ON from phone (verifying keep-awake releases and re-engages)
   await phone.locator('[data-testid=companion-tv-toggle]').click();
   const tvOff = await waitUntil(() =>
-    page.evaluate(() => document.documentElement.dataset.tvMode === 'false' && document.querySelectorAll('[data-testid=palette], [data-testid=palette-folded]').length > 0),
+    page.evaluate(() => ({
+      tvMode: document.documentElement.dataset.tvMode,
+      paletteVisible: document.querySelectorAll('[data-testid=palette], [data-testid=palette-folded]').length > 0,
+      awakeHeld: window.__e2e.read().companion.window.awakeHeld,
+    })).then((s) => (s.tvMode === 'false' && s.paletteVisible && s.awakeHeld === false ? s : null)),
     6_000,
   );
   check('phone TV Mode toggle turns desktop TV Mode off cleanly', Boolean(tvOff));
+  check('exiting TV Mode releases keep-awake (awakeHeld: false)', tvOff?.awakeHeld === false, `awakeHeld=${tvOff?.awakeHeld}`);
 
   await phone.locator('[data-testid=companion-tv-toggle]').click();
   const tvBackOn = await waitUntil(() =>
-    page.evaluate(() => document.documentElement.dataset.tvMode === 'true' && document.querySelectorAll('[data-testid=palette]').length === 0),
+    page.evaluate(() => ({
+      tvMode: document.documentElement.dataset.tvMode,
+      paletteHidden: document.querySelectorAll('[data-testid=palette]').length === 0,
+      awakeHeld: window.__e2e.read().companion.window.awakeHeld,
+    })).then((s) => (s.tvMode === 'true' && s.paletteHidden && s.awakeHeld === true ? s : null)),
     6_000,
   );
   check('phone TV Mode toggle turns desktop TV Mode back on cleanly', Boolean(tvBackOn));
+  check('re-entering TV Mode re-engages keep-awake (awakeHeld: true)', tvBackOn?.awakeHeld === true, `awakeHeld=${tvBackOn?.awakeHeld}`);
 
   // Spoiler protection check: direct `data.sql` RPC with `asOf: 'session'` must be rejected when unapproved
   const sqlSpoilerAudit = await page.evaluate(async () => {
