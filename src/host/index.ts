@@ -65,6 +65,7 @@ export { Displayed, Driver, DriverList, Highlighted, isDriverList, isDriverProp,
 export { carIn, isPlace, MAX_PLACE, placeName, placeOf, usePlaces, useRunningOrder, type DriverRef, type Place } from './places';
 export { startBuild, type BuildOffer, type BuildView } from './build';
 export { TV_SCALE, tvStateOf, type CompanionView } from './companion';
+export type { CompanionDisplay, CompanionWindowState } from '../../shared/companion';
 export { previewScope } from './lookAhead';
 export type { BuildChange, ModLogLine, ModStatus } from '../../shared/mods';
 export { tilesOf } from './layoutOps';

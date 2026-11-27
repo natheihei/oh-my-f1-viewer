@@ -1,8 +1,9 @@
 /**
  * Sticky mobile Top Bar: session title (or "No Session"), live/replay clock + lap badge,
- * connection status indicator, TV Mode toggle, and "Strip on TV" toggle.
+ * connection status indicator, TV Mode toggle, "Strip on TV" toggle, Display Picker button,
+ * and Fullscreen toggle.
  */
-import { callRpc, useCompanionStore } from './wsClient';
+import { callRpc, useCompanionSlice } from './wsClient';
 
 export function formatClockSec(sec: number): string {
   const clamped = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
@@ -14,13 +15,19 @@ export function formatClockSec(sec: number): string {
   return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
 }
 
-export function TopBar() {
-  const status = useCompanionStore((s) => s.status);
-  const session = useCompanionStore((s) => s.snapshot.session);
-  const countdown = useCompanionStore((s) => s.snapshot.countdown);
-  const clock = useCompanionStore((s) => s.snapshot.clock);
-  const sessionData = useCompanionStore((s) => s.snapshot.sessionData);
-  const tv = useCompanionStore((s) => s.snapshot.tv);
+export interface TopBarProps {
+  displaySheetOpen?: boolean;
+  onToggleDisplaySheet?: () => void;
+}
+
+export function TopBar({ displaySheetOpen = false, onToggleDisplaySheet }: TopBarProps) {
+  const status = useCompanionSlice((s) => s.status);
+  const session = useCompanionSlice((s) => s.snapshot.session);
+  const countdown = useCompanionSlice((s) => s.snapshot.countdown);
+  const clock = useCompanionSlice((s) => s.snapshot.clock);
+  const sessionData = useCompanionSlice((s) => s.snapshot.sessionData);
+  const tv = useCompanionSlice((s) => s.snapshot.tv);
+  const win = useCompanionSlice((s) => s.snapshot.window);
 
   const title = session?.title ?? countdown?.title ?? 'No Session';
   const lapText =
@@ -44,6 +51,12 @@ export function TopBar() {
   const toggleStripOnTv = () => {
     void callRpc('tv.setMode', { showStripOnTv: !tv.showStripOnTv }).catch(() => {});
   };
+
+  const toggleFullscreen = () => {
+    void callRpc('window.setFullscreen', { fullscreen: !win.fullscreen }).catch(() => {});
+  };
+
+  const displayLabel = win.displays.length > 1 ? `DISPLAY · ${win.displays.length}` : 'DISPLAY';
 
   return (
     <header className="c-topbar" data-testid="companion-topbar">
@@ -90,6 +103,26 @@ export function TopBar() {
           title="Show suggestion strip on the TV screen while in TV Mode"
         >
           STRIP ON TV
+        </button>
+        <button
+          type="button"
+          className={`c-chip-btn ${displaySheetOpen ? 'c-chip-btn-on' : ''}`}
+          data-testid="companion-display-btn"
+          aria-expanded={displaySheetOpen}
+          onClick={() => onToggleDisplaySheet?.()}
+          title="Choose which display OMFV shows on"
+        >
+          {displayLabel}
+        </button>
+        <button
+          type="button"
+          className={`c-chip-btn ${win.fullscreen ? 'c-chip-btn-on' : ''}`}
+          data-testid="companion-fullscreen-btn"
+          aria-pressed={win.fullscreen}
+          onClick={toggleFullscreen}
+          title={win.fullscreen ? 'Exit fullscreen on desktop' : 'Enter fullscreen on desktop'}
+        >
+          {win.fullscreen ? 'EXIT FULL' : 'FULLSCREEN'}
         </button>
       </div>
     </header>

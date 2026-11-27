@@ -13,8 +13,9 @@ import type {
   CompanionSnapshot,
   CompanionSnapshotPatch,
   CompanionTvState,
+  CompanionWindowState,
 } from '../../shared/companion';
-import { companionLink, OFFLINE_COMPANION_SERVER } from '../data/companion';
+import { companionLink, DEFAULT_WINDOW_STATE, OFFLINE_COMPANION_SERVER } from '../data/companion';
 import { savedState } from '../data/savedState';
 import { layout } from '../layout/store';
 
@@ -32,6 +33,7 @@ export interface CompanionView {
   tvMode: boolean;
   autoTvMode: boolean;
   showStripOnTv: boolean;
+  window: CompanionWindowState;
 }
 
 const INITIAL: CompanionView = {
@@ -39,6 +41,7 @@ const INITIAL: CompanionView = {
   tvMode: false,
   autoTvMode: true,
   showStripOnTv: false,
+  window: DEFAULT_WINDOW_STATE,
 };
 
 export const useCompanion = create<CompanionView>(() => ({ ...INITIAL }));
@@ -61,13 +64,36 @@ export function applyTvModeEffects(tvMode: boolean = useCompanion.getState().tvM
   layout.setScale(tvMode ? TV_SCALE : 1);
 }
 
+/** Keeps the OS display awake during Remote TV Mode and releases the blocker when leaving TV Mode. */
+function syncKeepAwake(active: boolean): void {
+  void companionLink
+    .setKeepAwake(active)
+    .then(({ awakeHeld }) => {
+      if (useCompanion.getState().tvMode !== active) return;
+      useCompanion.setState((s) =>
+        s.window.awakeHeld === awakeHeld ? s : { window: { ...s.window, awakeHeld } },
+      );
+    })
+    .catch((e) => console.warn('[companion] keep-awake failed', e));
+}
+
+function onTvModeTransition(tvMode: boolean): void {
+  applyTvModeEffects(tvMode);
+  syncKeepAwake(tvMode);
+}
+
+/** Stores the latest desktop display routing, fullscreen, and keep-awake state from Main. */
+export function applyWindowState(windowState: CompanionWindowState): void {
+  useCompanion.setState({ window: windowState });
+}
+
 /** Applies a fresh `CompanionServerInfo` from Main, auto-entering TV Mode on first phone connect if enabled. */
 export function applyServerInfo(info: CompanionServerInfo): void {
   const prev = useCompanion.getState();
   const justConnected = prev.server.connectedCount === 0 && info.connectedCount > 0;
   const nextTvMode = justConnected && prev.autoTvMode ? true : prev.tvMode;
   useCompanion.setState({ server: info, tvMode: nextTvMode });
-  if (nextTvMode !== prev.tvMode) applyTvModeEffects(nextTvMode);
+  if (nextTvMode !== prev.tvMode) onTvModeTransition(nextTvMode);
 }
 
 /** Restores persisted companion preferences (`autoTvMode`, `showStripOnTv`) from `savedState`. */
@@ -96,7 +122,7 @@ export const companionOps = {
       autoTvMode: nextAutoTv,
       showStripOnTv: nextShowStrip,
     });
-    if (nextTvMode !== prev.tvMode) applyTvModeEffects(nextTvMode);
+    if (nextTvMode !== prev.tvMode) onTvModeTransition(nextTvMode);
     return tvStateOf();
   },
   /** Rotates the companion secret token in Main (immediately disconnecting old phone sessions). */
@@ -111,14 +137,42 @@ export const companionOps = {
     applyServerInfo(info);
     return info;
   },
-  /** Starts following Main's companion server status and applies persisted preferences. */
+  /** Fetches the latest connected displays, fullscreen state, and keep-awake status from Main. */
+  async refreshWindowState(): Promise<CompanionWindowState> {
+    const state = await companionLink.windowState();
+    applyWindowState(state);
+    return state;
+  },
+  /** Moves OMFV's window onto a specific display and optionally enters/exits fullscreen. */
+  async moveToDisplay(opts: {
+    displayId: number;
+    fullscreen?: boolean;
+  }): Promise<{ ok: boolean; window: CompanionWindowState }> {
+    const res = await companionLink.moveToDisplay(opts);
+    if (companionLink.available() || res.ok) applyWindowState(res.window);
+    return res;
+  },
+  /** Toggles fullscreen mode on the active display. */
+  async setFullscreen(fullscreen: boolean): Promise<{ ok: boolean; window: CompanionWindowState }> {
+    const res = await companionLink.setFullscreen(fullscreen);
+    if (companionLink.available() || res.ok) applyWindowState(res.window);
+    return res;
+  },
+  /** Opens OS Display Settings (macOS Displays / Screen Mirroring settings). */
+  async openDisplaySettings(): Promise<{ ok: boolean }> {
+    return companionLink.openDisplaySettings();
+  },
+  /** Starts following Main's companion server status & display state and applies persisted preferences. */
   start(): () => void {
     restoreCompanionPrefs();
     applyTvModeEffects(useCompanion.getState().tvMode);
     const offStatus = companionLink.onStatus(applyServerInfo);
+    const offWindow = companionLink.onWindowState(applyWindowState);
     void companionOps.refreshStatus().catch((e) => console.warn('[companion] status failed', e));
+    void companionOps.refreshWindowState().catch((e) => console.warn('[companion] windowState failed', e));
     return () => {
       offStatus();
+      offWindow();
     };
   },
   pushState: (snapshot: CompanionSnapshot): void => companionLink.pushState(snapshot),

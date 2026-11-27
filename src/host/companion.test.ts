@@ -4,7 +4,8 @@ import type { CompanionServerInfo } from '../../shared/companion';
 vi.mock('shaka-player/dist/shaka-player.compiled-es2021', () => ({ default: {} }));
 vi.mock('gridstack', () => ({ GridStack: {} }));
 
-const { applyServerInfo, companionOps, resetCompanionState, TV_SCALE, tvStateOf, useCompanion } = await import('./companion');
+const { applyServerInfo, applyWindowState, companionOps, resetCompanionState, TV_SCALE, tvStateOf, useCompanion } = await import('./companion');
+const { companionLink } = await import('../data/companion');
 const { findCaptureTarget } = await import('./picture');
 const { layout, useLayout } = await import('../layout/store');
 const { suggestionOps, useSuggestions } = await import('./suggestions');
@@ -31,6 +32,7 @@ describe('companion host state & TV mode', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     resetCompanionState();
     layout.clear();
   });
@@ -123,5 +125,71 @@ describe('companion host state & TV mode', () => {
       (globalThis as { document?: unknown }).document = prevDoc;
       (globalThis as { CSS?: unknown }).CSS = prevCss;
     }
+  });
+
+  it('automatically acquires and releases Mac keep-awake when tvMode transitions', async () => {
+    const keepAwakeSpy = vi
+      .spyOn(companionLink, 'setKeepAwake')
+      .mockImplementation(async (active) => ({ awakeHeld: active }));
+
+    companionOps.setMode({ tvMode: true });
+    expect(keepAwakeSpy).toHaveBeenCalledWith(true);
+    await Promise.resolve();
+    expect(read().companion.window.awakeHeld).toBe(true);
+
+    // Repeating tvMode: true does not re-invoke setKeepAwake.
+    companionOps.setMode({ tvMode: true });
+    expect(keepAwakeSpy).toHaveBeenCalledTimes(1);
+
+    companionOps.setMode({ tvMode: false });
+    expect(keepAwakeSpy).toHaveBeenLastCalledWith(false);
+    await Promise.resolve();
+    expect(read().companion.window.awakeHeld).toBe(false);
+
+    // Auto-entering TV Mode on first phone connect also engages keep-awake.
+    applyServerInfo(serverInfo({ connectedCount: 0 }));
+    applyServerInfo(serverInfo({ connectedCount: 1 }));
+    expect(keepAwakeSpy).toHaveBeenLastCalledWith(true);
+    await Promise.resolve();
+    expect(read().companion.window.awakeHeld).toBe(true);
+  });
+
+  it('stores windowState updates and delegates display routing & fullscreen ops to companionLink', async () => {
+    const sampleWindow = {
+      fullscreen: true,
+      displayId: 2,
+      displays: [
+        { id: 1, label: 'Built-in Retina', width: 1512, height: 982, primary: true, internal: true, current: false },
+        { id: 2, label: 'Apple TV', width: 1920, height: 1080, primary: false, internal: false, current: true },
+      ],
+      platform: 'darwin',
+      awakeHeld: true,
+    };
+
+    applyWindowState(sampleWindow);
+    expect(read().companion.window).toEqual(sampleWindow);
+
+    const moveSpy = vi.spyOn(companionLink, 'moveToDisplay').mockResolvedValue({
+      ok: true,
+      window: { ...sampleWindow, fullscreen: false },
+    });
+    const fsSpy = vi.spyOn(companionLink, 'setFullscreen').mockResolvedValue({
+      ok: true,
+      window: { ...sampleWindow, fullscreen: true },
+    });
+    const settingsSpy = vi.spyOn(companionLink, 'openDisplaySettings').mockResolvedValue({ ok: true });
+
+    const moved = await companionOps.moveToDisplay({ displayId: 2, fullscreen: false });
+    expect(moveSpy).toHaveBeenCalledWith({ displayId: 2, fullscreen: false });
+    expect(moved.ok).toBe(true);
+    expect(read().companion.window.fullscreen).toBe(false);
+
+    const fs = await companionOps.setFullscreen(true);
+    expect(fsSpy).toHaveBeenCalledWith(true);
+    expect(fs.window.fullscreen).toBe(true);
+    expect(read().companion.window.fullscreen).toBe(true);
+
+    expect(await companionOps.openDisplaySettings()).toEqual({ ok: true });
+    expect(settingsSpy).toHaveBeenCalledTimes(1);
   });
 });

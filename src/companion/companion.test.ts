@@ -44,7 +44,8 @@ import {
 } from './hostShim';
 import { initCompanionModRuntime } from './modLoader';
 import { buildQuickSessions } from './SessionPicker';
-import { formatClockSec } from './TopBar';
+import { DisplaySheet } from './DisplaySheet';
+import { formatClockSec, TopBar } from './TopBar';
 
 function sampleSnapshot(overrides: Partial<CompanionSnapshot> = {}): CompanionSnapshot {
   return {
@@ -410,5 +411,65 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
     expect(formatClockSec(0)).toBe('00:00');
     expect(formatClockSec(65)).toBe('01:05');
     expect(formatClockSec(3669)).toBe('1:01:09');
+  });
+
+  it('renders Display and Fullscreen controls in TopBar and lists displays & badges in DisplaySheet', () => {
+    const snap = sampleSnapshot({
+      window: {
+        fullscreen: true,
+        displayId: 2,
+        displays: [
+          { id: 1, label: 'MacBook Pro', width: 1512, height: 982, primary: true, internal: true, current: false },
+          { id: 2, label: 'Apple TV', width: 1920, height: 1080, primary: false, internal: false, current: true },
+        ],
+        platform: 'darwin',
+        awakeHeld: true,
+      },
+    });
+    useCompanionStore.setState({ snapshot: snap, hasSnapshot: true });
+
+    const topBarHtml = renderToStaticMarkup(createElement(TopBar, { displaySheetOpen: true }));
+    expect(topBarHtml).toContain('data-testid="companion-display-btn"');
+    expect(topBarHtml).toContain('DISPLAY · 2');
+    expect(topBarHtml).toContain('data-testid="companion-fullscreen-btn"');
+    expect(topBarHtml).toContain('EXIT FULL');
+
+    const sheetHtml = renderToStaticMarkup(createElement(DisplaySheet, { onClose: () => undefined }));
+    expect(sheetHtml).toContain('data-testid="companion-display-sheet"');
+    expect(sheetHtml).toContain('data-testid="companion-awake-badge"');
+    expect(sheetHtml).toContain('AWAKE');
+    expect(sheetHtml).toContain('Apple TV');
+    expect(sheetHtml).toContain('1920×1080');
+    expect(sheetHtml).toContain('ACTIVE');
+    expect(sheetHtml).toContain('EXTERNAL');
+    expect(sheetHtml).toContain('PRIMARY');
+    expect(sheetHtml).toContain('data-testid="companion-display-move-2"');
+    expect(sheetHtml).not.toContain('data-testid="companion-airplay-tip"');
+  });
+
+  it('shows AirPlay living-room tip when only 1 display is connected and macOS Display Settings button only on darwin', () => {
+    const singleDisplay = [{ id: 1, label: 'Built-in Display', width: 1512, height: 982, primary: true, internal: true, current: true }];
+
+    useCompanionStore.setState({
+      snapshot: sampleSnapshot({
+        window: { fullscreen: false, displayId: 1, displays: singleDisplay, platform: 'darwin', awakeHeld: false },
+      }),
+      hasSnapshot: true,
+    });
+    const macHtml = renderToStaticMarkup(createElement(DisplaySheet, { onClose: () => undefined }));
+    expect(macHtml).toContain('data-testid="companion-airplay-tip"');
+    expect(macHtml).toContain('Screen Mirroring');
+    expect(macHtml).toContain('data-testid="companion-open-display-settings"');
+    expect(macHtml).not.toContain('data-testid="companion-awake-badge"');
+
+    useCompanionStore.setState({
+      snapshot: sampleSnapshot({
+        window: { fullscreen: false, displayId: 1, displays: singleDisplay, platform: 'linux', awakeHeld: false },
+      }),
+      hasSnapshot: true,
+    });
+    const linuxHtml = renderToStaticMarkup(createElement(DisplaySheet, { onClose: () => undefined }));
+    expect(linuxHtml).toContain('data-testid="companion-airplay-tip"');
+    expect(linuxHtml).not.toContain('data-testid="companion-open-display-settings"');
   });
 });

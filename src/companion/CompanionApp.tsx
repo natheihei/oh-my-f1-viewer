@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from 'react';
 import type { CompanionComponentSpec } from '../../shared/companion';
 import { AgentPanel } from './AgentPanel';
 import { AuthScreen } from './AuthScreen';
+import { DisplaySheet } from './DisplaySheet';
 import { MiniMap, type PlacementTarget } from './MiniMap';
 import { PlaybackBar } from './PlaybackBar';
 import { SessionPicker } from './SessionPicker';
@@ -20,6 +21,7 @@ export function CompanionApp() {
 
   const [placement, setPlacement] = useState<PlacementTarget | null>(null);
   const [draftPrompt, setDraftPrompt] = useState<{ text: string; seq: number } | null>(null);
+  const [displaySheetOpen, setDisplaySheetOpen] = useState(false);
 
   // Cancel placement mode if the target suggestion leaves the strip.
   useEffect(() => {
@@ -46,7 +48,10 @@ export function CompanionApp() {
 
   return (
     <div className="c-app" data-testid="companion-app" data-connection={status}>
-      <TopBar />
+      <TopBar
+        displaySheetOpen={displaySheetOpen}
+        onToggleDisplaySheet={() => setDisplaySheetOpen((open) => !open)}
+      />
 
       <main className="c-main">
         {session ? (
@@ -66,6 +71,8 @@ export function CompanionApp() {
       </main>
 
       <PlaybackBar />
+
+      {displaySheetOpen ? <DisplaySheet onClose={() => setDisplaySheetOpen(false)} /> : null}
     </div>
   );
 }

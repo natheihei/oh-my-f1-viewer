@@ -36,6 +36,7 @@ function redirectHostToShim(): Plugin {
 
 export default defineConfig({
   base: './',
+  publicDir: path.resolve(ROOT, 'src/companion/public'),
   plugins: [redirectHostToShim(), react(), tailwindcss()],
   resolve: {
     alias: [

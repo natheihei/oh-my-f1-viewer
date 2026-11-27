@@ -5,6 +5,7 @@
  * `hello`/`snapshot`/`patch` messages, auto-reconnects on transient network drops, and fails
  * cleanly into `unauthorized` mode when the token is missing, invalid, or rotated (`4001`).
  */
+import { useSyncExternalStore } from 'react';
 import { create } from 'zustand';
 import {
   COMPANION_WS_CLOSE_SHUTDOWN,
@@ -64,6 +65,7 @@ export const EMPTY_SNAPSHOT: CompanionSnapshot = {
   agentBusy: false,
   tileLookAheadApproved: {},
   tv: { tvMode: false, autoTvMode: true, showStripOnTv: false, connectedCount: 0 },
+  window: { fullscreen: false, displayId: null, displays: [], platform: '', awakeHeld: false },
   palette: { busy: false, entries: [] },
   lookAhead: { asking: false, sessionAllowed: false },
   commands: [],
@@ -130,6 +132,12 @@ export const useCompanionStore = create<CompanionStoreState>(() => ({
   snapshot: EMPTY_SNAPSHOT,
   localApprovedScopes: {},
 }));
+
+/** Selector hook backed by `useCompanionStore` that also reads live state during static/SSR rendering. */
+export function useCompanionSlice<T>(select: (state: CompanionStoreState) => T): T {
+  const get = () => select(useCompanionStore.getState());
+  return useSyncExternalStore(useCompanionStore.subscribe, get, get);
+}
 
 interface PendingRpc {
   resolve: (value: unknown) => void;

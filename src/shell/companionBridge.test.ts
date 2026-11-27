@@ -1,3 +1,5 @@
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionInfo } from '../../shared/api';
 
@@ -5,13 +7,15 @@ vi.mock('shaka-player/dist/shaka-player.compiled-es2021', () => ({ default: {} }
 vi.mock('gridstack', () => ({ GridStack: {} }));
 
 const { buildCompanionSnapshot, diffCompanionSnapshot, executeCompanionRpc, serializePaletteEntry, startCompanionBridge } = await import('./companionBridge');
+const { CompanionPanelView } = await import('./CompanionPanel');
+const { companionLink } = await import('../data/companion');
 const { palette, usePalette } = await import('./palette');
 const { useLookAhead } = await import('./lookAhead');
 const { useSession } = await import('../data/session');
 const { useBuild } = await import('../host/build');
 const { useMods } = await import('../host/mods');
 const { useTileLookAhead } = await import('../host/lookAhead');
-const { applyServerInfo, resetCompanionState, useCompanion } = await import('../host/companion');
+const { applyServerInfo, applyWindowState, resetCompanionState, useCompanion } = await import('../host/companion');
 const { layout } = await import('../layout/store');
 
 const SESSION: SessionInfo = {
@@ -41,6 +45,7 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     resetCompanionState();
     useSession.setState({ session: null, channels: [] });
     layout.clear();
@@ -138,5 +143,84 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
     await expect(
       executeCompanionRpc({ id: 'bad-1', method: 'unknown.method' as never }),
     ).rejects.toThrow(/Unknown companion RPC method/);
+  });
+
+  it('includes window state in snapshots/patches and routes display & fullscreen RPCs', async () => {
+    const initial = buildCompanionSnapshot();
+    expect(initial.window).toEqual({
+      fullscreen: false,
+      displayId: null,
+      displays: [],
+      platform: '',
+      awakeHeld: false,
+    });
+
+    const nextWindow = {
+      fullscreen: true,
+      displayId: 2,
+      displays: [
+        { id: 1, label: 'MacBook Pro', width: 1512, height: 982, primary: true, internal: true, current: false },
+        { id: 2, label: 'Living Room Apple TV', width: 1920, height: 1080, primary: false, internal: false, current: true },
+      ],
+      platform: 'darwin',
+      awakeHeld: true,
+    };
+    applyWindowState(nextWindow);
+    const updated = buildCompanionSnapshot();
+    const patch = diffCompanionSnapshot(initial, updated);
+    expect(patch).not.toBeNull();
+    expect(Object.keys(patch!)).toEqual(['window']);
+    expect(patch!.window).toEqual(nextWindow);
+
+    const moveSpy = vi.spyOn(companionLink, 'moveToDisplay').mockResolvedValue({ ok: true, window: nextWindow });
+    const fsSpy = vi.spyOn(companionLink, 'setFullscreen').mockResolvedValue({ ok: true, window: { ...nextWindow, fullscreen: false } });
+    const settingsSpy = vi.spyOn(companionLink, 'openDisplaySettings').mockResolvedValue({ ok: true });
+
+    const moveRes = await executeCompanionRpc({
+      id: 'w-1',
+      method: 'window.moveToDisplay',
+      args: { displayId: 2, fullscreen: true },
+    });
+    expect(moveSpy).toHaveBeenCalledWith({ displayId: 2, fullscreen: true });
+    expect(moveRes).toEqual({ ok: true, window: nextWindow });
+
+    const fsRes = await executeCompanionRpc({
+      id: 'w-2',
+      method: 'window.setFullscreen',
+      args: { fullscreen: false },
+    });
+    expect(fsSpy).toHaveBeenCalledWith(false);
+    expect(fsRes).toEqual({ ok: true, window: { ...nextWindow, fullscreen: false } });
+
+    const settingsRes = await executeCompanionRpc({
+      id: 'w-3',
+      method: 'window.openDisplaySettings',
+      args: {},
+    });
+    expect(settingsSpy).toHaveBeenCalledTimes(1);
+    expect(settingsRes).toEqual({ ok: true });
+  });
+
+  it('renders TV Display controls, keep-awake status, and Display Settings button in CompanionPanel', () => {
+    applyWindowState({
+      fullscreen: true,
+      displayId: 2,
+      displays: [
+        { id: 1, label: 'MacBook Pro', width: 1512, height: 982, primary: true, internal: true, current: false },
+        { id: 2, label: 'Living Room Apple TV', width: 1920, height: 1080, primary: false, internal: false, current: true },
+      ],
+      platform: 'darwin',
+      awakeHeld: true,
+    });
+
+    const html = renderToStaticMarkup(
+      createElement(CompanionPanelView, { companion: useCompanion.getState(), onClose: () => undefined }),
+    );
+    expect(html).toContain('data-testid="tv-fullscreen-toggle"');
+    expect(html).toContain('data-testid="tv-awake-status"');
+    expect(html).toContain('data-testid="tv-display-settings"');
+    expect(html).toContain('Living Room Apple TV');
+    expect(html).toContain('1920×1080');
+    expect(html).toContain('Screen Mirroring');
   });
 });

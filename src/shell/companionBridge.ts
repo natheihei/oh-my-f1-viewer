@@ -57,6 +57,7 @@ const SNAPSHOT_KEYS: ReadonlyArray<keyof CompanionSnapshot> = [
   'agentBusy',
   'tileLookAheadApproved',
   'tv',
+  'window',
   'palette',
   'lookAhead',
   'commands',
@@ -154,6 +155,7 @@ export function buildCompanionSnapshot(account: CompanionAccountState = cachedAc
     agentBusy: live.agentBusy,
     tileLookAheadApproved: live.tileLookAheadApproved,
     tv: tvStateOf(live.companion),
+    window: live.companion.window,
     palette: {
       busy: pal.busy,
       entries: pal.entries.map(serializePaletteEntry),
@@ -409,6 +411,17 @@ export async function executeCompanionRpc(req: CompanionRpcRequest): Promise<unk
       }
       return next;
     }
+
+    // Window / Display Routing
+    case 'window.moveToDisplay':
+      return host.companion.moveToDisplay({
+        displayId: Number(args.displayId),
+        ...(typeof args.fullscreen === 'boolean' ? { fullscreen: args.fullscreen } : {}),
+      });
+    case 'window.setFullscreen':
+      return host.companion.setFullscreen(Boolean(args.fullscreen));
+    case 'window.openDisplaySettings':
+      return host.companion.openDisplaySettings();
 
     default:
       throw new Error(`Unknown companion RPC method: ${String(req.method)}`);
