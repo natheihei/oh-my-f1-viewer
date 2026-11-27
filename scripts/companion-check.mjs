@@ -71,14 +71,15 @@ try {
   page.on('pageerror', (e) => consoleErrors.push(`desktop pageerror: ${e.message}`));
 
   await page.evaluate(async () => {
-    const [{ host, read }, { palette, usePalette }, { useLookAhead, askViewer }, { useSession }, { takePicture }] = await Promise.all([
+    const [{ host, read }, { palette, usePalette }, { agentFix }, { useLookAhead, askViewer }, { useSession }, { takePicture }] = await Promise.all([
       import('/src/host/index.ts'),
       import('/src/shell/palette.ts'),
+      import('/src/shell/fixes.ts'),
       import('/src/shell/lookAhead.ts'),
       import('/src/data/session.ts'),
       import('/src/host/picture.ts'),
     ]);
-    Object.assign(window, { __e2e: { host, read, palette, usePalette, useLookAhead, askViewer, useSession, takePicture } });
+    Object.assign(window, { __e2e: { host, read, palette, usePalette, agentFix, useLookAhead, askViewer, useSession, takePicture } });
   });
 
   // -------------------------------------------------------------------------
@@ -560,6 +561,110 @@ try {
   await phone.locator('[data-testid=companion-build-bar] button:has-text("Undo")').click();
   const buildExited = await waitUntil(() => page.evaluate(() => !window.__e2e.read().build.active), 10_000);
   check('phone Build Mode Undo all restores mods and exits build mode', Boolean(buildExited) && !existsSync(modDir));
+
+  // -------------------------------------------------------------------------
+  // 7b. Companion Surface Policy & PC Handoff Flow end-to-end
+  // -------------------------------------------------------------------------
+  const phoneCommandsAudit = await page.evaluate(async () => {
+    const { buildCompanionSnapshot } = await import('/src/shell/companionBridge.ts');
+    const names = buildCompanionSnapshot().commands.map((c) => c.name);
+    return {
+      names,
+      hasMirrored: ['/build', '/auto-layout', '/reload-events', '/tv'].every((c) => names.includes(c)),
+      excludesDesktop: ['/login-f1tv', '/settings-agent', '/settings-background', '/settings-usage', '/logout-f1tv', '/reset-onboarding', '/whats-new', '/about'].every(
+        (c) => !names.includes(c),
+      ),
+    };
+  });
+  check(
+    'companion mirrored commands include /build,/auto-layout,/reload-events,/tv and exclude desktop-only/handoff commands',
+    phoneCommandsAudit.hasMirrored && phoneCommandsAudit.excludesDesktop,
+    JSON.stringify(phoneCommandsAudit.names),
+  );
+
+  // Trigger a simulated desktop-handoff fix (`agentFix('connect')`) while desktop is in TV Mode
+  await page.evaluate(() => {
+    window.__e2e.palette.pushFix('OpenAI sign-in expired.', window.__e2e.agentFix('connect'));
+  });
+
+  const handoffBtn = phone.locator('[data-testid=companion-fix-handoff]').first();
+  await handoffBtn.waitFor({ state: 'visible', timeout: 10_000 });
+  const handoffBtnText = (await handoffBtn.textContent())?.trim() ?? '';
+  check(
+    'phone renders desktop-handoff fix button with Exit TV Mode label',
+    /Exit TV Mode & Connect again/i.test(handoffBtnText),
+    handoffBtnText,
+  );
+  await saveShot(phone, '07-phone-pc-handoff-fix.png', 'Phone PC handoff fix card in TV Mode');
+
+  // Tapping the handoff fix exits TV Mode on desktop, opens `/settings-agent` visibly, and shows active banner on phone
+  await handoffBtn.click();
+
+  const handoffOpened = await waitUntil(async () => {
+    const tvOffNow = await page.evaluate(() => document.documentElement.dataset.tvMode === 'false');
+    const panelEl = page.locator('[data-testid=agent-panel]');
+    const visible = (await panelEl.count()) > 0 && (await panelEl.isVisible());
+    const box = visible ? await panelEl.boundingBox() : null;
+    return tvOffNow && box && box.width > 200 && box.height > 150 ? { tvOffNow, box } : null;
+  }, 10_000);
+  check(
+    'PC handoff exits TV Mode and opens desktop /settings-agent panel visibly on screen',
+    Boolean(handoffOpened),
+    JSON.stringify(handoffOpened),
+  );
+
+  const handoffBanner = phone.locator('[data-testid=companion-handoff-banner]');
+  await handoffBanner.waitFor({ state: 'visible', timeout: 10_000 });
+  const activeBannerState = await handoffBanner.getAttribute('data-state');
+  const activeBannerText = (await handoffBanner.textContent()) ?? '';
+  check(
+    'phone displays active Action on PC handoff banner',
+    activeBannerState === 'active' && /Action on PC:/i.test(activeBannerText),
+    `state=${activeBannerState}, text=${activeBannerText.trim()}`,
+  );
+
+  // Wait for agent settings content & 180ms palette-unfold animation to settle before screenshot
+  await page.locator('[data-testid=agent-panel] .agent-settings button').first().waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
+  await page.waitForTimeout(300);
+  await saveShot(page, '08-desktop-agent-panel-handoff.png', 'Desktop agent settings panel visible after phone handoff');
+  await saveShot(phone, '09-phone-handoff-active.png', 'Phone Action on PC banner during handoff');
+
+  // Closing desktop agent panel transitions phone handoff banner to 'done' with one-tap "Resume TV Mode"
+  await page.locator('[data-testid=agent-panel] button[aria-label="Close agent settings"]').click();
+  const resumeBtn = phone.locator('[data-testid=companion-resume-tv]');
+  await resumeBtn.waitFor({ state: 'visible', timeout: 10_000 });
+  const doneBannerState = await handoffBanner.getAttribute('data-state');
+  check(
+    'closing desktop panel transitions phone banner to Done with Resume TV Mode button',
+    doneBannerState === 'done' && (await resumeBtn.isVisible()),
+    `state=${doneBannerState}`,
+  );
+  await saveShot(phone, '10-phone-handoff-resume-tv.png', 'Phone Done on PC banner with Resume TV Mode');
+
+  // Tapping "Resume TV Mode" re-enters TV Mode on desktop and clears the phone banner
+  await resumeBtn.click();
+  const tvResumed = await waitUntil(() =>
+    page.evaluate(() => ({
+      tvMode: document.documentElement.dataset.tvMode,
+      paletteHidden: document.querySelectorAll('[data-testid=palette]').length === 0,
+      awakeHeld: window.__e2e.read().companion.window.awakeHeld,
+    })).then((s) => (s.tvMode === 'true' && s.paletteHidden && s.awakeHeld === true ? s : null)),
+    8_000,
+  );
+  const bannerCleared = await waitUntil(async () => (await handoffBanner.count()) === 0, 8_000);
+  check('phone Resume TV Mode re-enters TV Mode cleanly and clears handoff banner', Boolean(tvResumed && bannerCleared), JSON.stringify(tvResumed));
+
+  // Verify panel-visibility safety invariant: an open desktop panel never hides even while TV Mode is on
+  await page.evaluate(() => window.__e2e.palette.openPanel('agent'));
+  const panelVisibleInTv = await waitUntil(async () => {
+    const el = page.locator('[data-testid=agent-panel]');
+    if ((await el.count()) === 0 || !(await el.isVisible())) return null;
+    const box = await el.boundingBox();
+    return box && box.width > 200 && box.height > 150 ? box : null;
+  }, 6_000);
+  check('open desktop panel stays visible even if TV Mode is still on', Boolean(panelVisibleInTv), JSON.stringify(panelVisibleInTv));
+  await page.evaluate(() => window.__e2e.palette.closePanel());
+  await waitUntil(async () => (await page.locator('[data-testid=agent-panel]').count()) === 0, 5_000);
 
   // -------------------------------------------------------------------------
   // 8. Token rotation immediately disconnects active phone & invalidates old token
