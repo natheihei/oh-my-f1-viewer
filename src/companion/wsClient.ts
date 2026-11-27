@@ -70,6 +70,7 @@ export const EMPTY_SNAPSHOT: CompanionSnapshot = {
   lookAhead: { asking: false, sessionAllowed: false },
   commands: [],
   account: { f1tvSignedIn: false, agentReady: false, agentModel: null },
+  desktopHandoff: null,
 };
 
 /** Pure merge of a server `CompanionSnapshotPatch` onto the current snapshot. */

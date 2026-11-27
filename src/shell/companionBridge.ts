@@ -12,6 +12,7 @@ import {
   companionModUrl,
   type CompanionAccountState,
   type CompanionCommandInfo,
+  type CompanionDesktopHandoff,
   type CompanionLookAheadAnswer,
   type CompanionPaletteEntry,
   type CompanionPromptPart,
@@ -20,6 +21,14 @@ import {
   type CompanionSnapshot,
   type CompanionSnapshotPatch,
 } from '../../shared/companion';
+import {
+  COMPANION_SNAPSHOT_KEYS,
+  commandPolicy,
+  commandSurface,
+  fixHandoffReason,
+  fixSurface,
+  isPhoneCommand,
+} from '../../shared/companionSurface';
 import type { COMMANDS } from '../../shared/telemetry';
 import { host, read, subscribeLive, tvStateOf } from '../host';
 import { sendToAgent, stopTurn } from './agentFeed';
@@ -31,38 +40,6 @@ import { palette, usePalette, type PaletteEntry } from './palette';
 
 /** Throttle interval for high-frequency clock / playhead-only patches (ms). */
 const CLOCK_THROTTLE_MS = 200;
-
-const SNAPSHOT_KEYS: ReadonlyArray<keyof CompanionSnapshot> = [
-  'session',
-  'feeds',
-  'streams',
-  'audio',
-  'volume',
-  'clock',
-  'layout',
-  'pointed',
-  'headers',
-  'countdown',
-  'suggestions',
-  'schedule',
-  'events',
-  'sessionData',
-  'circuit',
-  'components',
-  'spec',
-  'mods',
-  'build',
-  'health',
-  'attached',
-  'agentBusy',
-  'tileLookAheadApproved',
-  'tv',
-  'window',
-  'palette',
-  'lookAhead',
-  'commands',
-  'account',
-];
 
 const CLOCK_ONLY_KEYS = new Set<keyof CompanionSnapshot>(['clock', 'sessionData']);
 
@@ -77,11 +54,15 @@ export function serializePaletteEntry(entry: PaletteEntry): CompanionPaletteEntr
   if (entry.attached?.length) out.attached = entry.attached;
   if (entry.action) out.actionLabel = entry.action.label;
   if (entry.fix) {
+    const surface = fixSurface(entry.fix.command);
+    const handoffReason = fixHandoffReason(entry.fix.command);
     out.fix = {
       detail: entry.fix.detail,
       label: entry.fix.label,
       command: entry.fix.command,
       busy: entry.fix.busy,
+      surface,
+      ...(handoffReason ? { handoffReason } : {}),
       ...(entry.fix.running !== undefined ? { running: entry.fix.running } : {}),
       ...(entry.fix.failed !== undefined ? { failed: entry.fix.failed } : {}),
     };
@@ -89,17 +70,117 @@ export function serializePaletteEntry(entry: PaletteEntry): CompanionPaletteEntr
   return out;
 }
 
-/** Projects the currently available slash commands into JSON-safe descriptors. */
+/** Projects the currently available phone-mirrored slash commands into JSON-safe descriptors. */
 export function serializeCommands(): CompanionCommandInfo[] {
-  return availableCommands().map((c) => ({
-    name: c.name,
-    description: c.description,
-    ...(c.takesText ? { takesText: true } : {}),
-    ...(c.warning ? { warning: c.warning } : {}),
-  }));
+  return availableCommands()
+    .filter((c) => isPhoneCommand(c.name))
+    .map((c) => ({
+      name: c.name,
+      description: c.description,
+      surface: commandSurface(c.name),
+      ...(c.takesText ? { takesText: true } : {}),
+      ...(c.warning ? { warning: c.warning } : {}),
+    }));
 }
 
 let cachedAccount: CompanionAccountState = { f1tvSignedIn: false, agentReady: false, agentModel: null };
+let desktopHandoff: CompanionDesktopHandoff | null = null;
+let desktopHandoffSeq = 0;
+let stopPanelWatch: (() => void) | null = null;
+let notifyBridge: (() => void) | null = null;
+
+function clearPanelWatch(): void {
+  if (stopPanelWatch) {
+    stopPanelWatch();
+    stopPanelWatch = null;
+  }
+}
+
+function setDesktopHandoff(next: CompanionDesktopHandoff | null): void {
+  desktopHandoff = next;
+  notifyBridge?.();
+}
+
+function clearDesktopHandoff(): void {
+  desktopHandoffSeq += 1;
+  clearPanelWatch();
+  if (desktopHandoff !== null) setDesktopHandoff(null);
+}
+
+/** Resets bridge-scoped handoff state (intended for unit tests). */
+export function resetCompanionBridgeState(): void {
+  desktopHandoffSeq += 1;
+  clearPanelWatch();
+  desktopHandoff = null;
+}
+
+/**
+ * Hands off a desktop-only fix or slash command to the PC: exits TV Mode immediately so the
+ * desktop panel/browser window is visible, broadcasts `desktopHandoff` progress to the phone,
+ * and transitions to `state: 'done'` (offering "Resume TV Mode") once the desktop action finishes.
+ */
+function startDesktopHandoff(opts: {
+  command: string;
+  label: string;
+  detail: string;
+  run: () => Promise<void> | void;
+}): void {
+  const wasTvMode = read().companion.tvMode;
+  if (wasTvMode) {
+    host.companion.setMode({ tvMode: false });
+  }
+
+  const seq = ++desktopHandoffSeq;
+  clearPanelWatch();
+  setDesktopHandoff({
+    state: 'active',
+    command: opts.command,
+    label: opts.label,
+    detail: opts.detail,
+    wasTvMode,
+  });
+
+  const finish = () => {
+    if (desktopHandoffSeq !== seq || desktopHandoff === null) return;
+    clearPanelWatch();
+    if (wasTvMode && !read().companion.tvMode) {
+      setDesktopHandoff({
+        state: 'done',
+        command: opts.command,
+        label: 'Finished on PC — ready to resume TV Mode',
+        detail: opts.label,
+        wasTvMode: true,
+      });
+    } else {
+      setDesktopHandoff(null);
+    }
+  };
+
+  let task: Promise<void>;
+  try {
+    task = Promise.resolve(opts.run());
+  } catch (err) {
+    task = Promise.reject(err);
+  }
+
+  void task
+    .catch(() => {
+      // Fix and slash-command runners report their own errors into palette history.
+    })
+    .finally(() => {
+      if (desktopHandoffSeq !== seq || desktopHandoff === null) return;
+      // Commands like `/settings-agent` and `/settings-background` call `palette.openPanel(...)` and
+      // resolve immediately while the desktop panel stays open; wait until the panel closes.
+      if (usePalette.getState().panel != null) {
+        clearPanelWatch();
+        stopPanelWatch = usePalette.subscribe((s) => {
+          if (s.panel == null) finish();
+        });
+        return;
+      }
+      finish();
+    });
+}
 
 /** Builds a complete JSON-safe `CompanionSnapshot` from the current host and shell stores. */
 export function buildCompanionSnapshot(account: CompanionAccountState = cachedAccount): CompanionSnapshot {
@@ -166,6 +247,7 @@ export function buildCompanionSnapshot(account: CompanionAccountState = cachedAc
     },
     commands: serializeCommands(),
     account,
+    desktopHandoff,
   };
 }
 
@@ -173,7 +255,7 @@ export function buildCompanionSnapshot(account: CompanionAccountState = cachedAc
 export function diffCompanionSnapshot(prev: CompanionSnapshot, next: CompanionSnapshot): CompanionSnapshotPatch | null {
   const patch: CompanionSnapshotPatch = {};
   let changed = false;
-  for (const key of SNAPSHOT_KEYS) {
+  for (const key of COMPANION_SNAPSHOT_KEYS) {
     if (prev[key] === next[key]) continue;
     if (JSON.stringify(prev[key]) === JSON.stringify(next[key])) continue;
     (patch as Record<string, unknown>)[key] = next[key];
@@ -196,12 +278,26 @@ async function handleCompanionSend(text: string, parts?: CompanionPromptPart[]):
       if (!availableCommands().includes(command)) {
         palette.push('system', command.needsOpen ? 'No session is open.' : `${command.name} works on a session: open one first, like "last race".`);
       } else {
+        const policy = commandPolicy(command.name);
+        if (policy.surface === 'desktop-only') {
+          palette.push('system', `${command.name} runs on your PC.${policy.reason ? ` ${policy.reason}` : ''}`);
+          return;
+        }
         host.telemetry.track('command_used', { command: command.name as (typeof COMMANDS)[number] });
+        if (policy.surface === 'desktop-handoff') {
+          startDesktopHandoff({
+            command: command.name,
+            label: command.name,
+            detail: policy.reason ?? `Finish ${command.name} on your PC.`,
+            run: () => command.run(rest),
+          });
+          return;
+        }
         await command.run(rest);
       }
     } else {
       palette.push('user', trimmed);
-      palette.push('error', `Unknown command. Available: ${availableCommands().map((c) => c.name).join(', ')}`);
+      palette.push('error', `Unknown command. Available: ${serializeCommands().map((c) => c.name).join(', ')}`);
     }
     return;
   }
@@ -328,11 +424,27 @@ export async function executeCompanionRpc(req: CompanionRpcRequest): Promise<unk
     case 'palette.act':
       palette.act(Number(args.id));
       return undefined;
-    case 'palette.runFix':
-      await palette.runFix(Number(args.id));
+    case 'palette.runFix': {
+      const id = Number(args.id);
+      const entry = usePalette.getState().entries.find((e) => e.id === id);
+      if (!entry?.fix || entry.fix.running) return undefined;
+      if (fixSurface(entry.fix.command) === 'desktop-handoff') {
+        startDesktopHandoff({
+          command: entry.fix.command,
+          label: entry.fix.label,
+          detail: entry.fix.busy,
+          run: () => palette.runFix(id),
+        });
+        return undefined;
+      }
+      await palette.runFix(id);
       return undefined;
+    }
     case 'palette.dismissFix':
       palette.dismissFix(Number(args.id));
+      return undefined;
+    case 'palette.dismissHandoff':
+      clearDesktopHandoff();
       return undefined;
 
     // Spoiler check
@@ -406,8 +518,9 @@ export async function executeCompanionRpc(req: CompanionRpcRequest): Promise<unk
         ...(typeof args.autoTvMode === 'boolean' ? { autoTvMode: args.autoTvMode } : {}),
         ...(typeof args.showStripOnTv === 'boolean' ? { showStripOnTv: args.showStripOnTv } : {}),
       });
-      if (args.tvMode === true && usePalette.getState().panel === 'companion') {
-        palette.closePanel();
+      if (next.tvMode) {
+        if (usePalette.getState().panel === 'companion') palette.closePanel();
+        clearDesktopHandoff();
       }
       return next;
     }
@@ -505,10 +618,16 @@ export function startCompanionBridge(): () => void {
     if (prevConnectedCount === 0 && nextConnected > 0 && tvMode && usePalette.getState().panel === 'companion') {
       palette.closePanel();
     }
+    if (tvMode && desktopHandoff !== null) {
+      desktopHandoffSeq += 1;
+      clearPanelWatch();
+      desktopHandoff = null;
+    }
     prevConnectedCount = nextConnected;
     schedulePush();
   };
 
+  notifyBridge = flush;
   const offLive = subscribeLive(onLiveChange);
   const offPalette = usePalette.subscribe(schedulePush);
   const offLookAhead = useLookAhead.subscribe(schedulePush);
@@ -533,6 +652,8 @@ export function startCompanionBridge(): () => void {
 
   return () => {
     stopped = true;
+    if (notifyBridge === flush) notifyBridge = null;
+    clearPanelWatch();
     if (throttleTimer != null) clearTimeout(throttleTimer);
     offLive();
     offPalette();

@@ -3,6 +3,7 @@
  * Mirrors desktop's `src/shell/mentions.ts` semantics without importing from `src/shell/` or `src/agent/`.
  */
 import type { CompanionCommandInfo, CompanionMention, CompanionPromptPart, CompanionSnapshot } from '../../shared/companion';
+import { isPhoneCommand } from '../../shared/companionSurface';
 import { rosterOf, type DriverEntry } from '../../shared/sessionData';
 import { codeOf, tileTitle } from './hostShim';
 
@@ -152,17 +153,18 @@ export function serializeMention(snapshot: CompanionSnapshot, m: CompanionMentio
   return m.id;
 }
 
-/** Fallback slash commands shown when desktop hasn't pushed a command list yet. */
+/** Fallback mirrored slash commands shown when desktop hasn't pushed a command list yet. */
 export const DEFAULT_COMPANION_COMMANDS: CompanionCommandInfo[] = [
-  { name: '/build', description: 'Enter build mode', takesText: true, warning: 'the agent looks ahead without asking' },
-  { name: '/auto-layout', description: 'Re-tile the grid, undoing moves and resizes' },
-  { name: '/close-session', description: 'Close the session and go back to the list of sessions' },
-  { name: '/tv', description: 'Show TV pairing and remote display controls' },
+  { name: '/build', description: 'Enter build mode', surface: 'mirrored', takesText: true, warning: 'the agent looks ahead without asking' },
+  { name: '/auto-layout', description: 'Re-tile the grid, undoing moves and resizes', surface: 'mirrored' },
+  { name: '/close-session', description: 'Close the session and go back to the list of sessions', surface: 'mirrored' },
+  { name: '/tv', description: 'Show TV pairing and remote display controls', surface: 'mirrored' },
 ];
 
 export function matchCompanionCommands(input: string, commands: CompanionCommandInfo[], hasSession: boolean): CompanionCommandInfo[] {
   if (!input.trimStart().startsWith('/')) return [];
-  const list = commands.length > 0 ? commands : hasSession ? DEFAULT_COMPANION_COMMANDS : DEFAULT_COMPANION_COMMANDS.filter((c) => c.name === '/tv');
+  const raw = commands.length > 0 ? commands : hasSession ? DEFAULT_COMPANION_COMMANDS : DEFAULT_COMPANION_COMMANDS.filter((c) => c.name === '/tv');
+  const list = raw.filter((c) => (c.surface ? c.surface === 'mirrored' : isPhoneCommand(c.name)));
   const trimmed = input.trim();
   const space = trimmed.search(/\s/);
   const name = (space < 0 ? trimmed : trimmed.slice(0, space)).toLowerCase();

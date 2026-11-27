@@ -11,6 +11,7 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { CompanionLookAheadAnswer, CompanionMention, CompanionPaletteEntry, CompanionPromptPart } from '../../shared/companion';
+import { fixHandoffReason, fixSurface } from '../../shared/companionSurface';
 import { rosterOf } from '../../shared/sessionData';
 import { DriverCode, tileTitle } from './hostShim';
 import {
@@ -22,7 +23,7 @@ import {
   type CompanionMentionOption,
   type InsertedMention,
 } from './mentions';
-import { callRpc, useCompanionStore } from './wsClient';
+import { callRpc, useCompanionSlice } from './wsClient';
 
 const ROLE_MARK: Record<CompanionPaletteEntry['role'], string> = {
   user: '>',
@@ -43,7 +44,7 @@ function offerReason(reason: string): string {
 }
 
 function RenderedMention({ mention }: { mention: CompanionMention }) {
-  const snapshot = useCompanionStore((s) => s.snapshot);
+  const snapshot = useCompanionSlice((s) => s.snapshot);
   if (mention.kind === 'driver') {
     return <DriverCode number={Number(mention.id)} variant="bar" strong tone="inherit" />;
   }
@@ -80,8 +81,8 @@ export function AgentPanel({
   draftPrompt: { text: string; seq: number } | null;
   onDraftConsumed: () => void;
 }) {
-  const snapshot = useCompanionStore((s) => s.snapshot);
-  const { palette, lookAhead, build, attached, commands, session, agentBusy } = snapshot;
+  const snapshot = useCompanionSlice((s) => s.snapshot);
+  const { palette, lookAhead, build, attached, commands, session, agentBusy, desktopHandoff, tv } = snapshot;
 
   const [input, setInput] = useState('');
   const [cursor, setCursor] = useState(0);
@@ -245,30 +246,52 @@ export function AgentPanel({
                     {entry.actionLabel}
                   </button>
                 ) : null}
-                {entry.fix ? (
-                  <div className="c-fix-block">
-                    <div className="c-fix-detail">{entry.fix.detail}</div>
-                    {entry.fix.failed ? <div className="c-fix-failed">{entry.fix.failed}</div> : null}
-                    <div className="c-fix-actions">
-                      <button
-                        type="button"
-                        className="c-mini-btn c-mini-btn-on"
-                        disabled={entry.fix.running}
-                        onClick={() => void callRpc('palette.runFix', { id: entry.id }).catch(() => {})}
-                      >
-                        {entry.fix.running ? entry.fix.busy : entry.fix.label}
-                      </button>
-                      <button
-                        type="button"
-                        className="c-mini-btn"
-                        disabled={entry.fix.running}
-                        onClick={() => void callRpc('palette.dismissFix', { id: entry.id }).catch(() => {})}
-                      >
-                        Dismiss
-                      </button>
-                    </div>
-                  </div>
-                ) : null}
+                {entry.fix
+                  ? (() => {
+                      const isHandoff = (entry.fix.surface ?? fixSurface(entry.fix.command)) === 'desktop-handoff';
+                      const handoffReason = isHandoff ? (entry.fix.handoffReason ?? fixHandoffReason(entry.fix.command)) : undefined;
+                      const buttonLabel = entry.fix.running
+                        ? entry.fix.busy
+                        : isHandoff
+                          ? tv.tvMode
+                            ? `Exit TV Mode & ${entry.fix.label}`
+                            : `${entry.fix.label} on PC`
+                          : entry.fix.label;
+                      return (
+                        <div
+                          className={`c-fix-block ${isHandoff ? 'c-fix-block-handoff' : ''}`}
+                          data-testid={isHandoff ? 'companion-fix-card-handoff' : 'companion-fix-card'}
+                        >
+                          <div className="c-fix-head">
+                            {isHandoff ? <span className="c-badge c-badge-pc">PC</span> : null}
+                            <div className="c-fix-detail">{entry.fix.detail}</div>
+                          </div>
+                          {handoffReason ? <div className="c-fix-reason">{handoffReason}</div> : null}
+                          {entry.fix.failed ? <div className="c-fix-failed">{entry.fix.failed}</div> : null}
+                          <div className="c-fix-actions">
+                            <button
+                              type="button"
+                              className="c-mini-btn c-mini-btn-on"
+                              data-testid={isHandoff ? 'companion-fix-handoff' : 'companion-fix-run'}
+                              disabled={entry.fix.running}
+                              onClick={() => void callRpc('palette.runFix', { id: entry.id }).catch(() => {})}
+                            >
+                              {buttonLabel}
+                            </button>
+                            <button
+                              type="button"
+                              className="c-mini-btn"
+                              data-testid="companion-fix-dismiss"
+                              disabled={entry.fix.running}
+                              onClick={() => void callRpc('palette.dismissFix', { id: entry.id }).catch(() => {})}
+                            >
+                              Dismiss
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  : null}
               </div>
             </div>
           ))
@@ -407,6 +430,44 @@ export function AgentPanel({
               </span>
             </button>
           ))}
+        </div>
+      ) : null}
+
+      {/* Desktop Handoff Banner */}
+      {desktopHandoff ? (
+        <div
+          className={`c-alert-card c-handoff-banner ${desktopHandoff.state === 'done' ? 'c-handoff-banner-done' : ''}`}
+          data-testid="companion-handoff-banner"
+          data-state={desktopHandoff.state}
+          role="status"
+        >
+          <div className="c-handoff-head">
+            <span className="c-badge c-badge-pc">PC</span>
+            <span className="c-alert-text">
+              {desktopHandoff.state === 'active' ? `Action on PC: ${desktopHandoff.detail}` : 'Done on PC'}
+            </span>
+          </div>
+          {desktopHandoff.state === 'done' && desktopHandoff.label ? <div className="c-alert-sub">{desktopHandoff.label}</div> : null}
+          <div className="c-alert-actions">
+            {desktopHandoff.state === 'done' ? (
+              <button
+                type="button"
+                className="c-alert-btn c-alert-btn-resume"
+                data-testid="companion-resume-tv"
+                onClick={() => void callRpc('tv.setMode', { tvMode: true }).catch(() => {})}
+              >
+                Resume TV Mode
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="c-alert-btn"
+              data-testid="companion-handoff-dismiss"
+              onClick={() => void callRpc('palette.dismissHandoff').catch(() => {})}
+            >
+              Dismiss
+            </button>
+          </div>
         </div>
       ) : null}
 

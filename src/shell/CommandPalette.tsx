@@ -21,7 +21,7 @@ import { lookAhead, sessionAllowed, useLookAhead } from './lookAhead';
 import { LookAheadPrompt, type LookAheadPromptHandle } from './LookAheadPrompt';
 import { groupOf, MentionParts, pointAt, renderMention, sayMention } from './mentionKinds';
 import { promptText, type PromptPart } from './mentions';
-import { palette, usePalette, usePaletteDraft, type EntryRole, type PaletteEntry } from './palette';
+import { palette, usePalette, usePaletteDraft, type EntryRole, type PaletteEntry, type PalettePanel } from './palette';
 import {
   MAC,
   bindingLabel,
@@ -63,6 +63,14 @@ function trimParts(parts: PromptPart[]): PromptPart[] {
   const last = out.length - 1;
   if (typeof out[last] === 'string') out[last] = (out[last] as string).trimEnd();
   return out.filter((p) => p !== '');
+}
+
+/**
+ * Whether Remote TV Mode suppresses the desktop CommandPalette.
+ * Any open desktop panel (`companion`, `agent`, `background`, etc.) MUST remain visible even if TV Mode is on.
+ */
+export function shouldHidePaletteInTvMode(tvMode: boolean, panel: PalettePanel | null): boolean {
+  return tvMode && !panel;
 }
 
 export function CommandPalette() {
@@ -361,8 +369,9 @@ export function CommandPalette() {
   };
 
   // In Remote TV Mode, suppress the floating/folded command palette, spoiler checks, build-mode chrome, and prompts
-  // so the phone owns all interaction. Only the explicit `/tv` Companion panel may appear on demand.
-  if (tvMode && panel !== 'companion') return null;
+  // so the phone owns all interaction. Never hide an open desktop panel (`companion`, `agent`, `background`, etc.)
+  // behind TV Mode: if something opened a desktop panel (such as a PC handoff or `/tv`), it must remain visible.
+  if (shouldHidePaletteInTvMode(tvMode, panel)) return null;
 
   // Hidden, the palette folds to its input row, see-through, and a click unfolds it. Only with something on screen: without it, it's held.
   if (!showing) return <FoldedPalette busy={busy} unread={unread} blank={blank} line={waiting ? <WaitingLine /> : unread ? lastWord(entries) : null} />;
@@ -386,7 +395,7 @@ export function CommandPalette() {
       palette.closePanel();
       const { style } = read().background;
       palette.push('system', `Background: ${read().backgrounds.find((b) => b.name === style)?.title ?? 'off'}.`);
-      requestAnimationFrame(() => inputRef.current?.focus());
+      if (!read().companion.tvMode) requestAnimationFrame(() => inputRef.current?.focus());
     };
     return (
       <div className={`palette ${marks}`} data-testid="palette" data-building={building} data-unread={unread} {...focusProps}>
@@ -397,7 +406,7 @@ export function CommandPalette() {
 
   if (panel === 'agent') {
     const closePanel = () => {
-      requestAnimationFrame(() => inputRef.current?.focus());
+      if (!read().companion.tvMode) requestAnimationFrame(() => inputRef.current?.focus());
       // A fix or onboarding that opened it says what changed itself.
       if (palette.closePanel()) return;
       void host.agent.status().then((status) => {

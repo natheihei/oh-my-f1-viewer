@@ -305,6 +305,13 @@
   font-weight: 700;
 }
 
+.c-badge-pc {
+  border-color: var(--color-rule);
+  color: var(--color-ink);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
 /* ---------------------------------------------------------------------------
  * TV Grid Mini-Map
  * --------------------------------------------------------------------------- */
@@ -904,9 +911,25 @@
   background: #000;
 }
 
+.c-fix-block-handoff {
+  border-left: 2px solid var(--color-ink);
+}
+
+.c-fix-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
 .c-fix-detail {
   color: var(--color-dim);
   font-size: var(--text-s);
+}
+
+.c-fix-reason {
+  color: var(--color-mute);
+  font-size: var(--text-s);
+  margin-top: 4px;
 }
 
 .c-fix-failed {
@@ -917,8 +940,33 @@
 
 .c-fix-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   margin-top: 6px;
+}
+
+/* Desktop Handoff Banner */
+.c-handoff-banner {
+  background: #141414;
+  border-top-color: var(--color-rule);
+}
+
+.c-handoff-banner-done {
+  background: #0e1611;
+  border-top-color: var(--color-gain);
+}
+
+.c-handoff-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.c-alert-btn-resume {
+  border-color: var(--color-gain);
+  background: var(--color-gain);
+  color: #000;
+  font-weight: 700;
 }
 
 /* Spoiler Check & Build Offer Cards */

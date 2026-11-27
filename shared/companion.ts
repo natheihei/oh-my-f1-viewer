@@ -9,6 +9,7 @@
  *   never broadcast back in `CompanionSnapshot`.
  */
 import type { Channel, EventInfo, LiveItem, SeasonInfo, SessionInfo, SessionType } from './api';
+import type { CompanionFixSurface, CompanionSurface } from './companionSurface';
 import type { ErrorReport, PlaceHealth } from './health';
 import type { BuildChange, ModStatus } from './mods';
 import type { CircuitView, Dataset, ScheduleView, SessionDataView, SqlRows } from './sessionData';
@@ -235,8 +236,22 @@ export interface CompanionEntryFix {
   label: string;
   command: string;
   busy: string;
+  /** Whether this fix runs directly from the phone (`mirrored`) or hands off to the PC (`desktop-handoff`). */
+  surface?: CompanionFixSurface;
+  /** Why a `desktop-handoff` fix must be completed on the PC. */
+  handoffReason?: string;
   running?: boolean;
   failed?: string;
+}
+
+export type CompanionPaletteFix = CompanionEntryFix;
+
+export interface CompanionDesktopHandoff {
+  state: 'active' | 'done';
+  command: string;
+  label: string;
+  detail: string;
+  wasTvMode: boolean;
 }
 
 export interface CompanionPaletteEntry {
@@ -264,6 +279,7 @@ export interface CompanionLookAheadState {
 export interface CompanionCommandInfo {
   name: string;
   description: string;
+  surface?: CompanionSurface;
   takesText?: boolean;
   warning?: string;
 }
@@ -307,6 +323,8 @@ export interface CompanionSnapshot {
   lookAhead: CompanionLookAheadState;
   commands: CompanionCommandInfo[];
   account: CompanionAccountState;
+  /** Active or recently completed PC handoff triggered from the phone (null when idle). */
+  desktopHandoff: CompanionDesktopHandoff | null;
 }
 
 export type CompanionSnapshotPatch = Partial<CompanionSnapshot>;
@@ -363,6 +381,7 @@ export interface CompanionRpcMap {
   'palette.act': { args: { id: number }; result: void };
   'palette.runFix': { args: { id: number }; result: void };
   'palette.dismissFix': { args: { id: number }; result: void };
+  'palette.dismissHandoff': { args: Record<string, never>; result: void };
 
   // Spoiler Check
   'lookAhead.answer': { args: { answer: CompanionLookAheadAnswer }; result: void };
@@ -432,6 +451,7 @@ export const COMPANION_RPC_METHODS: ReadonlySet<string> = new Set<CompanionRpcMe
   'palette.act',
   'palette.runFix',
   'palette.dismissFix',
+  'palette.dismissHandoff',
   'lookAhead.answer',
   'lookAhead.revokeSession',
   'build.enter',

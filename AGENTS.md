@@ -32,6 +32,7 @@ Read the one that covers what you're changing. [README.md](README.md) has how to
 | [AUTO_LAYOUT.md](docs/AUTO_LAYOUT.md) | How tiles are placed: when the grid is re-tiled, what the solver tries and how it scores it, how tiles about one driver or from one batch of suggestions are kept together, hand-arranged layouts, and resizing |
 | [MODS.md](docs/MODS.md) | What a mod is, what it may import, and how the app watches, compiles, serves and reloads it |
 | [BUILD_MODE.md](docs/BUILD_MODE.md) | `/build`: the build agent and its file tools, drafts, Save and Undo all, what isn't drawing, and the cases that check it |
+| [COMPANION.md](docs/COMPANION.md) | Remote TV Mode and the LAN Phone Companion: pairing/auth, the `shared/companionSurface.ts` mirroring boundary, PC handoff flow, 10-foot scaling, display routing, and `/build` staging |
 | [SESSION_DATA.md](docs/SESSION_DATA.md) | The session database: tables, `visible_from` and versioned rows, ingest and caching, linking it to the video, and quirks in F1's data |
 | [BACKFILL.md](docs/BACKFILL.md) | Live timing backfill: v1 static R2/local-dir storage layout, manifest & chunk wire protocol, ingestor publisher contract, and OMFV's non-blocking client catch-up |
 | [SPOILER_PREVENTION.md](docs/SPOILER_PREVENTION.md) | Each layer that keeps the race from the viewer, from the data up to the agent's prompt. Read it before changing what a chart or the agent can see |

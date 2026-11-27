@@ -43,6 +43,7 @@ import {
   Video,
 } from './hostShim';
 import { initCompanionModRuntime } from './modLoader';
+import { AgentPanel } from './AgentPanel';
 import { buildQuickSessions } from './SessionPicker';
 import { DisplaySheet } from './DisplaySheet';
 import { formatClockSec, TopBar } from './TopBar';
@@ -249,6 +250,18 @@ describe('companion mentions & slash commands', () => {
 
     const noSession = matchCompanionCommands('/', [], false);
     expect(noSession.map((c) => c.name)).toEqual(['/tv']);
+
+    // Non-mirrored commands are always filtered out of the phone slash picker.
+    const filtered = matchCompanionCommands(
+      '/',
+      [
+        { name: '/tv', description: 'TV Mode', surface: 'mirrored' },
+        { name: '/settings-agent', description: 'Agent settings', surface: 'desktop-handoff' },
+        { name: '/logout-f1tv', description: 'Logout', surface: 'desktop-only' },
+      ],
+      true,
+    );
+    expect(filtered.map((c) => c.name)).toEqual(['/tv']);
   });
 });
 
@@ -471,5 +484,85 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
     const linuxHtml = renderToStaticMarkup(createElement(DisplaySheet, { onClose: () => undefined }));
     expect(linuxHtml).toContain('data-testid="companion-airplay-tip"');
     expect(linuxHtml).not.toContain('data-testid="companion-open-display-settings"');
+  });
+
+  it('renders PC handoff fix cards and active/done desktopHandoff banners in AgentPanel', () => {
+    const handoffEntries = [
+      {
+        id: 1,
+        role: 'error' as const,
+        text: 'OpenAI sign-in expired.',
+        fix: {
+          detail: 'The sign-in may have expired or been revoked. Connect again.',
+          label: 'Connect again',
+          command: '/settings-agent',
+          busy: 'Waiting for agent settings to close…',
+          surface: 'desktop-handoff' as const,
+          handoffReason: 'Agent sign-in, OAuth callbacks, and API keys stay on your PC.',
+        },
+      },
+      {
+        id: 2,
+        role: 'error' as const,
+        text: "Couldn't load events.",
+        fix: {
+          detail: 'The agent needs them to find a session by name.',
+          label: 'Retry',
+          command: '/reload-events',
+          busy: "Loading F1 TV's events…",
+          surface: 'mirrored' as const,
+        },
+      },
+    ];
+
+    // While TV Mode is on + active handoff
+    useCompanionStore.setState({
+      snapshot: sampleSnapshot({
+        tv: { tvMode: true, autoTvMode: true, showStripOnTv: false, connectedCount: 1 },
+        palette: { busy: false, entries: handoffEntries },
+        desktopHandoff: {
+          state: 'active',
+          command: '/settings-agent',
+          label: 'Connect again',
+          detail: 'Waiting for agent settings to close…',
+          wasTvMode: true,
+        },
+      }),
+      hasSnapshot: true,
+    });
+    const activeHtml = renderToStaticMarkup(
+      createElement(AgentPanel, { draftPrompt: null, onDraftConsumed: () => undefined }),
+    );
+    expect(activeHtml).toContain('data-testid="companion-fix-handoff"');
+    expect(activeHtml).toContain('Exit TV Mode &amp; Connect again');
+    expect(activeHtml).toContain('Agent sign-in, OAuth callbacks, and API keys stay on your PC.');
+    expect(activeHtml).toContain('data-testid="companion-fix-run"');
+    expect(activeHtml).toContain('data-testid="companion-handoff-banner"');
+    expect(activeHtml).toContain('Action on PC: Waiting for agent settings to close…');
+    expect(activeHtml).not.toContain('data-testid="companion-resume-tv"');
+
+    // When TV Mode is off + handoff finished
+    useCompanionStore.setState({
+      snapshot: sampleSnapshot({
+        tv: { tvMode: false, autoTvMode: true, showStripOnTv: false, connectedCount: 1 },
+        palette: { busy: false, entries: [handoffEntries[0]] },
+        desktopHandoff: {
+          state: 'done',
+          command: '/settings-agent',
+          label: 'Finished on PC — ready to resume TV Mode',
+          detail: 'Connect again',
+          wasTvMode: true,
+        },
+      }),
+      hasSnapshot: true,
+    });
+    const doneHtml = renderToStaticMarkup(
+      createElement(AgentPanel, { draftPrompt: null, onDraftConsumed: () => undefined }),
+    );
+    expect(doneHtml).toContain('Connect again on PC');
+    expect(doneHtml).toContain('data-testid="companion-handoff-banner"');
+    expect(doneHtml).toContain('Done on PC');
+    expect(doneHtml).toContain('data-testid="companion-resume-tv"');
+    expect(doneHtml).toContain('Resume TV Mode');
   });
 });
