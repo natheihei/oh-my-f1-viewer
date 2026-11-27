@@ -9,7 +9,7 @@
 import Type from 'typebox';
 import { create } from 'zustand';
 import { useSession } from '../data/session';
-import { allTiles, tileWithKey, GRID_COLUMNS, GRID_ROWS, dropTarget, type Cell, type ComponentSpec, type Rect } from '../layout/model';
+import { allTiles, findTile, tileWithKey, GRID_COLUMNS, GRID_ROWS, dropTarget, type Cell, type ComponentSpec, type Rect } from '../layout/model';
 import { layout, useLayout } from '../layout/store';
 import { useBuild } from './build';
 import { bareSpec, componentOf, Item, specOf, useComponents } from './components';
@@ -182,6 +182,45 @@ export const suggestionOps = {
         carryApproval(key);
         added.push(spec.label);
       }
+      settleItem(spec);
+      return true;
+    },
+  ),
+  place: write(
+    {
+      description:
+        "Place a suggestion onto a specific tile on screen: 'replace' swaps the target tile's component in place, while 'swap' adds the suggestion and swaps its box with the target tile.",
+      args: Type.Object({
+        key: Key,
+        targetTileId: Type.String({ description: 'The target tile id on screen' }),
+        mode: Type.Union([Type.Literal('swap'), Type.Literal('replace')]),
+      }),
+    },
+    ({ key, targetTileId, mode }) => {
+      const spec = itemOf(key);
+      const target = findTile(useLayout.getState(), targetTileId);
+      if (!spec || !target) return false;
+      const existing = tileWithKey(useLayout.getState(), key);
+      if (mode === 'replace') {
+        if (existing) {
+          if (existing.id !== targetTileId) layout.swap(existing.id, targetTileId);
+        } else {
+          layout.replace(targetTileId, spec);
+          carryApproval(key);
+          added.push(spec.label);
+        }
+        settleItem(spec);
+        return true;
+      }
+      let placedId: string;
+      if (existing) {
+        placedId = existing.id;
+      } else {
+        placedId = layout.add(spec, batches.get(key));
+        carryApproval(key);
+        added.push(spec.label);
+      }
+      if (placedId !== targetTileId) layout.swap(placedId, targetTileId);
       settleItem(spec);
       return true;
     },

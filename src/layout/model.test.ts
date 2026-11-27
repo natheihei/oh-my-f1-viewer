@@ -18,8 +18,10 @@ import {
   removeTile,
   replaceComponent,
   setMain,
+  setScale,
   swap,
   tileWithKey,
+  titleBarPx,
   type ComponentSpec,
   type LayoutState,
   type Rect,
@@ -564,5 +566,36 @@ describe('dropping a tile', () => {
   it('ignores a component already on screen', () => {
     const state = build('main');
     expect(addTileAt(state, spec('main'), { x: 1, y: 1 })).toBe(state);
+  });
+});
+
+describe('TV mode layout scale', () => {
+  it('scales titleBarPx, minCells, and capped fit dimensions so charts stay readable', () => {
+    expect(titleBarPx(1)).toBe(22);
+    expect(titleBarPx(1.35)).toBe(30);
+
+    const normal = minCells(tower.size, CELL, 1);
+    const tv = minCells(tower.size, CELL, 1.35);
+    expect(tv[0]).toBeGreaterThan(normal[0]);
+    expect(tv[1]).toBeGreaterThan(normal[1]);
+
+    const normalLayout = add(opened, tower);
+    const tvLayout = setScale(normalLayout, 1.35);
+    expect(tvLayout.scale).toBe(1.35);
+    const normalTower = rects(normalLayout).tower;
+    const tvTower = rects(tvLayout).tower;
+    expect(tvTower.w).toBeGreaterThanOrEqual(normalTower.w);
+    expect(tvTower.h).toBeGreaterThanOrEqual(normalTower.h);
+    expect(tvTower.w * tvTower.h).toBeGreaterThan(normalTower.w * normalTower.h);
+    assertNoOverlap(tvLayout.tiles);
+  });
+
+  it('preserves manual tile positions when scale changes', () => {
+    const withTower = add(opened, tower);
+    const manual = applyMouseEdit(withTower, idOf(withTower, 'tower'), { x: 16, y: 0, w: 8, h: 12 });
+    expect(manual.manual).toBe(true);
+    const scaled = setScale(manual, 1.35);
+    expect(scaled.scale).toBe(1.35);
+    expect(scaled.tiles).toEqual(manual.tiles);
   });
 });

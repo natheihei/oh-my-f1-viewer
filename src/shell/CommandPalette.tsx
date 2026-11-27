@@ -10,6 +10,7 @@ import { AgentPanel, describeAgent } from './AgentPanel';
 import { AttachTag, AttachTray } from './AttachTray';
 import { BackgroundPanel } from './BackgroundPanel';
 import { BuildOfferPrompt, type BuildOfferPromptHandle } from './BuildOfferPrompt';
+import { CompanionPanel } from './CompanionPanel';
 import { sendToAgent, stopTurn } from './agentFeed';
 import { leaveBuild, offerReason } from './buildMode';
 import { availableCommands, findCommand, matchCommands, parseCommand, reportReadiness, shownName } from './commands';
@@ -94,6 +95,7 @@ export function CommandPalette() {
   const tiles = useLive((s) => s.suggestions.items);
   const building = useLive((s) => s.build.active);
   const changeCount = useLive((s) => s.build.changes.length);
+  const tvMode = useLive((s) => s.companion.tvMode);
   const [armed, setArmed] = useState(false);
   const historyCap = usePaletteHeight((s) => s.height);
   /** The cap being dragged to, shown as the history's height until the drag ends. */
@@ -309,6 +311,12 @@ export function CommandPalette() {
     const onKey = (e: KeyboardEvent) => {
       if (isPaletteKey(e)) {
         e.preventDefault();
+        // In Remote TV Mode, the shortcut toggles the Companion / TV panel so the viewer is never trapped.
+        if (read().companion.tvMode) {
+          if (usePalette.getState().panel === 'companion') palette.closePanel();
+          else palette.openPanel('companion');
+          return;
+        }
         // From elsewhere it brings the viewer to the palette, even one still showing. From in it, it hides it.
         if (usePalette.getState().open && !alone && !palette.isAway()) palette.hide();
         else palette.summon();
@@ -352,10 +360,26 @@ export function CommandPalette() {
     grip.addEventListener('pointercancel', onCancel);
   };
 
+  // In Remote TV Mode, suppress the floating/folded command palette, spoiler checks, build-mode chrome, and prompts
+  // so the phone owns all interaction. Only the explicit `/tv` Companion panel may appear on demand.
+  if (tvMode && panel !== 'companion') return null;
+
   // Hidden, the palette folds to its input row, see-through, and a click unfolds it. Only with something on screen: without it, it's held.
   if (!showing) return <FoldedPalette busy={busy} unread={unread} blank={blank} line={waiting ? <WaitingLine /> : unread ? lastWord(entries) : null} />;
   // Marked until the viewer comes back to it.
   const marks = `${building ? 'palette-building' : ''} ${unread ? 'palette-unread' : ''}`;
+
+  if (panel === 'companion') {
+    const closePanel = () => {
+      palette.closePanel();
+      if (!read().companion.tvMode) requestAnimationFrame(() => inputRef.current?.focus());
+    };
+    return (
+      <div className={`palette ${marks}`} data-testid="palette" data-unread={unread} {...focusProps}>
+        <CompanionPanel onClose={closePanel} />
+      </div>
+    );
+  }
 
   if (panel === 'background') {
     const closePanel = () => {

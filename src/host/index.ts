@@ -15,9 +15,11 @@ import { sessionControl, useSession } from '../data/session';
 import { sessionSql } from '../data/sessionData';
 import { appearanceOps, backgroundOps } from './backgrounds';
 import { buildOps } from './build';
+import { companionOps } from './companion';
 import { componentOps } from './components';
 import { healthOps } from './health';
 import { layoutOps } from './layoutOps';
+import { tileLookAhead } from './lookAhead';
 import { query, write } from './op';
 import { suggestionOps } from './suggestions';
 import { syncOps } from './sync';
@@ -62,10 +64,11 @@ export { startMods } from './mods';
 export { Displayed, Driver, DriverList, Highlighted, isDriverList, isDriverProp, keyPart } from './props';
 export { carIn, isPlace, MAX_PLACE, placeName, placeOf, usePlaces, useRunningOrder, type DriverRef, type Place } from './places';
 export { startBuild, type BuildOffer, type BuildView } from './build';
+export { TV_SCALE, tvStateOf, type CompanionView } from './companion';
 export { previewScope } from './lookAhead';
 export type { BuildChange, ModLogLine, ModStatus } from '../../shared/mods';
 export { tilesOf } from './layoutOps';
-export { read, useLive, type Live } from './live';
+export { read, subscribeLive, useLive, type Live } from './live';
 export { useSql, type SqlView } from './useSql';
 export { useSqlWindow } from './useSqlWindow';
 export type { Op } from './op';
@@ -228,4 +231,16 @@ export const host = {
   savedState,
   /** Anonymous usage counts, for the shell's notice and `/settings-usage`. Main checks every event before sending it. */
   telemetry: telemetryOps,
+  /** Remote TV Mode and LAN Phone Companion pairing, TV display flags, and IPC bridge. */
+  companion: companionOps,
+  /** Per-tile and per-preview approvals for `looksAhead: true` components. */
+  tileLookAhead: {
+    approve: write(
+      {
+        description: 'Approve a tile or preview scope to draw a component that looks ahead of the playhead.',
+        args: Type.Object({ scope: Type.String() }),
+      },
+      ({ scope }) => tileLookAhead.approve(scope),
+    ),
+  },
 };

@@ -13,6 +13,7 @@ import {
   resized,
   replaceComponent,
   setMain,
+  setScale,
   swap,
   tileWithKey,
   type Cell,
@@ -67,6 +68,8 @@ export const layout = {
   },
   /** Gives a tile the main place by its id, or takes it away with null. */
   setMain: (id: string | null) => set(setMain(get(), id)),
+  /** Sets the layout UI scale factor (e.g. for Remote TV Mode) and re-tiles if auto-laid-out. */
+  setScale: (scale: number) => set(setScale(get(), scale)),
   /** Re-tiles the grid, discarding manual moves and resizes. */
   autoLayout: () => set(autoLayout(get())),
   /**

@@ -64,6 +64,8 @@ export const COMMANDS = [
   '/feedback',
   '/wtf',
   '/logout-f1tv',
+  '/tv',
+  '/companion',
 ] as const;
 
 const SESSION_TYPES: readonly SessionType[] = ['race', 'qualifying', 'sprint', 'sprint-qualifying', 'practice', 'show', 'other'];

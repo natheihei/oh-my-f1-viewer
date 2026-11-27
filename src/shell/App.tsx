@@ -3,6 +3,7 @@ import { Backdrop, Grid, host, useLive } from '../host';
 import { connectAgent } from './agentFeed';
 import { CommandPalette } from './CommandPalette';
 import { reportReadiness } from './commands';
+import { startCompanionBridge } from './companionBridge';
 import { f1tvFix } from './fixes';
 import { goHome } from './home';
 import { Landing, useLandingShown } from './Landing';
@@ -13,6 +14,7 @@ import { palette } from './palette';
 import { usePersistBackground } from './persistBackground';
 import { usePersistVolume } from './persistVolume';
 import { Timeline } from './Timeline';
+import { TvDraftStage, TvSuggestionStrip } from './TvOverlays';
 import { watchUpdates } from './updates';
 import { showTelemetryNotice } from './telemetry';
 import { SyncStrip } from './SyncStrip';
@@ -51,6 +53,7 @@ export function App() {
   const session = useLive((s) => s.session);
   const hasSession = session != null;
   const syncing = useLive((s) => s.syncStrip.step !== null);
+  const tvMode = useLive((s) => s.companion.tvMode);
   const onboardingActive = useOnboarding((s) => s.active);
   const landingShown = useLandingShown();
   usePersistVolume();
@@ -69,6 +72,8 @@ export function App() {
 
   useEffect(() => {
     const offAgent = connectAgent();
+    const offCompanion = host.companion.start();
+    const offCompanionBridge = startCompanionBridge();
     const updates = watchUpdates();
     void onboarding.start().then(() => updates.reported).then(reportReadiness).then(showTelemetryNotice);
     const offTiles = host.telemetry.countTiles();
@@ -79,6 +84,8 @@ export function App() {
     });
     return () => {
       offAgent();
+      offCompanionBridge();
+      offCompanion();
       updates.off();
       offExpired();
       offTiles();
@@ -86,13 +93,15 @@ export function App() {
   }, []);
 
   return (
-    <div className="app" data-has-session={hasSession} data-syncing={syncing || undefined}>
+    <div className="app" data-has-session={hasSession} data-syncing={syncing || undefined} data-tv-mode={tvMode ? 'true' : 'false'}>
+      <TvDraftStage />
       <div className="surface">
         <Backdrop />
         <Grid />
         {onboardingActive && !opened ? <Onboarding /> : null}
         {landingShown ? <Landing /> : null}
         <Countdown />
+        <TvSuggestionStrip />
         <CommandPalette />
         <SyncStrip />
       </div>

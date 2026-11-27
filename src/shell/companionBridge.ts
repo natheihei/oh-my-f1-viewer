@@ -1,0 +1,512 @@
+/**
+ * Bridges desktop `src/host` + `src/shell` state and RPC actions to Electron Main's LAN companion server.
+ *
+ * Security & spoiler invariants:
+ * - Zero F1 TV tokens/cookies or AI credentials ever enter snapshots (only high-level readiness booleans).
+ * - `lookAhead` snapshot exposes only `{ asking, sessionAllowed }`, never SQL, target time, or delta.
+ * - `data.sql` RPC defaults strictly to `asOf: 'playhead'`; `asOf: 'session'` is rejected unless
+ *   build mode is active, session look-ahead was approved, or a `looksAhead` tile/preview was approved.
+ * - Pairing URLs/tokens stay on desktop (`live.companion.server`), never broadcast in `CompanionSnapshot`.
+ */
+import {
+  companionModUrl,
+  type CompanionAccountState,
+  type CompanionCommandInfo,
+  type CompanionLookAheadAnswer,
+  type CompanionPaletteEntry,
+  type CompanionPromptPart,
+  type CompanionRect,
+  type CompanionRpcRequest,
+  type CompanionSnapshot,
+  type CompanionSnapshotPatch,
+} from '../../shared/companion';
+import type { COMMANDS } from '../../shared/telemetry';
+import { host, read, subscribeLive, tvStateOf } from '../host';
+import { sendToAgent, stopTurn } from './agentFeed';
+import { enterBuild, leaveBuild, stayInView, switchToBuild } from './buildMode';
+import { availableCommands, parseCommand, SLASH_COMMANDS } from './commands';
+import { goHome } from './home';
+import { lookAhead, sessionAllowed, useLookAhead } from './lookAhead';
+import { palette, usePalette, type PaletteEntry } from './palette';
+
+/** Throttle interval for high-frequency clock / playhead-only patches (ms). */
+const CLOCK_THROTTLE_MS = 200;
+
+const SNAPSHOT_KEYS: ReadonlyArray<keyof CompanionSnapshot> = [
+  'session',
+  'feeds',
+  'streams',
+  'audio',
+  'volume',
+  'clock',
+  'layout',
+  'pointed',
+  'headers',
+  'countdown',
+  'suggestions',
+  'schedule',
+  'events',
+  'sessionData',
+  'circuit',
+  'components',
+  'spec',
+  'mods',
+  'build',
+  'health',
+  'attached',
+  'agentBusy',
+  'tileLookAheadApproved',
+  'tv',
+  'palette',
+  'lookAhead',
+  'commands',
+  'account',
+];
+
+const CLOCK_ONLY_KEYS = new Set<keyof CompanionSnapshot>(['clock', 'sessionData']);
+
+/** Strips functions from a `PaletteEntry` so it serializes cleanly over IPC/WebSocket. */
+export function serializePaletteEntry(entry: PaletteEntry): CompanionPaletteEntry {
+  const out: CompanionPaletteEntry = {
+    id: entry.id,
+    role: entry.role,
+    text: entry.text,
+  };
+  if (entry.parts?.length) out.parts = entry.parts;
+  if (entry.attached?.length) out.attached = entry.attached;
+  if (entry.action) out.actionLabel = entry.action.label;
+  if (entry.fix) {
+    out.fix = {
+      detail: entry.fix.detail,
+      label: entry.fix.label,
+      command: entry.fix.command,
+      busy: entry.fix.busy,
+      ...(entry.fix.running !== undefined ? { running: entry.fix.running } : {}),
+      ...(entry.fix.failed !== undefined ? { failed: entry.fix.failed } : {}),
+    };
+  }
+  return out;
+}
+
+/** Projects the currently available slash commands into JSON-safe descriptors. */
+export function serializeCommands(): CompanionCommandInfo[] {
+  return availableCommands().map((c) => ({
+    name: c.name,
+    description: c.description,
+    ...(c.takesText ? { takesText: true } : {}),
+    ...(c.warning ? { warning: c.warning } : {}),
+  }));
+}
+
+let cachedAccount: CompanionAccountState = { f1tvSignedIn: false, agentReady: false, agentModel: null };
+
+/** Builds a complete JSON-safe `CompanionSnapshot` from the current host and shell stores. */
+export function buildCompanionSnapshot(account: CompanionAccountState = cachedAccount): CompanionSnapshot {
+  const live = read();
+  const pal = usePalette.getState();
+  const la = useLookAhead.getState();
+  return {
+    session: live.session,
+    feeds: live.feeds,
+    streams: live.streams,
+    audio: live.audio,
+    volume: live.volume,
+    clock: live.clock,
+    layout: {
+      tiles: live.layout.tiles,
+      manual: live.layout.manual,
+      cell: live.layout.cell,
+      main: live.layout.main,
+    },
+    pointed: live.pointed,
+    headers: live.headers,
+    countdown: live.countdown,
+    suggestions: live.suggestions,
+    schedule: live.schedule,
+    events: {
+      state: live.events.state === 'error' ? 'failed' : live.events.state,
+      error: live.events.error,
+      seasons: live.events.seasons,
+    },
+    sessionData: live.sessionData,
+    circuit: live.circuit,
+    components: live.components.map((c) => ({
+      name: c.name,
+      origin: c.origin,
+      title: c.title,
+      description: c.description,
+      args: c.args as Record<string, unknown>,
+      sessions: c.sessions,
+      needs: c.needs,
+      replayOnly: c.replayOnly,
+      size: c.size,
+      looksAhead: c.looksAhead,
+    })),
+    spec: live.spec,
+    // Map desktop `omfv-mod://` URLs to authenticated relative HTTP URLs for the phone SPA.
+    mods: live.mods.map((m) => ({
+      ...m,
+      url: m.url ? companionModUrl(m.name, m.version) : null,
+    })),
+    build: live.build,
+    health: live.health,
+    attached: live.attached,
+    agentBusy: live.agentBusy,
+    tileLookAheadApproved: live.tileLookAheadApproved,
+    tv: tvStateOf(live.companion),
+    palette: {
+      busy: pal.busy,
+      entries: pal.entries.map(serializePaletteEntry),
+    },
+    lookAhead: {
+      asking: la.asking,
+      sessionAllowed: sessionAllowed(la, live.session?.contentId ?? null),
+    },
+    commands: serializeCommands(),
+    account,
+  };
+}
+
+/** Computes a shallow-key diff between two snapshots using JSON equality for derived objects. */
+export function diffCompanionSnapshot(prev: CompanionSnapshot, next: CompanionSnapshot): CompanionSnapshotPatch | null {
+  const patch: CompanionSnapshotPatch = {};
+  let changed = false;
+  for (const key of SNAPSHOT_KEYS) {
+    if (prev[key] === next[key]) continue;
+    if (JSON.stringify(prev[key]) === JSON.stringify(next[key])) continue;
+    (patch as Record<string, unknown>)[key] = next[key];
+    changed = true;
+  }
+  return changed ? patch : null;
+}
+
+/** Runs a prompt or `/` slash command received from a paired phone companion. */
+async function handleCompanionSend(text: string, parts?: CompanionPromptPart[]): Promise<void> {
+  const trimmed = text.trim();
+  const attached = read().attached;
+  if (!trimmed && attached.length === 0) return;
+
+  if (trimmed.startsWith('/')) {
+    const { name, rest } = parseCommand(trimmed);
+    const command = SLASH_COMMANDS.find((c) => c.name === name);
+    if (command && (!rest || command.takesText)) {
+      palette.push('user', rest ? `${command.name} ${rest}` : command.name);
+      if (!availableCommands().includes(command)) {
+        palette.push('system', command.needsOpen ? 'No session is open.' : `${command.name} works on a session: open one first, like "last race".`);
+      } else {
+        host.telemetry.track('command_used', { command: command.name as (typeof COMMANDS)[number] });
+        await command.run(rest);
+      }
+    } else {
+      palette.push('user', trimmed);
+      palette.push('error', `Unknown command. Available: ${availableCommands().map((c) => c.name).join(', ')}`);
+    }
+    return;
+  }
+
+  await sendToAgent(trimmed, { parts: parts?.length ? parts : undefined });
+}
+
+/** Whether a companion `data.sql` call is permitted to read `asOf: 'session'` (past the playhead). */
+function canQuerySessionAsOf(): boolean {
+  const live = read();
+  if (live.build.active) return true;
+  if (sessionAllowed(useLookAhead.getState(), live.session?.contentId ?? null)) return true;
+  if (Object.keys(live.tileLookAheadApproved).length > 0) return true;
+  return false;
+}
+
+/** Executes one authenticated phone RPC request against `src/host` and `src/shell`. */
+export async function executeCompanionRpc(req: CompanionRpcRequest): Promise<unknown> {
+  const args = (req.args ?? {}) as Record<string, unknown>;
+  switch (req.method) {
+    // Playback
+    case 'playback.play':
+      host.playback.play();
+      return undefined;
+    case 'playback.pause':
+      host.playback.pause();
+      return undefined;
+    case 'playback.toggle':
+      host.playback.toggle();
+      return undefined;
+    case 'playback.seek':
+      host.playback.seek({ time: Number(args.time) });
+      return undefined;
+    case 'playback.seekBy':
+      return host.playback.seekBy({ seconds: Number(args.seconds) });
+    case 'playback.seekToDate':
+      return host.playback.seekToDate({
+        dateMs: Number(args.dateMs),
+        ...(args.offsetSec !== undefined ? { offsetSec: Number(args.offsetSec) } : {}),
+      });
+    case 'playback.seekToStart':
+      host.playback.seekToStart();
+      return undefined;
+    case 'playback.goLive':
+      host.playback.goLive();
+      return undefined;
+
+    // Audio
+    case 'audio.set':
+      host.audio.set({ video: args.video == null ? null : String(args.video) });
+      return undefined;
+    case 'audio.setVolume':
+      host.audio.setVolume({ volume: Number(args.volume) });
+      return undefined;
+    case 'audio.changeVolumeBy':
+      host.audio.changeVolumeBy({ amount: Number(args.amount) });
+      return undefined;
+    case 'audio.toggleMute':
+      host.audio.toggleMute();
+      return undefined;
+
+    // Session
+    case 'session.open':
+      return host.session.open({
+        contentId: Number(args.contentId),
+        ...(args.title !== undefined ? { title: String(args.title) } : {}),
+        ...(args.fromStart !== undefined ? { fromStart: Boolean(args.fromStart) } : {}),
+      });
+    case 'session.close':
+      await goHome();
+      return undefined;
+
+    // Layout
+    case 'layout.add': {
+      const raw = (args.items as Array<{ type: string; props?: Record<string, unknown> }>) ?? [];
+      return host.layout.add({ items: raw.map((item) => ({ type: item.type, props: item.props ?? {} })) });
+    }
+    case 'layout.remove':
+      return host.layout.remove({ tiles: (args.tiles as string[]) ?? [] });
+    case 'layout.setProps':
+      return host.layout.setProps({ tile: String(args.tile), props: (args.props as Record<string, unknown>) ?? {} });
+    case 'layout.autoLayout':
+      host.layout.autoLayout();
+      return undefined;
+    case 'layout.setMain':
+      return host.layout.setMain({ tile: args.tile == null ? null : String(args.tile) });
+    case 'layout.move':
+      host.layout.move({ tile: String(args.tile), rect: args.rect as CompanionRect });
+      return undefined;
+    case 'layout.swap':
+      host.layout.swap({ a: String(args.a), b: String(args.b) });
+      return undefined;
+    case 'layout.point':
+      return host.layout.point({ tile: args.tile == null ? null : String(args.tile) });
+
+    // Suggestions
+    case 'suggestions.add':
+      return host.suggestions.add({ key: String(args.key) });
+    case 'suggestions.place':
+      return host.suggestions.place({
+        key: String(args.key),
+        targetTileId: String(args.targetTileId),
+        mode: args.mode === 'replace' ? 'replace' : 'swap',
+      });
+    case 'suggestions.dismiss':
+      host.suggestions.dismiss();
+      return undefined;
+    case 'suggestions.highlight':
+      host.suggestions.highlight({ key: args.key == null ? null : String(args.key) });
+      return undefined;
+
+    // Tile / preview look-ahead approval
+    case 'tileLookAhead.approve':
+      host.tileLookAhead.approve({ scope: String(args.scope) });
+      return undefined;
+
+    // Agent & Palette
+    case 'agent.send':
+      await handleCompanionSend(String(args.text ?? ''), args.parts as CompanionPromptPart[] | undefined);
+      return undefined;
+    case 'agent.cancel':
+      await stopTurn();
+      return undefined;
+    case 'palette.act':
+      palette.act(Number(args.id));
+      return undefined;
+    case 'palette.runFix':
+      await palette.runFix(Number(args.id));
+      return undefined;
+    case 'palette.dismissFix':
+      palette.dismissFix(Number(args.id));
+      return undefined;
+
+    // Spoiler check
+    case 'lookAhead.answer': {
+      const answer = String(args.answer) as CompanionLookAheadAnswer;
+      if (answer !== 'once' && answer !== 'session' && answer !== 'no') {
+        throw new Error(`Invalid lookAhead answer: ${answer}`);
+      }
+      lookAhead.answer(answer);
+      return undefined;
+    }
+    case 'lookAhead.revokeSession':
+      lookAhead.revokeSession();
+      return undefined;
+
+    // Build mode & health
+    case 'build.enter':
+      await enterBuild(args.request ? String(args.request) : '');
+      return undefined;
+    case 'build.acceptOffer': {
+      const offer = read().build.offer;
+      if (offer) await switchToBuild(offer);
+      return undefined;
+    }
+    case 'build.declineOffer':
+      stayInView();
+      return undefined;
+    case 'build.save':
+      await leaveBuild('save');
+      return undefined;
+    case 'build.undo':
+      await leaveBuild('undo');
+      return undefined;
+    case 'health.attach':
+      host.health.attach({ scope: String(args.scope) });
+      return undefined;
+    case 'health.detach':
+      host.health.detach({ scope: String(args.scope) });
+      return undefined;
+    case 'health.clearAttached':
+      host.health.takeAttached();
+      return undefined;
+
+    // Session Data SQL (strictly defaults to playhead)
+    case 'data.sql': {
+      const sql = String(args.sql ?? '');
+      const params = Array.isArray(args.params) ? (args.params as Array<string | number | null>) : undefined;
+      const asOf: 'playhead' | 'session' = args.asOf === 'session' ? 'session' : 'playhead';
+      if (asOf === 'session' && !canQuerySessionAsOf()) {
+        throw new Error('Spoiler protection: reading past the playhead is not approved.');
+      }
+      return host.data.sql({ sql, params, asOf });
+    }
+
+    // Catalog
+    case 'catalog.seasons':
+      return host.catalog.seasons();
+    case 'catalog.events':
+      return host.catalog.events({ year: Number(args.year) });
+    case 'catalog.sessions':
+      return host.catalog.sessions({ pageId: Number(args.pageId), year: Number(args.year) });
+    case 'catalog.live':
+      return host.catalog.live();
+    case 'catalog.upcoming':
+      return host.catalog.upcoming();
+
+    // TV Mode
+    case 'tv.setMode':
+      return host.companion.setMode({
+        ...(typeof args.tvMode === 'boolean' ? { tvMode: args.tvMode } : {}),
+        ...(typeof args.autoTvMode === 'boolean' ? { autoTvMode: args.autoTvMode } : {}),
+        ...(typeof args.showStripOnTv === 'boolean' ? { showStripOnTv: args.showStripOnTv } : {}),
+      });
+
+    default:
+      throw new Error(`Unknown companion RPC method: ${String(req.method)}`);
+  }
+}
+
+/**
+ * Starts the desktop renderer's companion bridge: pushes state snapshots/patches to Electron Main
+ * and handles incoming authenticated phone RPC requests.
+ */
+export function startCompanionBridge(): () => void {
+  let stopped = false;
+  let lastSnapshot: CompanionSnapshot | null = null;
+  let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+
+  const refreshAccount = async () => {
+    try {
+      const { f1tv, agent } = await host.account.status();
+      const next: CompanionAccountState = {
+        f1tvSignedIn: Boolean(f1tv.signedIn),
+        agentReady: Boolean(agent.ready),
+        agentModel: agent.modelName ?? agent.model ?? null,
+      };
+      if (JSON.stringify(next) !== JSON.stringify(cachedAccount)) {
+        cachedAccount = next;
+        schedulePush();
+      }
+    } catch {
+      // Account status unavailable (e.g. headless test).
+    }
+  };
+
+  const flush = () => {
+    if (stopped) return;
+    if (throttleTimer != null) {
+      clearTimeout(throttleTimer);
+      throttleTimer = null;
+    }
+    const next = buildCompanionSnapshot(cachedAccount);
+    if (!lastSnapshot) {
+      lastSnapshot = next;
+      host.companion.pushState(next);
+      return;
+    }
+    const patch = diffCompanionSnapshot(lastSnapshot, next);
+    if (!patch) return;
+    lastSnapshot = next;
+    host.companion.pushPatch(patch);
+  };
+
+  const schedulePush = () => {
+    if (stopped) return;
+    if (!lastSnapshot) {
+      flush();
+      return;
+    }
+    const next = buildCompanionSnapshot(cachedAccount);
+    const patch = diffCompanionSnapshot(lastSnapshot, next);
+    if (!patch) return;
+    const keys = Object.keys(patch) as Array<keyof CompanionSnapshot>;
+    const clockOnly = keys.every((k) => CLOCK_ONLY_KEYS.has(k));
+    if (!clockOnly) {
+      if (throttleTimer != null) {
+        clearTimeout(throttleTimer);
+        throttleTimer = null;
+      }
+      lastSnapshot = next;
+      host.companion.pushPatch(patch);
+      return;
+    }
+    if (throttleTimer == null) {
+      throttleTimer = setTimeout(flush, CLOCK_THROTTLE_MS);
+    }
+  };
+
+  const offLive = subscribeLive(schedulePush);
+  const offPalette = usePalette.subscribe(schedulePush);
+  const offLookAhead = useLookAhead.subscribe(schedulePush);
+
+  const offRpc = host.companion.onRpc((req) => {
+    void executeCompanionRpc(req).then(
+      (result) => {
+        host.companion.rpcResult({ id: req.id, ok: true, result });
+        // Push any synchronous state update promptly after an RPC succeeds.
+        flush();
+      },
+      (err: unknown) => {
+        const error = err instanceof Error ? err.message : String(err);
+        host.companion.rpcResult({ id: req.id, ok: false, error });
+      },
+    );
+  });
+
+  // Push initial full snapshot immediately and refresh account readiness booleans.
+  flush();
+  void refreshAccount();
+
+  return () => {
+    stopped = true;
+    if (throttleTimer != null) clearTimeout(throttleTimer);
+    offLive();
+    offPalette();
+    offLookAhead();
+    offRpc();
+  };
+}

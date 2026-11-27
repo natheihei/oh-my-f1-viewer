@@ -49,7 +49,7 @@ export interface AttachedTag {
 }
 
 /** A settings panel the palette shows in its place. */
-export type PalettePanel = 'background' | 'agent';
+export type PalettePanel = 'background' | 'agent' | 'companion';
 
 /** Called once when the panel open now closes, however it closes. */
 let onPanelClose: (() => void) | null = null;

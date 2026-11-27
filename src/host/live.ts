@@ -11,8 +11,10 @@ import { usePointed } from './layoutOps';
 import { useBackground, useBackgrounds, type BackgroundInfo, type BackgroundView } from './backgrounds';
 import { useAgentTurn } from './agentTurn';
 import { useBuild, type BuildView } from './build';
+import { TV_SCALE, useCompanion, type CompanionView } from './companion';
 import { useComponents, type ComponentInfo } from './components';
 import { useHealth, type Attachment, type PlaceHealth } from './health';
+import { useTileLookAhead } from './lookAhead';
 import { useMods } from './mods';
 import type { ModStatus } from '../../shared/mods';
 import { useSuggestions, type SuggestionsView } from './suggestions';
@@ -68,10 +70,17 @@ export interface Live {
   attached: Attachment[];
   /** Whether the agent is working on a message. One sent now stops that turn and starts another. */
   agentBusy: boolean;
+  /** Tile and preview scopes approved to draw `looksAhead: true` components. */
+  tileLookAheadApproved: Record<string, true>;
+  /** Remote TV Mode & LAN Phone Companion server status and preferences. */
+  companion: CompanionView;
+  /** Active UI readability scale factor: 1 normally, `TV_SCALE` in Remote TV Mode. */
+  tvScale: number;
 }
 
 export function read(): Live {
   const { session, channels, streams, audioVideoId, volume, clock } = useSession.getState();
+  const companion = useCompanion.getState();
   return {
     session,
     feeds: channels,
@@ -99,10 +108,13 @@ export function read(): Live {
     health: useHealth.getState().places,
     attached: useHealth.getState().attached,
     agentBusy: useAgentTurn.getState().busy,
+    tileLookAheadApproved: useTileLookAhead.getState().approved,
+    companion,
+    tvScale: companion.tvMode ? TV_SCALE : 1,
   };
 }
 
-function subscribe(onChange: () => void): () => void {
+export function subscribeLive(onChange: () => void): () => void {
   const stops = [
     useSession.subscribe(onChange),
     useLayout.subscribe(onChange),
@@ -123,11 +135,13 @@ function subscribe(onChange: () => void): () => void {
     useBuild.subscribe(onChange),
     useHealth.subscribe(onChange),
     useAgentTurn.subscribe(onChange),
+    useTileLookAhead.subscribe(onChange),
+    useCompanion.subscribe(onChange),
   ];
   return () => stops.forEach((stop) => stop());
 }
 
 /** Selectors must return a value or an existing reference, not build a new object each call. */
 export function useLive<T>(select: (live: Live) => T): T {
-  return useSyncExternalStore(subscribe, () => select(read()));
+  return useSyncExternalStore(subscribeLive, () => select(read()));
 }
