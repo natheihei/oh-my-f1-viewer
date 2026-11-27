@@ -12,7 +12,7 @@ const radio = (more: Partial<DriverRadio> = {}): DriverRadio => ({
   ...more,
 });
 
-const playback = (more: Partial<RadioPlayback> = {}): RadioPlayback => ({ channel: 'team_radio', state: 'idle', queuePosition: null, delaySec: null, muted: false, ...more });
+const playback = (more: Partial<RadioPlayback> = {}): RadioPlayback => ({ channel: 'team_radio', state: 'idle', queuePosition: null, delaySec: null, waiting: [], muted: false, ...more });
 
 describe('audioChannelSlots', () => {
   it('shows nothing for a quiet listener', () => {

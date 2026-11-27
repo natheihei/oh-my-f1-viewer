@@ -35,8 +35,8 @@ A selector must return a value or an existing reference. Building a new object o
 | `feeds` | `Channel[]` | The feeds the open session offers: `id` (`${contentId}:${channelId ?? 0}`), `kind` (`main`, `onboard`, `data`, `tracker`, `other`), `label` (a driver code like HAM, or the channel name), `title`, and for onboards `driverName`, `driverCode`, `team`, `number` |
 | `streams` | `Record<videoId, StreamView>` | Every video playing: `id`, `feed`, `tile` (the tile it's in, or null in a preview), `quiet` (a preview's, never heard), `status` and `error`. A feed shown in two places is two videos, each its own stream, in the order they started |
 | `audio` | `string \| null` | The one video heard, by its id, or null if none is |
-| `audioChannels` | `Record<string, AudioChannelView>` | Named audio output channels: `name`, `volume` (0 to 1), `muted`, `active` and `queue`. Each plays one thing at a time. What's playing and each one waiting says `owner`, `label`, `drivers` (car numbers) and `utterance` (the team radio message's id, when it has one), so a tile can mark the row on air without holding anything. Built-in `'stream'` (`STREAM_CHANNEL`) mirrors `live.audio`; `'team_radio'` (`TEAM_RADIO_CHANNEL`) and any other name carry team radio, and turn `'stream'` down (`STREAM_DUCK_FACTOR`) while they play |
-| `radio` | `Record<number, RadioDriverView>` | The drivers whose team radio something is listening to, by car number: `status` (`no_onboard`, `loading`, `listening`, `over_limit`, `error`), `speaking`, `utterance` (the message in progress, by its id) and `error`. A driver nobody listens to isn't in it |
+| `audioChannels` | `Record<string, AudioChannelView>` | Named audio output channels: `name`, `volume` (0 to 1), `muted`, `active` and `queue`. Each plays one thing at a time. What's playing and each one waiting says `owner`, `label`, `drivers` (car numbers) `utterance` (the team radio message's id, when it has one) and `sinceClockSec` (the session time a waiting team radio message was said at, for how far behind it is) and `delaySec` (how far behind the picture what plays began), so a tile can mark the row on air without holding anything. Built-in `'stream'` (`STREAM_CHANNEL`) mirrors `live.audio`; `'team_radio'` (`TEAM_RADIO_CHANNEL`) and any other name carry team radio, and turn `'stream'` down (`STREAM_DUCK_FACTOR`) while they play |
+| `radio` | `Record<number, RadioDriverView>` | The drivers whose team radio something is listening to, by car number: `status` (`no_onboard`, `no_resources`, `loading`, `listening`, `error`), `speaking`, `utterance` (the message in progress, by its id) and `error`. A driver nobody listens to isn't in it |
 | `volume` | `number` | Master volume from 0 to 1. It carries over from one session to the next, and the shell saves it across restarts |
 | `clock` | `ClockState` | `timeSec`, `playing`, `buffering`, `live`, `start`/`end` (the range you can seek in), `atLiveEdge`, `wallClockMs` |
 | `headers` | `Record<tileId, TileHeader>` | What each tile's component says its title bar shows, where it says: `label`, `drivers`, `status` (`load`, `sync` or `error`) and `audio` (`on`, `queued` or `muted`). See `useTileHeader` below |
@@ -228,7 +228,7 @@ has how.
 | Op | Args | What it does |
 | --- | --- | --- |
 | `utterances` | `drivers?: number[]`, `sinceDateMs?: number`, `limit?: number` (default 50) | A query. The messages detected so far at the frame on screen, oldest first: `id`, `driver`, `startDateMs`, `endDateMs`, `lap`, `durationMs`, `partial`, `hasAudio`. The same rows as the `radio_utterances` table |
-| `replay` | `utterance: string`, `channel?: string`, `denoise?: boolean`, `policy?: 'interrupt' \| 'queue'` | Plays a stored message again on a channel (default `'team_radio'`), cutting in on what's playing unless `policy` is `'queue'`. Fails for a message later than the frame on screen, and for one whose recording the cache has dropped. A seek ends it |
+| `replay` | `utterance: string`, `channel?: string`, `denoise?: boolean`, `policy?: 'interrupt' \| 'queue'` | Plays a stored message again on a channel (default `'team_radio'`), cutting in on what's playing unless `policy` is `'queue'`. Fails for a message later than the frame on screen, and for one whose recording the cache has dropped. It plays while the session is paused, and a pause doesn't stop it. A seek ends it |
 | `skip` | `channel?: string` | Ends whatever the channel is playing, so the next one waiting starts. Returns whether anything was playing |
 
 ### `host.layout`
@@ -372,17 +372,20 @@ These live on the host too, but they aren't ops: they have no schema, and the ag
 - `streamSlots(...streams)` turns a component's videos into the title bar's slots: the worst status and the sound. Spread it into
   `useTileHeader`.
 - `useDriverRadio(driver, { enabled? })` listens to a driver's onboard for team radio while the component is drawn, and plays nothing.
-  It returns `status` (`idle`, `no_onboard`, `loading`, `listening`, `over_limit`, `error`), `speaking`, `utterance` (the message in
+  It returns `status` (`idle`, `no_onboard`, `no_resources`, `loading`, `listening`, `error`), `speaking`, `utterance` (the message in
   progress, by its id), `error`, and `loadingDetail` and `downloadProgress` while loading. Everything listening to one driver shares one
-  stream and one detector, and an onboard already on screen is used instead of a second stream. At most `MAX_LISTENED_DRIVERS` (8) are
-  listened to at once, and one past that says `over_limit` until another is let go.
+  stream and one detector, and an onboard already on screen is used instead of a second stream. At most `MAX_LISTENED_DRIVERS` are
+  listened to at once: 6, or fewer on a machine whose cores can't keep up with 6. The next one asked for says `no_resources` until
+  another is let go, first asked first. The hook doesn't choose between them: a view shows it in words. [TEAM_RADIO.md](TEAM_RADIO.md)
+  has the cost.
 - `useRadioLevel(driver)` is a listened driver's meter: `speechProb` and `voiceRms`, each 0 to 1, about eleven times a second. It's
   apart from `useDriverRadio` so only the meter draws again that often.
 - `useRadioPlayback(driver, { channel?, denoise?, policy?, maxDelaySec?, enabled? })` plays a driver's radio as it happens, and listens
   for it. `policy` says what happens when they speak while the channel is taken: `queue` (the default) keeps the message and plays it in
   turn, `skip` lets it go, `interrupt` cuts in. `maxDelaySec` drops a waiting message once it would start that far behind the picture.
-  It returns `channel`, `state` (`idle`, `queued`, `playing`), `queuePosition`, `delaySec` (how far behind the picture the one playing
-  started) and `muted`.
+  It returns `channel`, `state` (`idle`, `queued`, `playing`), `queuePosition`, `waiting` (the ids of this driver's messages that have yet to play, in order), `delaySec` (how far behind the picture the one playing
+  started) and `muted`. `enabled: false` plays nothing and takes no turn, so others aren't kept waiting, and turning it back on while
+  the driver is talking plays the rest of that message from there.
 - `useRadioUtterances({ drivers?, limit? })` is the messages heard so far, oldest first, as of the playhead: the newest `limit` (default
   50). A message appears once it has ended. It reads `radio_utterances` through `useSql`, so it holds what was detected in earlier
   viewings of the session too, and nothing later than the frame on screen.
@@ -442,7 +445,9 @@ These live on the host too, but they aren't ops: they have no schema, and the ag
   the playhead before the component draws (`resolvePlaces`), so `View` only ever gets car numbers. `usePlaces` holds the running
   order while something follows a place (`watchPlaces`, `useRunningOrder(active)`), `carIn(place)` is who holds one now, and
   `placeOf(value)` tells a place from a car. A title's `drivers` may hold places, which `fillTitle`, `<TitleDriver />` and
-  `labelText(name, drivers, code, { now: true })` draw as the place and its holder.
+  `labelText(name, drivers, code, { now: true })` draw as the place and its holder. A component that wants to say which of its
+  drivers follows a place calls `useDriverPlaces()`: the cars it was given by place, each with its place, as `team_radio` shows
+  "P1" beside the code. It is empty for a tile given car numbers.
 
 ### Driver codes
 

@@ -13,7 +13,7 @@ import { layoutOps, usePointed } from './layoutOps';
 import { previewScope, tileLookAhead, useTileLookAhead } from './lookAhead';
 import { reportTileError } from './mods';
 import { useHiddenPast } from './overflow';
-import { followsPlaces, resolvePlaces, usePlaces, useRunningOrder, type Place as RunningPlace } from './places';
+import { DriverPlacesContext, followsPlaces, placesOf, resolvePlaces, usePlaces, useRunningOrder, type Place as RunningPlace } from './places';
 import { setGridFrame, useSuggestions } from './suggestions';
 import { forgetTile, TilePlaceContext, useTileHeaders, type TilePlace, type TileHeader } from './tile';
 
@@ -158,6 +158,7 @@ export function ComponentView({ spec, scope = null, fallback = null }: { spec: C
   const follows = useMemo(() => followsPlaces(spec.props), [spec.props]);
   const order = useRunningOrder(follows);
   const placed = useMemo(() => resolvePlaces(spec.props, order), [spec.props, order]);
+  const carPlaces = useMemo(() => placesOf(spec.props, order), [spec.props, order]);
   const waiting = placed.waiting.length ? waitingText(placed.waiting, order) : null;
   // Props from before an edit may not fit the component's new args: it keeps those that do.
   const fit = useMemo(() => (definition ? fitProps(definition.args, placed.props) : null), [definition, placed.props]);
@@ -198,7 +199,9 @@ export function ComponentView({ spec, scope = null, fallback = null }: { spec: C
     <ViewFrame>
       <TileBoundary type={spec.type} version={View} place={place} dropped={fit.dropped}>
         <TilePlaceContext.Provider value={tilePlace}>
-          <View props={fit.props} label={spec.label} />
+          <DriverPlacesContext.Provider value={carPlaces}>
+            <View props={fit.props} label={spec.label} />
+          </DriverPlacesContext.Provider>
         </TilePlaceContext.Provider>
       </TileBoundary>
     </ViewFrame>

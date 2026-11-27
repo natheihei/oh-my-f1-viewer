@@ -6,7 +6,9 @@
  * broadcasts `RadioWorkerEvent`s back to the renderer.
  */
 import { utilityProcess, type UtilityProcess } from 'electron';
+import os from 'node:os';
 import path from 'node:path';
+import { maxWorkers, STREAMS_PER_WORKER } from '../../shared/radio';
 import type {
   RadioModelStatus,
   RadioPushAudioArgs,
@@ -18,6 +20,23 @@ import { defaultModelsDir, RadioModelManager } from './models';
 import { UtteranceRecorder, type UtteranceIndex } from './utterances';
 import type { WorkerCommand } from './worker';
 
+/**
+ * Which worker a new driver goes to: the least busy one with room, else a new one (`null`) while
+ * more may be made, else the least busy one.
+ */
+export function pickWorker(loads: readonly number[], perWorker: number, most: number): number | null {
+  let best = -1;
+  for (let i = 0; i < loads.length; i++) if (best < 0 || loads[i] < loads[best]) best = i;
+  if (best >= 0 && loads[best] < perWorker) return best;
+  if (loads.length < most) return null;
+  return best;
+}
+
+interface WorkerSlot {
+  child: UtilityProcess;
+  keys: Set<string>;
+}
+
 export interface RadioServiceOptions {
   userDataDir: string;
   sendEvent: (event: RadioWorkerEvent) => void;
@@ -28,7 +47,10 @@ export class RadioService {
   private readonly models: RadioModelManager;
   private readonly sendEvent: (event: RadioWorkerEvent) => void;
   private readonly workerPath: string;
-  private worker: UtilityProcess | null = null;
+  /** The worker processes, each with the drivers it was given. */
+  private workers: WorkerSlot[] = [];
+  private readonly workerOf = new Map<string, WorkerSlot>();
+  private readonly mostWorkers = maxWorkers(os.availableParallelism?.() ?? os.cpus().length);
   private activeStreams = new Map<string, RadioStartStreamArgs>();
   private shuttingDown = false;
   private readonly cacheDir: string;
@@ -82,9 +104,7 @@ export class RadioService {
 
   async ensureModels(): Promise<RadioModelStatus> {
     const status = await this.models.ensureModels();
-    if (this.worker) {
-      this.post({ type: 'initModels', paths: this.models.paths() });
-    }
+    for (const slot of this.workers) this.post(slot, { type: 'initModels', paths: this.models.paths() });
     return status;
   }
 
@@ -98,52 +118,66 @@ export class RadioService {
     }
     const latest = this.activeStreams.get(args.key);
     if (!latest || this.shuttingDown) return;
-    this.ensureWorker();
-    this.post({ type: 'initModels', paths: this.models.paths() });
-    this.post({ type: 'startStream', args: latest });
+    const slot = this.workerOf.get(args.key) ?? this.assign(args.key);
+    if (!slot) return;
+    this.post(slot, { type: 'initModels', paths: this.models.paths() });
+    this.post(slot, { type: 'startStream', args: latest });
   }
 
   async stopStream(key: string): Promise<void> {
     this.activeStreams.delete(key);
-    if (this.worker) {
-      this.post({ type: 'stopStream', key });
-    }
+    const slot = this.workerOf.get(key);
+    if (!slot) return;
+    this.workerOf.delete(key);
+    slot.keys.delete(key);
+    this.post(slot, { type: 'stopStream', key });
   }
 
   async resetStream(key: string): Promise<void> {
-    if (this.worker) {
-      this.post({ type: 'resetStream', key });
-    }
+    const slot = this.workerOf.get(key);
+    if (slot) this.post(slot, { type: 'resetStream', key });
   }
 
   pushAudio(args: RadioPushAudioArgs): void {
-    if (!this.worker || !this.activeStreams.has(args.key)) return;
+    const slot = this.workerOf.get(args.key);
+    if (!slot || !this.activeStreams.has(args.key)) return;
     if (args.sessionKey != null) void this.recorder?.prepare(args.sessionKey);
-    this.post({ type: 'pushAudio', args });
+    this.post(slot, { type: 'pushAudio', args });
   }
 
   shutdown(): void {
     this.shuttingDown = true;
     this.activeStreams.clear();
-    const w = this.worker;
-    this.worker = null;
-    if (!w) return;
-    try {
-      w.postMessage({ type: 'shutdown' } satisfies WorkerCommand);
-    } catch {
-      // Ignore if already exiting
-    }
-    setTimeout(() => {
+    const all = this.workers;
+    this.workers = [];
+    this.workerOf.clear();
+    for (const { child } of all) {
       try {
-        w.kill();
+        child.postMessage({ type: 'shutdown' } satisfies WorkerCommand);
       } catch {
-        // Already dead
+        // Ignore if already exiting
       }
-    }, 500).unref?.();
+      setTimeout(() => {
+        try {
+          child.kill();
+        } catch {
+          // Already dead
+        }
+      }, 500).unref?.();
+    }
   }
 
-  private ensureWorker(): void {
-    if (this.worker || this.shuttingDown) return;
+  /** Gives a driver its worker, making one when the others are full. */
+  private assign(key: string): WorkerSlot | null {
+    if (this.shuttingDown) return null;
+    const at = pickWorker(this.workers.map((w) => w.keys.size), STREAMS_PER_WORKER, this.mostWorkers);
+    const slot = at == null ? this.spawnWorker() : this.workers[at];
+    slot.keys.add(key);
+    this.workerOf.set(key, slot);
+    return slot;
+  }
+
+  private spawnWorker(): WorkerSlot {
     const child = utilityProcess.fork(this.workerPath, [], {
       serviceName: 'omfv-radio-ml',
       stdio: 'pipe',
@@ -162,13 +196,17 @@ export class RadioService {
       }
     });
     child.on('exit', (code) => {
-      if (this.worker === child) {
-        this.worker = null;
+      this.workers = this.workers.filter((w) => w !== slot);
+      const lost: RadioStartStreamArgs[] = [];
+      for (const key of slot.keys) {
+        if (this.workerOf.get(key) === slot) this.workerOf.delete(key);
+        const stream = this.activeStreams.get(key);
+        if (stream) lost.push(stream);
+        this.activeStreams.delete(key);
       }
+      slot.keys.clear();
       if (!this.shuttingDown && code !== 0) {
         console.warn(`[radio] worker exited unexpectedly (code ${code})`);
-        const lost = [...this.activeStreams.values()];
-        this.activeStreams.clear();
         for (const stream of lost) {
           this.sendEvent({
             type: 'error',
@@ -179,13 +217,15 @@ export class RadioService {
         }
       }
     });
-    this.worker = child;
-    this.post({ type: 'initModels', paths: this.models.paths() });
+    const slot: WorkerSlot = { child, keys: new Set() };
+    this.workers.push(slot);
+    this.post(slot, { type: 'initModels', paths: this.models.paths() });
+    return slot;
   }
 
-  private post(cmd: WorkerCommand): void {
+  private post(slot: WorkerSlot, cmd: WorkerCommand): void {
     try {
-      this.worker?.postMessage(cmd);
+      slot.child.postMessage(cmd);
     } catch (e) {
       console.warn('[radio] failed to post to worker:', e);
     }

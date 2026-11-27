@@ -8,7 +8,7 @@
  * The order is read as of the playhead, like any chart's data, so a place never tells the viewer more
  * than the timing tower would.
  */
-import { useEffect } from 'react';
+import { createContext, useContext, useEffect } from 'react';
 import { create } from 'zustand';
 import { sessionSql, useSessionData } from '../data/sessionData';
 import { isDriverProp } from './props';
@@ -149,6 +149,30 @@ export function resolvePlaces(props: Record<string, unknown>, order: readonly nu
   }
   return { props: out, waiting };
 }
+
+/** The place each car was named by, for the cars a tile's driver props name by place. The first place wins. */
+export function placesOf(props: Record<string, unknown>, order: readonly number[]): ReadonlyMap<number, Place> {
+  const out = new Map<number, Place>();
+  for (const [name, value] of Object.entries(props)) {
+    if (!isDriverProp(name)) continue;
+    for (const v of Array.isArray(value) ? value : [value]) {
+      if (!isPlace(v)) continue;
+      const car = carIn(v, order);
+      if (car !== null && !out.has(car)) out.set(car, v);
+    }
+  }
+  return out;
+}
+
+const NO_PLACES: ReadonlyMap<number, Place> = new Map();
+export const DriverPlacesContext = createContext<ReadonlyMap<number, Place>>(NO_PLACES);
+
+/**
+ * The cars this tile was given by place, each with its place: car 1 → "P1" while it leads. Empty for a
+ * tile given car numbers. A component is drawn with car numbers either way; this is for one that wants to
+ * say which of its drivers follows a place, as a row's "P1" beside the code.
+ */
+export const useDriverPlaces = (): ReadonlyMap<number, Place> => useContext(DriverPlacesContext);
 
 // A stand-in is a number no car has, one per place, in the places' order: P1's sorts before P2's.
 const STAND_IN = 1_000_000;

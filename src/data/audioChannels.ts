@@ -23,6 +23,10 @@ export interface AudioChannelLease {
   drivers?: number[];
   /** The team radio message being played or waiting, by its row id, when it has one. */
   utterance?: string;
+  /** The session time, in seconds, that what waits was said at: how far behind the picture it is counts from here. */
+  sinceClockSec?: number;
+  /** How many seconds behind the picture what plays began, once it has: about half a second straight away, more after waiting. */
+  delaySec?: number;
   state: 'active' | 'queued';
   /** 0 when active, 1..N when queued. */
   position: number;
@@ -74,8 +78,19 @@ export interface AcquireChannelOptions {
   label?: string;
   drivers?: number[];
   utterance?: string;
+  sinceClockSec?: number;
   /** Take the channel now: whoever holds it loses its lease, and those waiting stay in line behind this one. */
   preempt?: boolean;
+}
+
+/** Says how far behind the picture the lease that holds a channel began to play. Nothing happens unless it holds one. */
+export function setLeaseDelay(leaseId: string, delaySec: number): void {
+  useAudioChannels.setState((state) => {
+    for (const [name, view] of Object.entries(state.channels)) {
+      if (view.active?.id === leaseId) return { channels: { ...state.channels, [name]: { ...view, active: { ...view.active, delaySec } } } };
+    }
+    return state;
+  });
 }
 
 /**
@@ -83,7 +98,7 @@ export interface AcquireChannelOptions {
  * If the channel is free, returns an `active` lease (`position: 0`) immediately;
  * otherwise returns a `queued` lease (`position: 1..N`) that promotes automatically when prior leases release.
  */
-export function acquireChannel({ channel, owner, label, drivers, utterance, preempt }: AcquireChannelOptions): AudioChannelLease {
+export function acquireChannel({ channel, owner, label, drivers, utterance, sinceClockSec, preempt }: AcquireChannelOptions): AudioChannelLease {
   const name = channel.trim();
   if (!name) throw new Error('Audio channel name cannot be empty.');
   if (name === STREAM_CHANNEL) {
@@ -95,7 +110,7 @@ export function acquireChannel({ channel, owner, label, drivers, utterance, pree
 
   useAudioChannels.setState((state) => {
     const existing = ensureChannel(state.channels, name);
-    const about = { ...(label != null ? { label } : {}), ...(drivers ? { drivers } : {}), ...(utterance != null ? { utterance } : {}) };
+    const about = { ...(label != null ? { label } : {}), ...(drivers ? { drivers } : {}), ...(utterance != null ? { utterance } : {}), ...(sinceClockSec != null ? { sinceClockSec } : {}) };
     if (!existing.active || preempt) {
       created = { id, channel: name, owner, ...about, state: 'active', position: 0, acquiredAtMs: now, requestedAtMs: now };
       return {

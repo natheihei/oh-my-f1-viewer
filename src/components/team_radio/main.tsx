@@ -1,33 +1,38 @@
 /**
- * Monitors one driver's onboard audio and plays only team radio speech (silencing engine noise).
- * Multiple `team_radio` tiles share the `'team_radio'` audio output channel and take turns in FIFO order.
+ * The one tile for hearing team radio: a cell per driver, each with a switch and a dot for every message,
+ * so one that was missed is a click away. Every driver is listened to; the switch only says whether they
+ * are played. The cells take turns on the `'team_radio'` channel, so nobody talks over anybody.
  */
-import { useEffect, useState, type CSSProperties } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Type from 'typebox';
 import {
-  audioChannelSlots,
   defineComponent,
-  Driver,
   DriverCode,
+  DriverList,
   host,
   keyPart,
+  read,
   TEAM_RADIO_CHANNEL,
+  useDriverPlaces,
   useDriverRadio,
-  useDriverStyles,
   useLive,
   useRadioLevel,
   useRadioPlayback,
+  useRadioUtterances,
   useTileHeader,
+  useTilePlace,
   useTileState,
+  type AudioChannelView,
+  type RadioLevel,
+  type RadioUtterance,
 } from 'omfv';
-import { litSegments, radioFooter, statusBadge, tileState, type LastSpeech } from './model';
+import { byDriver, cellNote, cellState, channelDots, channelMuted, dotAction, dotsOf, headerSlots, isOn, LEVEL_BARS, liveBrightness, MAX_DELAY_SEC, pushLevel, queueLine, slotKey, summaryText, toggleDriver, toggleEvery, type Dot, type Switches } from './model';
 
-const SEGMENT_COUNT = 24;
-/** How far behind the picture a queued message may start before it's dropped. */
-const MAX_DELAY_SEC = 20;
-const SEGMENTS = Array.from({ length: SEGMENT_COUNT }, (_, i) => i);
+const ROW = 22;
+/** A cell's least width: the grid draws as many columns of at least this as fit. */
+const CELL = 184;
 
-const ROOT_STYLE: CSSProperties = {
+const ROOT: CSSProperties = {
   position: 'absolute',
   inset: 0,
   display: 'flex',
@@ -39,242 +44,316 @@ const ROOT_STYLE: CSSProperties = {
   lineHeight: '16px',
 };
 
-const TOP_STYLE: CSSProperties = {
+const TOP: CSSProperties = {
+  height: ROW,
+  flexShrink: 0,
+  boxSizing: 'border-box',
   display: 'flex',
   alignItems: 'center',
-  justifyContent: 'space-between',
-  gap: 6,
-  padding: '5px 8px',
+  gap: 8,
+  padding: '0 8px',
   borderBottom: '1px solid var(--color-line)',
-  flexShrink: 0,
-};
-
-const TOP_LEFT_STYLE: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 6,
-  minWidth: 0,
-  flex: 1,
-};
-
-const CONTROLS_STYLE: CSSProperties = {
-  display: 'flex',
-  alignItems: 'center',
-  gap: 4,
-  flexShrink: 0,
-};
-
-const CHANNEL_STYLE: CSSProperties = {
-  color: 'var(--color-mute)',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
   whiteSpace: 'nowrap',
-  fontSize: 'var(--text-s)',
 };
 
-const METER_WRAP_STYLE: CSSProperties = {
+const CELLS: CSSProperties = {
   flex: 1,
   minHeight: 0,
-  display: 'flex',
-  flexDirection: 'column',
-  justifyContent: 'center',
-  padding: '8px',
-  gap: 6,
+  overflowY: 'auto',
+  display: 'grid',
+  gridTemplateColumns: `repeat(auto-fill, minmax(${CELL}px, 1fr))`,
+  gridAutoRows: ROW,
+  alignContent: 'start',
 };
 
-const METER_ROW_STYLE: CSSProperties = {
-  display: 'flex',
-  alignItems: 'stretch',
-  gap: 2,
-  height: 24,
-  width: '100%',
-};
-
-const METER_META_STYLE: CSSProperties = {
+const BARE_BUTTON: CSSProperties = {
   display: 'flex',
   alignItems: 'center',
-  justifyContent: 'space-between',
-  color: 'var(--color-mute)',
-  fontSize: 'var(--text-s)',
-  fontVariantNumeric: 'tabular-nums',
+  gap: 6,
+  padding: 0,
+  background: 'none',
+  border: 0,
+  font: 'inherit',
+  cursor: 'pointer',
 };
 
-const FOOTER_STYLE: CSSProperties = {
-  padding: '5px 8px',
-  borderTop: '1px solid var(--color-quiet)',
-  whiteSpace: 'nowrap',
-  overflow: 'hidden',
-  textOverflow: 'ellipsis',
-  flexShrink: 0,
-};
-
-function badgeStyle(tone: 'active' | 'emphasis' | 'muted' | 'error'): CSSProperties {
-  const base: CSSProperties = {
-    padding: '0 5px',
-    lineHeight: '16px',
-    letterSpacing: '0.06em',
-    whiteSpace: 'nowrap',
+function boxStyle(fill: 'all' | 'some' | 'none', colour = 'var(--color-ink)'): CSSProperties {
+  return {
+    width: 10,
+    height: 10,
     flexShrink: 0,
+    boxSizing: 'border-box',
+    border: `1px solid ${colour}`,
+    background: fill === 'none' ? 'transparent' : colour,
+    boxShadow: fill === 'some' ? 'inset 0 0 0 2px #000' : 'none',
   };
-  if (tone === 'active') {
-    return { ...base, background: 'var(--color-ink)', color: '#000', fontWeight: 700 };
-  }
-  if (tone === 'emphasis') {
-    return { ...base, border: '1px solid var(--color-ink)', color: 'var(--color-ink)', fontWeight: 700 };
-  }
-  if (tone === 'error') {
-    return { ...base, border: '1px solid var(--color-accent)', color: 'var(--color-accent)', fontWeight: 700 };
-  }
-  return { ...base, border: '1px solid var(--color-line)', color: 'var(--color-dim)' };
 }
 
-function toggleButtonStyle(lit: boolean): CSSProperties {
+function chipStyle(lit: boolean): CSSProperties {
   return {
     padding: '0 5px',
-    lineHeight: '16px',
+    lineHeight: '14px',
+    font: 'inherit',
     letterSpacing: '0.06em',
-    fontSize: 'var(--text-s)',
-    fontFamily: 'inherit',
     cursor: 'pointer',
     background: lit ? 'var(--color-select)' : 'transparent',
     border: `1px solid ${lit ? 'var(--color-ink)' : 'var(--color-line)'}`,
     color: lit ? 'var(--color-ink)' : 'var(--color-dim)',
     fontWeight: lit ? 700 : 400,
-    whiteSpace: 'nowrap',
+    position: 'relative',
+    zIndex: lit ? 1 : 0,
   };
 }
 
-function TeamRadio({ props }: { props: { driver: number; channel?: string } }) {
-  const channelName = props.channel?.trim() || TEAM_RADIO_CHANNEL;
-  const [denoise, setDenoise] = useTileState('denoise', true);
-  const [localMuted, setLocalMuted] = useTileState('muted', false);
+const DOT = 8;
+/** Behind the row of the driver heard: the green of a playing dot, well down, so the dots still read on it. */
+const HEARD = 'color-mix(in srgb, var(--color-gain) 34%, #000)';
+const NONE: readonly RadioUtterance[] = [];
 
-  // Listening goes on while this tile is muted, so it still shows when the driver speaks. A message that
-  // has waited more than MAX_DELAY_SEC for its turn is dropped: it would no longer match the picture.
-  const listening = useDriverRadio(props.driver);
-  const playback = useRadioPlayback(props.driver, { channel: channelName, denoise, enabled: !localMuted, maxDelaySec: MAX_DELAY_SEC });
-  const level = useRadioLevel(props.driver);
-  const radio = tileState(listening, playback);
+const BAR = 3;
+const BAR_MOST = 14;
 
-  const channelView = useLive((s) => s.audioChannels[channelName]);
-  const masterVolume = useLive((s) => s.volume);
-  const currentLap = useLive((s) => (s.sessionData.state === 'ready' ? (s.sessionData.lapCount?.current ?? null) : null));
-  const clockSec = useLive((s) => s.clock.timeSec);
-  const styles = useDriverStyles();
+/** What a dot is drawn in. Yellow waits and green is heard, as on a timing screen. */
+function dotColour(dot: Dot, on: boolean): string {
+  if (dot.kind === 'playing') return 'var(--color-gain)';
+  if (dot.kind === 'queued') return 'var(--color-flag-yellow)';
+  if (dot.kind === 'live') return on ? 'var(--color-ink)' : 'var(--color-dim)';
+  return 'var(--color-mute)';
+}
 
-  const [lastSpeech, setLastSpeech] = useState<LastSpeech | null>(null);
+/**
+ * The message being said: the voice's last few levels as bars, newest on the right, in the dot's colour. It keeps
+ * the levels itself, one for each the host reports.
+ */
+function LevelBars({ level, colour }: { level: RadioLevel; colour: string }) {
+  const kept = useRef<{ last: RadioLevel | null; levels: number[] }>({ last: null, levels: [] });
+  if (kept.current.last !== level) kept.current = { last: level, levels: pushLevel(kept.current.levels, liveBrightness(level.voiceRms, level.speechProb)) };
+  const levels = kept.current.levels;
+  return (
+    <span data-testid="team-radio-bars" style={{ display: 'flex', alignItems: 'center', gap: 1, height: BAR_MOST }}>
+      {Array.from({ length: LEVEL_BARS }, (_, i) => {
+        const value = levels[i - (LEVEL_BARS - levels.length)] ?? 0;
+        return <span key={i} style={{ width: BAR, height: Math.round(2 + (BAR_MOST - 2) * value), background: colour }} />;
+      })}
+    </span>
+  );
+}
 
-  useEffect(() => {
-    setLastSpeech(null);
-  }, [props.driver]);
+interface CellProps {
+  driver: number;
+  place: string | undefined;
+  /** Whether any cell shows a place, so every cell leaves the same room for one. */
+  placeColumn: boolean;
+  on: boolean;
+  denoise: boolean;
+  utterances: readonly RadioUtterance[];
+  channel: AudioChannelView | undefined;
+  scope: string | null;
+  onToggle: () => void;
+}
 
-  useEffect(() => {
-    if (radio.speaking || radio.playing) {
-      setLastSpeech({ lap: currentLap, clockSec });
-    }
-  }, [radio.speaking, radio.playing, currentLap, clockSec]);
-
-  useEffect(() => {
-    setLastSpeech((prev) => (prev && clockSec < prev.clockSec - 2 ? null : prev));
-  }, [clockSec]);
-
-  const baseSlots = audioChannelSlots(listening, playback);
-  useTileHeader({
-    ...baseSlots,
-    ...(localMuted ? { audio: 'muted' as const } : {}),
-  });
-
-  const effectiveMuted = localMuted || radio.muted;
-  const badge = statusBadge(radio, localMuted);
-  const lit = litSegments(level.voiceRms, level.speechProb, radio.speaking, radio.playing, SEGMENT_COUNT);
-  const footer = radioFooter(radio, channelName, channelView, lastSpeech, localMuted, styles);
-
-  const onToggleMute = () => {
-    if (!effectiveMuted) {
-      setLocalMuted(true);
-      return;
-    }
-    if (localMuted) setLocalMuted(false);
-    if (channelView?.muted) {
-      host.audio.setChannelMuted({ channel: channelName, muted: false });
-    }
-    if (channelView && channelView.volume <= 0) {
-      host.audio.setChannelVolume({ channel: channelName, volume: 1 });
-    }
-    if (masterVolume <= 0) {
-      host.audio.toggleMute();
-    }
+/** One driver: listens always, plays while `on`. The hooks live here, one cell per driver. */
+function RadioCell({ driver, place, placeColumn, on, denoise, utterances, channel, scope, onToggle }: CellProps) {
+  const radio = useDriverRadio(driver);
+  const playback = useRadioPlayback(driver, { denoise, enabled: on, maxDelaySec: MAX_DELAY_SEC });
+  const level = useRadioLevel(driver);
+  const note = cellNote(radio);
+  // The playhead when the pointer came over a dot, for how long ago each message was said. It is read then and
+  // held: a hover note that counted the seconds would be drawn again every second, and blink.
+  const [nowMs, setNowMs] = useState<number | null>(null);
+  const stamp = () => {
+    const data = read().sessionData;
+    setNowMs(data.state === 'ready' ? (data.playheadMs ?? null) : null);
   };
 
-  const activeLitColor = radio.playing && !effectiveMuted ? 'var(--color-ink)' : 'var(--color-dim)';
-  const probPct = Math.round(Math.max(0, Math.min(1, level.speechProb)) * 100);
+  const { playingId, queuedIds } = channelDots(scope, driver, channel, radio.utterance);
+  // Every message of the driver's that has yet to play waits, not only the one in line for the channel.
+  if (on) for (const id of playback.waiting) queuedIds.add(id);
+  const dots = note ? [] : dotsOf({ utterances, speaking: radio.speaking, liveId: radio.utterance, playingId, queuedIds, nowMs });
+  // A recording of theirs played again is heard too, also for a driver that is off.
+  const air = playingId != null || (on && playback.state === 'playing');
+  const state = note ? 'note' : cellState(air, on && (playback.state === 'queued' || queuedIds.size > 0), radio.speaking);
+  const quiet = on ? 'var(--color-dim)' : 'var(--color-mute)';
+  // A live message held on the channel by a pause, not a recording being played.
+  const paused = useLive((s) => !s.clock.playing);
+  const frozen = paused && !(channel?.active?.owner.startsWith('replay:') ?? false);
+
+  // The newest dot stays in view: with more than fit, the oldest run off the left.
+  const strip = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (el) el.scrollLeft = el.scrollWidth;
+  }, [dots.length]);
 
   return (
-    <div style={ROOT_STYLE} data-testid="team-radio">
-      <div style={TOP_STYLE}>
-        <div style={TOP_LEFT_STYLE}>
-          <span style={badgeStyle(badge.tone)} data-testid="team-radio-status">
-            {badge.text}
-          </span>
-          <span style={CHANNEL_STYLE} title={`Audio channel: ${channelName}`}>
-            ch: {channelName}
-          </span>
-        </div>
-        <div style={CONTROLS_STYLE}>
-          <button
-            type="button"
-            style={toggleButtonStyle(denoise)}
-            onClick={() => setDenoise((v) => !v)}
-            title={denoise ? 'Denoised team radio voice (DPDFNet2). Click for raw onboard audio.' : 'Raw mono onboard audio. Click for denoised voice.'}
-          >
-            {denoise ? 'CLEAN' : 'RAW'}
-          </button>
-          <button
-            type="button"
-            style={toggleButtonStyle(effectiveMuted)}
-            onClick={onToggleMute}
-            title={effectiveMuted ? 'Unmute this driver radio' : 'Mute this driver radio'}
-          >
-            {effectiveMuted ? 'MUTED' : 'MUTE'}
-          </button>
-        </div>
-      </div>
-
-      <div style={METER_WRAP_STYLE}>
-        <div style={METER_ROW_STYLE} aria-label="Voice level meter" data-testid="team-radio-meter">
-          {SEGMENTS.map((idx) => (
-            <div
-              key={idx}
-              style={{
-                flex: 1,
-                background: idx < lit ? activeLitColor : 'var(--color-quiet)',
-              }}
-            />
-          ))}
-        </div>
-        <div style={METER_META_STYLE}>
-          <span>{radio.speaking || radio.playing ? 'VOICE' : 'SILENT'}</span>
-          <span>{radio.status === 'idle' || radio.status === 'no_onboard' || radio.status === 'over_limit' ? '—' : `${probPct}%`}</span>
-        </div>
-      </div>
-
-      <div
-        style={{
-          ...FOOTER_STYLE,
-          color: footer.tone === 'error' ? 'var(--color-accent)' : footer.tone === 'ink' ? 'var(--color-ink)' : 'var(--color-dim)',
-        }}
-        title={footer.text}
-        data-testid="team-radio-footer"
+    <div
+      data-testid="team-radio-cell"
+      data-driver={driver}
+      data-state={state}
+      style={{
+        height: ROW,
+        minWidth: 0,
+        boxSizing: 'border-box',
+        display: 'flex',
+        alignItems: 'center',
+        gap: 6,
+        padding: '0 8px',
+        borderBottom: '1px solid var(--color-quiet)',
+        borderRight: '1px solid var(--color-quiet)',
+        background: air ? HEARD : 'transparent',
+      }}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-pressed={on}
+        title={on ? 'Playing this driver. Click to mute: they are still listened to' : 'Muted. Click to play this driver'}
+        style={{ ...BARE_BUTTON, width: placeColumn ? 76 : 56, height: ROW - 1, flexShrink: 0, color: on ? 'var(--color-ink)' : 'var(--color-mute)' }}
       >
-        {footer.holderDriver != null ? (
+        <span style={boxStyle(on ? 'all' : 'none', on ? 'var(--color-ink)' : 'var(--color-mute)')} />
+        {placeColumn && <span style={{ width: 20, textAlign: 'left', color: quiet }}>{place ?? ''}</span>}
+        <DriverCode number={driver} variant="bar" strong={air} tone={on || air ? 'ink' : 'mute'} />
+      </button>
+      {note ? (
+        <span
+          title={note.title}
+          style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', letterSpacing: '0.04em', color: note.error ? 'var(--color-accent)' : 'var(--color-dim)' }}
+        >
+          {note.text}
+        </span>
+      ) : (
+        <div ref={strip} data-testid="team-radio-dots" style={{ flex: 1, minWidth: 0, height: ROW - 1, display: 'flex', alignItems: 'center', overflow: 'hidden' }}>
+          {dots.map((dot) => {
+            const colour = dotColour(dot, on);
+            const mark = dot.spoken ? (
+              <LevelBars level={level} colour={colour} />
+            ) : (
+              <span style={{ display: 'block', width: DOT, height: DOT, boxSizing: 'border-box', ...(dot.kind === 'past' && !dot.canReplay ? { boxShadow: 'inset 0 0 0 1px var(--color-faint)' } : { background: colour }) }} />
+            );
+            const box: CSSProperties = { flexShrink: 0, height: ROW - 1, padding: '0 1.5px', display: 'flex', alignItems: 'center', background: 'none', border: 0 };
+            const action = dotAction(dot, frozen);
+            return action ? (
+              <button
+                key={dot.id}
+                type="button"
+                data-dot={dot.kind}
+                data-spoken={dot.spoken || undefined}
+                title={action === 'replay' && dot.kind === 'playing' ? dot.title.replace('Click to stop', 'Click to play it from its start') : dot.title}
+                onMouseEnter={stamp}
+                onClick={() => (action === 'stop' ? void host.radio.skip({}) : void host.radio.replay({ utterance: dot.id, denoise }).catch(() => {}))}
+                style={{ ...box, cursor: 'pointer' }}
+              >
+                {mark}
+              </button>
+            ) : (
+              <span key={dot.id} data-dot={dot.kind} data-spoken={dot.spoken || undefined} title={dot.title} onMouseEnter={stamp} style={box}>
+                {mark}
+              </span>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TeamRadio({ props }: { props: { drivers: number[] } }) {
+  const drivers = useMemo(() => [...new Set(props.drivers)], [props.drivers]);
+  const places = useDriverPlaces();
+  const scope = useTilePlace()?.scope ?? null;
+  const [switches, setSwitches] = useTileState<Switches>('switches', { off: [], allOff: false });
+  const [denoise, setDenoise] = useTileState('denoise', true);
+
+  const channel = useLive((s) => s.audioChannels[TEAM_RADIO_CHANNEL]);
+  const masterVolume = useLive((s) => s.volume);
+  const listened = useLive((s) => s.radio);
+  const utterances = useRadioUtterances({ drivers, limit: 200 });
+  const messages = useMemo(() => byDriver(utterances), [utterances]);
+
+  // The session time in tenths while anyone waits, so the seconds behind tick over on time, and still otherwise.
+  const clockSec = useLive((s) => ((s.audioChannels[TEAM_RADIO_CHANNEL]?.queue.length ?? 0) > 0 ? Math.floor(s.clock.timeSec * 10) / 10 : null));
+  const line = useMemo(() => queueLine(channel, clockSec), [channel, clockSec]);
+
+  const muted = channelMuted(masterVolume, channel);
+  useTileHeader(headerSlots(scope, drivers, channel, listened, muted));
+
+  const keys = drivers.map((d) => slotKey(d, places.get(d)));
+  const onCount = keys.filter((k) => isOn(switches, k)).length;
+  const onAfter = keys.filter((k) => isOn(toggleEvery(switches, keys), k)).length;
+  const placeColumn = drivers.some((d) => places.has(d));
+
+  const toggle = (key: string) => setSwitches((now) => toggleDriver(now, key, keys));
+  const toggleAll = () => setSwitches((now) => toggleEvery(now, keys));
+  return (
+    <div style={ROOT} data-testid="team-radio">
+      <div style={TOP}>
+        <button
+          type="button"
+          onClick={toggleAll}
+          title={onCount > 0 ? 'Mute every driver. A second click brings back the ones that were on' : switches.allOff && onAfter > 0 ? 'Unmute the drivers that were on' : 'Play every driver'}
+          style={{ ...BARE_BUTTON, height: ROW - 1, color: 'var(--color-dim)', letterSpacing: '0.06em' }}
+          data-testid="team-radio-summary"
+        >
+          <span style={boxStyle(onCount === 0 ? 'none' : onCount === drivers.length ? 'all' : 'some')} />
+          <span>{summaryText(onCount, drivers.length, channel?.queue.filter((lease) => lease.owner === scope).length ?? 0)}</span>
+        </button>
+        <span style={{ flex: 1 }} />
+        <button
+          type="button"
+          aria-pressed={denoise}
+          onClick={() => setDenoise((v) => !v)}
+          title={
+            denoise
+              ? 'The engine and wind are taken out of the onboard sound, on this computer, so only the voice is left. Click to hear it as broadcast.'
+              : 'The onboard sound as broadcast, engine and all. Click to take the engine out and leave the voice.'
+          }
+          style={{ ...chipStyle(denoise), flexShrink: 0 }}
+          data-testid="team-radio-denoise"
+        >
+          DE-NOISE
+        </button>
+      </div>
+      <div style={{ ...TOP, gap: 6, borderBottom: '1px solid var(--color-line)', color: 'var(--color-mute)', letterSpacing: '0.06em', overflow: 'hidden' }} data-testid="team-radio-queue">
+        <span title="The driver heard now">ON AIR</span>
+        {line.air != null ? (
           <>
-            {footer.prefix}
-            <DriverCode number={footer.holderDriver} variant="bar" strong tone="inherit" />
-            {footer.suffix}
+            <DriverCode number={line.air} variant="bar" strong />
+            {line.airBehindSec != null && line.airBehindSec > 0 && (
+              <span data-testid="team-radio-air-behind" style={{ color: 'var(--color-dim)' }} title="What is heard was said this long ago: it waited its turn">
+                {line.airBehindSec}s ago
+              </span>
+            )}
           </>
         ) : (
-          footer.text
+          <span style={{ color: 'var(--color-faint)' }}>–</span>
         )}
+        <span style={{ marginLeft: 6 }} title={`Who plays next, in order, and how far behind the picture each message is. One more than ${MAX_DELAY_SEC} s behind is dropped`}>
+          NEXT
+        </span>
+        {line.next.length === 0 && <span style={{ color: 'var(--color-faint)' }}>–</span>}
+        {line.next.map((item, i) => (
+          <span key={`${item.driver}:${i}`} data-testid="team-radio-next" style={{ display: 'inline-flex', gap: 4, flexShrink: 0, color: 'var(--color-flag-yellow)' }}>
+            {i > 0 && <span style={{ color: 'var(--color-faint)' }}>›</span>}
+            <DriverCode number={item.driver} variant="plain" strong tone="inherit" />
+            {item.behindSec != null && <span style={{ color: 'var(--color-dim)' }}>{item.behindSec}s</span>}
+          </span>
+        ))}
+      </div>
+      <div style={CELLS}>
+        {drivers.map((driver, i) => (
+          <RadioCell
+            key={driver}
+            driver={driver}
+            place={places.get(driver)}
+            placeColumn={placeColumn}
+            on={isOn(switches, keys[i])}
+            denoise={denoise}
+            utterances={messages.get(driver) ?? NONE}
+            channel={channel}
+            scope={scope}
+            onToggle={() => toggle(keys[i])}
+          />
+        ))}
       </div>
     </div>
   );
@@ -284,20 +363,13 @@ export default defineComponent({
   name: 'team_radio',
   title: 'Team radio',
   description:
-    "Monitors one driver's onboard audio and plays only their team radio (silencing engine noise). Multiple team_radio tiles coordinate on the shared team_radio channel and wait for each other to finish instead of talking over each other.",
+    "The one tile for hearing team radio without the engine: the drivers asked for, each with a switch and a dot for every message that plays it again on a click, taking turns so nobody talks over anybody. One is enough: to add or drop a driver, edit this tile's drivers instead of adding a second. Each driver costs about a fifth of a core and at most 6 are listened to at once across every tile, so pick the few the viewer cares about.",
   args: Type.Object({
-    driver: Driver('Driver whose team radio to monitor and play'),
-    channel: Type.Optional(Type.String({ description: 'Audio output channel name for coordination (default: team_radio)' })),
+    drivers: DriverList('Drivers whose team radio to listen to and play'),
   }),
-  size: { aspect: 2.0, min: { width: 300, height: 150 } },
-  fit: { width: 420, height: 180 },
-  spec: ({ driver, channel }) => {
-    const ch = channel?.trim();
-    return {
-      key: `team_radio:${keyPart(driver)}${ch && ch !== TEAM_RADIO_CHANNEL ? `:${ch}` : ''}`,
-      label: 'Team radio',
-      drivers: [driver],
-    };
-  },
+  // Two cells across from 368 wide, and three from 552. In one column six drivers take 176, and more scroll.
+  size: { aspect: 2.6, min: { width: 300, height: 150 } },
+  fit: { width: 560, height: 220 },
+  spec: ({ drivers }) => ({ key: `team_radio:${keyPart(drivers)}`, label: 'Team radio' }),
   View: TeamRadio,
 });

@@ -19,9 +19,9 @@ This document covers the pre-transcription pipeline: stream acquisition and mult
 | `src/data/audioChannels.ts` | Named audio output channel store (`'stream'`, `'team_radio'`, custom mod channels), FIFO lease queue, and stream ducking (`STREAM_DUCK_FACTOR`) |
 | `src/data/radioAudioGraph.ts` | Shared Web Audio `AudioContext`, master/channel gain routing, `<video>`/`<audio>` tap multiplexer, and `omfv-radio-player` playback sinks |
 | `src/data/stream.ts`, `src/data/session.ts` | Onboard team-radio audio track pinning (`tea` / `teamradio`), audio-only Shaka fallback (`disableVideo: true`), and seamless video ↔ audio-only handoff |
-| `src/data/radioMonitor.ts` | Reference-counted per-driver monitor: utterance buffering while queued, queue policies, fair turn-taking, the cap on listened drivers, pause/resume/seek hygiene, drain watchdog, and replaying a stored message |
+| `src/data/radioMonitor.ts` | Reference-counted per-driver monitor: utterance buffering while queued, queue policies, fair turn-taking, pause/resume/seek hygiene, drain watchdog, and replaying a stored message |
 | `src/host/radio.ts`, `src/host/radioSlots.ts`, `src/host/audioChannels.ts` | The host's surface: `useDriverRadio`, `useRadioLevel`, `useRadioPlayback`, `useRadioUtterances`, `host.radio`, `audioChannelSlots`, channel volume and mute, and `<PreviewScope>` gating |
-| `src/components/team_radio/` | Built-in `team_radio` tile component (`CLEAN`/`RAW` toggle, per-tile `MUTE`, 24-segment voice meter, queue status) |
+| `src/components/team_radio/` | Built-in `team_radio` tile component: a cell per driver with a switch and a dot for every message (click to hear it again; yellow waits, green is heard), and one `DE-NOISE` toggle for the tile |
 | `shared/sessionTables.ts`, `electron/timingdb/store.ts` | The `radio_utterances` table and its reads and writes. [SESSION_DATA.md](SESSION_DATA.md) has its columns and rules |
 
 ---
@@ -168,7 +168,7 @@ sequenceDiagram
     SR->>RG: Re-attach tap to a4 (worker stream uninterrupted)
 ```
 
-At most `MAX_LISTENED_DRIVERS` (8) drivers hold a source and a pipeline at once. One past that reports `over_limit` and gets its turn when another is let go: each is a stream from F1 TV unless its onboard is on screen, and a denoiser.
+At most `MAX_LISTENED_DRIVERS` drivers hold a source and a pipeline at once: `listenLimit(cores)` in `shared/radio.ts`, which is 6, or what the machine's workers keep up with when that is fewer. The next one asked for reports `no_resources` and gets a slot when another is let go. Each listened driver is a stream from F1 TV unless its onboard is on screen (audio only, about 192 kbps), a DRM licence, and a denoiser measured at about a fifth of a core. The main process spreads the drivers over a pool of worker processes (`electron/radio/index.ts`): `STREAMS_PER_WORKER` (3) to a worker, and at most 8 workers or one fewer than the machine's cores. A single worker was tried with 22 drivers and fell behind the picture: messages came too late to play, so cells said `TALK` with nobody on air, and they kept coming after a pause. The whole field over a pool kept up but took about five cores, and one channel can't play that many in time, so 6 is the most on any machine (8 was tried first, 2026-11-25).
 
 During same-tick video release → re-adopt (`letGo` grace window in `SessionRuntime`), no duplicate audio-only fallback is spawned.
 
@@ -203,7 +203,7 @@ sequenceDiagram
 
     HAM->>CH: asks for a turn while VER is talking
     CH-->>HAM: state = 'queued' (position 1)
-    Note over HAM: Shows QUEUED #1 / WAIT · Waiting for VER<br/>Buffers incoming speechAudio chunks in memory
+    Note over HAM: HAM's dot turns yellow, WAIT in the title bar<br/>Buffers incoming speechAudio chunks in memory
 
     Note over VER: speechEnd + omfv-radio-player posts 'drained'
     VER->>CH: gives its turn back
@@ -307,7 +307,9 @@ function RadioLog({ props }: { props: { driver: number } }) {
 
 - **No future data**: Audio is tapped strictly from the playing stream at the current playhead.
 - **Seek hygiene**: Seeking resets `omfv-radio-tap`, flushes `omfv-radio-player` buffers, releases active/queued leases, calls `resetStream` in the `utilityProcess` (resetting `DPDFNet2`, `TEN VAD`, alignment/pre-roll buffers, and closing any in-progress utterance), and suppresses `pushAudio` while `handle.status !== 'ready' || handle.video?.seeking` so staggered seeks never bleed pre-seek audio.
-- **Pause/resume**: Pausing playback pauses active `omfv-radio-player` sinks and pauses drain watchdogs; resuming resumes both.
+- **Pause/resume**: Pausing pauses the sinks of live playback and their drain watchdogs, and resuming resumes both. A pause also ends the message in progress there and then (`resetStream`, so it is stored as cut, at once), and the detector is fed nothing while paused: a paused stream is silence. Before, the detector heard that silence, ended the message 1.1 s later with the silence on its tail, and stored the half as a whole message, which a later clean pass could then not replace. What is waiting to play stays, since the picture hasn't moved.
+- **After a pause, the rest joins the half**: a message that starts where a cut row ends, or up to a second after (`CONTINUE_GAP_MS`), is added to that row and its recording, under the same id (`continuedBy` and `append` in `electron/radio/utterances.ts`), so a pause in the middle of a message leaves one row with all of it. The row stays partial, so the message heard whole later replaces it. Only a cut row is carried on like this: two whole messages close together stay two, and joining anything within 2 s was considered and left out (2026-11-25).
+- **A replay plays whatever the session is doing**: a stored recording needs no picture, so `host.radio.replay` plays while paused and isn't stopped by a pause. A seek still ends it, and `host.radio.skip` ends it by hand.
 - **Stored messages stay behind the playhead**: a row in `radio_utterances` is visible from the message's end, and `host.radio.replay` looks it up as of the playhead, so what an earlier viewing heard can't be listed or played early.
 - **A seek ends a replay**, as it ends live radio.
 - **Silent previews (`<PreviewScope>`)**: `useDriverRadio` and `useRadioPlayback` detect preview context and stay `idle` in the suggestion strip — zero streams, zero model downloads, and no sound until the viewer adds the tile.

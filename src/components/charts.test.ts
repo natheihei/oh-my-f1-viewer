@@ -1251,7 +1251,7 @@ describe('the registry', () => {
     for (const gone of ['race_trace', 'speed_trace', 'lap_time_compare', 'pit_stops', 'position_chart', 'tyre_degradation', 'battle_card', 'stint_pace', 'telemetry_live', 'field_pace']) expect(byName[gone]).toBeUndefined();
     expect(byName.battle.spec({})).toEqual({ key: 'battle', label: 'Battle' });
     expect(byName.chase.spec({ driver: 44 })).toEqual({ key: 'chase:44', label: 'Chase', drivers: [44] });
-    expect(byName.team_radio.spec({ driver: 44 })).toEqual({ key: 'team_radio:44', label: 'Team radio', drivers: [44] });
+    expect(byName.team_radio.spec({ drivers: [44, 1] })).toEqual({ key: 'team_radio:44-1', label: 'Team radio' });
     expect(components).toHaveLength(17);
     // Every chart is for races only, to start with; video and team_radio work in any session.
     const anySession = new Set(['video', 'team_radio']);

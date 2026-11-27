@@ -37,10 +37,12 @@ export function nextView(previous: SqlView, next: SqlView): SqlView {
  * `params` change. Passing `sessionData.playheadMs`, which moves ten times a second, reads at that rate.
  * The returned view keeps its reference until its rows change, so a chart can redraw only then.
  *
+ * `refresh` runs it again when its value changes, for rows that arrive while the playhead stands still.
+ *
  * It reads as of the playhead. `asOf: 'session'` reads the whole session, which can spoil it: a
  * component that does should declare `looksAhead`, so the viewer is asked before it's drawn.
  */
-export function useSql(sql: string, params: unknown[] = [], options: { asOf?: SqlAsOf } = {}): SqlView {
+export function useSql(sql: string, params: unknown[] = [], options: { asOf?: SqlAsOf; refresh?: unknown } = {}): SqlView {
   const asOf = options.asOf ?? 'playhead';
   const revision = useLive((live) => (live.sessionData.state === 'ready' ? live.sessionData.revision : null));
   const [view, setView] = useState<SqlView>(LOADING);
@@ -63,7 +65,7 @@ export function useSql(sql: string, params: unknown[] = [], options: { asOf?: Sq
     return () => {
       cancelled = true;
     };
-  }, [sql, key, revision, asOf]);
+  }, [sql, key, revision, asOf, options.refresh]);
 
   return view;
 }

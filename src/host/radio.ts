@@ -14,6 +14,7 @@ import {
   skipChannel,
   useRadioConsumerStore,
   useRadioLevels,
+  useRadioStored,
   type DriverRadioConsumerHandle,
   type DriverRadioConsumerOptions,
   type DriverRadioState,
@@ -29,8 +30,8 @@ import type { DriverRadio, RadioPlayback } from './radioSlots';
 import { useIsPreview, useTilePlace } from './tile';
 import { useSql } from './useSql';
 
-export { audioChannelSlots, type DriverRadio, type RadioPlayback } from './radioSlots';
 export { MAX_LISTENED_DRIVERS } from '../data/radioMonitor';
+export { audioChannelSlots, type DriverRadio, type RadioPlayback } from './radioSlots';
 export type { RadioDriverView, RadioLevel, RadioQueuePolicy, RadioUtterance };
 
 export interface UseDriverRadioOptions {
@@ -148,6 +149,8 @@ export function useRadioLevel(driver: number | null | undefined): RadioLevel {
  * Plays a driver's team radio as it happens, on a channel. It listens too, so it needs no
  * `useDriverRadio` beside it. While the channel plays, the heard video is turned down.
  */
+const NO_WAITING: readonly string[] = [];
+
 export function useRadioPlayback(driver: number | null | undefined, options: UseRadioPlaybackOptions = {}): RadioPlayback {
   const { denoise = true, policy = 'queue', maxDelaySec = null, enabled = true } = options;
   const channel = options.channel?.trim() || TEAM_RADIO_CHANNEL;
@@ -159,6 +162,7 @@ export function useRadioPlayback(driver: number | null | undefined, options: Use
         state: now?.playing ? ('playing' as const) : now?.queued ? ('queued' as const) : ('idle' as const),
         queuePosition: now?.queued ? (now.queuePosition ?? null) : null,
         delaySec: now?.delaySec ?? null,
+        waiting: now?.waiting ?? NO_WAITING,
       };
     }),
   );
@@ -207,7 +211,9 @@ export function useRadioUtterances(options: { drivers?: number[]; limit?: number
     () => utterancesSql(driversKey ? driversKey.split(',').map(Number) : undefined, undefined, Math.max(1, Math.min(500, options.limit ?? 50))),
     [driversKey, options.limit],
   );
-  const view = useSql(sql, params);
+  // A message stored while the session is paused has to show too, and then the playhead isn't moving.
+  const stored = useRadioStored((state) => state.count);
+  const view = useSql(sql, params, { refresh: stored });
   const kept = useRef<RadioUtterance[]>([]);
   return useMemo(() => {
     // While a read is in flight the last list stays, so a log doesn't blink empty every second.

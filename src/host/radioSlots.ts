@@ -6,10 +6,10 @@ export interface DriverRadio {
   driver: number | null;
   /**
    * `idle` in a preview or with no session, `no_onboard` when the session has no onboard for the driver,
-   * `loading` while the stream connects or the speech models download, `over_limit` when too many drivers
-   * are listened to already, then `listening`.
+   * `no_resources` when as many drivers are listened to already as this machine can take,
+   * `loading` while the stream connects or the speech models download, then `listening`.
    */
-  status: 'idle' | 'no_onboard' | 'loading' | 'listening' | 'over_limit' | 'error';
+  status: 'idle' | 'no_onboard' | 'no_resources' | 'loading' | 'listening' | 'error';
   /** True while the driver or their engineer is talking. */
   speaking: boolean;
   /** The message in progress, by its id in `radio_utterances`. Null between messages. */
@@ -29,6 +29,8 @@ export interface RadioPlayback {
   queuePosition: number | null;
   /** How many seconds behind the picture the message being played started. Null when nothing is playing. */
   delaySec: number | null;
+  /** This driver's messages that have yet to play, by their ids, in order: the one waiting for the channel and any said since. */
+  waiting: readonly string[];
   /** The master volume is 0, or the channel is muted or at 0. */
   muted: boolean;
 }
