@@ -25,6 +25,7 @@ import {
   COMPANION_SNAPSHOT_KEYS,
   commandPolicy,
   commandSurface,
+  fixActiveMessage,
   fixHandoffReason,
   fixSurface,
   isPhoneCommand,
@@ -86,6 +87,7 @@ export function serializeCommands(): CompanionCommandInfo[] {
 let cachedAccount: CompanionAccountState = { f1tvSignedIn: false, agentReady: false, agentModel: null };
 let desktopHandoff: CompanionDesktopHandoff | null = null;
 let desktopHandoffSeq = 0;
+let desktopHandoffFixId: number | null = null;
 let stopPanelWatch: (() => void) | null = null;
 let notifyBridge: (() => void) | null = null;
 
@@ -103,6 +105,7 @@ function setDesktopHandoff(next: CompanionDesktopHandoff | null): void {
 
 function clearDesktopHandoff(): void {
   desktopHandoffSeq += 1;
+  desktopHandoffFixId = null;
   clearPanelWatch();
   if (desktopHandoff !== null) setDesktopHandoff(null);
 }
@@ -110,6 +113,7 @@ function clearDesktopHandoff(): void {
 /** Resets bridge-scoped handoff state (intended for unit tests). */
 export function resetCompanionBridgeState(): void {
   desktopHandoffSeq += 1;
+  desktopHandoffFixId = null;
   clearPanelWatch();
   desktopHandoff = null;
 }
@@ -123,6 +127,7 @@ function startDesktopHandoff(opts: {
   command: string;
   label: string;
   detail: string;
+  fixId?: number;
   run: () => Promise<void> | void;
 }): void {
   const wasTvMode = read().companion.tvMode;
@@ -131,6 +136,7 @@ function startDesktopHandoff(opts: {
   }
 
   const seq = ++desktopHandoffSeq;
+  desktopHandoffFixId = opts.fixId ?? null;
   clearPanelWatch();
   setDesktopHandoff({
     state: 'active',
@@ -142,6 +148,7 @@ function startDesktopHandoff(opts: {
 
   const finish = () => {
     if (desktopHandoffSeq !== seq || desktopHandoff === null) return;
+    desktopHandoffFixId = null;
     clearPanelWatch();
     if (wasTvMode && !read().companion.tvMode) {
       setDesktopHandoff({
@@ -288,7 +295,7 @@ async function handleCompanionSend(text: string, parts?: CompanionPromptPart[]):
           startDesktopHandoff({
             command: command.name,
             label: command.name,
-            detail: policy.reason ?? `Finish ${command.name} on your PC.`,
+            detail: fixActiveMessage(command.name),
             run: () => command.run(rest),
           });
           return;
@@ -430,9 +437,10 @@ export async function executeCompanionRpc(req: CompanionRpcRequest): Promise<unk
       if (!entry?.fix || entry.fix.running) return undefined;
       if (fixSurface(entry.fix.command) === 'desktop-handoff') {
         startDesktopHandoff({
+          fixId: id,
           command: entry.fix.command,
           label: entry.fix.label,
-          detail: entry.fix.busy,
+          detail: fixActiveMessage(entry.fix.command),
           run: () => palette.runFix(id),
         });
         return undefined;
@@ -440,12 +448,42 @@ export async function executeCompanionRpc(req: CompanionRpcRequest): Promise<unk
       await palette.runFix(id);
       return undefined;
     }
-    case 'palette.dismissFix':
-      palette.dismissFix(Number(args.id));
+    case 'palette.dismissFix': {
+      const id = Number(args.id);
+      const entry = usePalette.getState().entries.find((e) => e.id === id);
+      if (!entry?.fix) return undefined;
+      if (entry.fix.running) {
+        if (fixSurface(entry.fix.command) !== 'desktop-handoff') return undefined;
+        // Clear active handoff before closing the desktop panel so no stale 'done' banner appears,
+        // and force-dismiss the fix entry so runFix's catch block won't re-attach an error.
+        if (desktopHandoff?.state === 'active' || desktopHandoffFixId === id) {
+          clearDesktopHandoff();
+        }
+        palette.dismissFix(id, { force: true });
+        if (usePalette.getState().panel != null) palette.closePanel();
+        return undefined;
+      }
+      palette.dismissFix(id);
       return undefined;
-    case 'palette.dismissHandoff':
+    }
+    case 'palette.dismissHandoff': {
+      const wasActive = desktopHandoff?.state === 'active';
+      const activeFixId = desktopHandoffFixId;
+      const activeCommand = desktopHandoff?.command ?? null;
       clearDesktopHandoff();
+      if (wasActive) {
+        if (activeFixId != null) {
+          palette.dismissFix(activeFixId, { force: true });
+        } else if (activeCommand) {
+          const runningMatch = usePalette
+            .getState()
+            .entries.find((e) => e.fix?.running && e.fix.command === activeCommand);
+          if (runningMatch) palette.dismissFix(runningMatch.id, { force: true });
+        }
+        if (usePalette.getState().panel != null) palette.closePanel();
+      }
       return undefined;
+    }
 
     // Spoiler check
     case 'lookAhead.answer': {
@@ -620,6 +658,7 @@ export function startCompanionBridge(): () => void {
     }
     if (tvMode && desktopHandoff !== null) {
       desktopHandoffSeq += 1;
+      desktopHandoffFixId = null;
       clearPanelWatch();
       desktopHandoff = null;
     }

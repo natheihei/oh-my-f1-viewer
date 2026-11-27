@@ -287,6 +287,7 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
       state: 'active',
       command: '/settings-agent',
       label: 'Connect again',
+      detail: 'Agent settings are open on your PC. Finish signing in or choosing a model on your PC to continue.',
       wasTvMode: true,
     });
 
@@ -301,6 +302,103 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
     await executeCompanionRpc({ id: 'resume-tv', method: 'tv.setMode', args: { tvMode: true } });
     expect(useCompanion.getState().tvMode).toBe(true);
     expect(buildCompanionSnapshot().desktopHandoff).toBeNull();
+  });
+
+  it('dismisses an idle fix cleanly on phone and pushes a palette patch immediately', async () => {
+    const pushPatchSpy = vi.spyOn(host.companion, 'pushPatch');
+    const stop = startCompanionBridge();
+    try {
+      const fixId = palette.pushFix('OpenAI token expired.', agentFix('connect'));
+      pushPatchSpy.mockClear();
+
+      await executeCompanionRpc({ id: 'dismiss-idle', method: 'palette.dismissFix', args: { id: fixId } });
+
+      const entry = usePalette.getState().entries.find((e) => e.id === fixId);
+      expect(entry).toEqual({ id: fixId, role: 'error', text: 'OpenAI token expired. /settings-agent fixes it.' });
+      expect(pushPatchSpy).toHaveBeenCalled();
+      const lastPatch = pushPatchSpy.mock.calls.at(-1)?.[0];
+      expect(lastPatch?.palette?.entries.find((e) => e.id === fixId)?.fix).toBeUndefined();
+    } finally {
+      stop();
+    }
+  });
+
+  it('cancelling an active desktop-handoff fix via palette.dismissFix closes panel, clears handoff, and prevents stale error or done banner', async () => {
+    vi.spyOn(host.agent, 'status').mockResolvedValue({
+      ready: false,
+      modelName: null,
+      model: null,
+      provider: null,
+      thinking: 'medium',
+      providers: [],
+    } as never);
+
+    host.companion.setMode({ tvMode: true });
+    const fixId = palette.pushFix('OpenAI token expired.', agentFix('connect'));
+    await executeCompanionRpc({ id: 'fix-agent', method: 'palette.runFix', args: { id: fixId } });
+
+    expect(usePalette.getState().panel).toBe('agent');
+    expect(usePalette.getState().entries.find((e) => e.id === fixId)?.fix?.running).toBe(true);
+    expect(buildCompanionSnapshot().desktopHandoff?.state).toBe('active');
+
+    // Phone taps Cancel on the running fix card.
+    await executeCompanionRpc({ id: 'cancel-fix', method: 'palette.dismissFix', args: { id: fixId } });
+
+    // Panel closed immediately, handoff cleared, fix dismissed.
+    expect(usePalette.getState().panel).toBeNull();
+    expect(buildCompanionSnapshot().desktopHandoff).toBeNull();
+    expect(usePalette.getState().entries.find((e) => e.id === fixId)).toEqual({
+      id: fixId,
+      role: 'error',
+      text: 'OpenAI token expired. /settings-agent fixes it.',
+    });
+
+    // Let agentFix's post-panelClosed rejection settle and confirm neither an error fix nor a stale 'done' banner resurfaces.
+    await new Promise((r) => setTimeout(r, 10));
+    expect(buildCompanionSnapshot().desktopHandoff).toBeNull();
+    expect(usePalette.getState().entries.find((e) => e.id === fixId)).toEqual({
+      id: fixId,
+      role: 'error',
+      text: 'OpenAI token expired. /settings-agent fixes it.',
+    });
+  });
+
+  it('cancelling an active desktop-handoff fix via palette.dismissHandoff closes panel, clears handoff, and dismisses the running fix', async () => {
+    vi.spyOn(host.agent, 'status').mockResolvedValue({
+      ready: false,
+      modelName: null,
+      model: null,
+      provider: null,
+      thinking: 'medium',
+      providers: [],
+    } as never);
+
+    host.companion.setMode({ tvMode: true });
+    const fixId = palette.pushFix('OpenAI token expired.', agentFix('connect'));
+    await executeCompanionRpc({ id: 'fix-agent', method: 'palette.runFix', args: { id: fixId } });
+
+    expect(usePalette.getState().panel).toBe('agent');
+    expect(buildCompanionSnapshot().desktopHandoff?.state).toBe('active');
+
+    // Phone taps "Cancel & Close on PC" on the active handoff banner.
+    await executeCompanionRpc({ id: 'cancel-handoff', method: 'palette.dismissHandoff', args: {} });
+
+    expect(usePalette.getState().panel).toBeNull();
+    expect(buildCompanionSnapshot().desktopHandoff).toBeNull();
+    expect(usePalette.getState().entries.find((e) => e.id === fixId)).toEqual({
+      id: fixId,
+      role: 'error',
+      text: 'OpenAI token expired. /settings-agent fixes it.',
+    });
+
+    // Wait for runFix's catch path to settle — must not resurface error or stale 'done' banner.
+    await new Promise((r) => setTimeout(r, 10));
+    expect(buildCompanionSnapshot().desktopHandoff).toBeNull();
+    expect(usePalette.getState().entries.find((e) => e.id === fixId)).toEqual({
+      id: fixId,
+      role: 'error',
+      text: 'OpenAI token expired. /settings-agent fixes it.',
+    });
   });
 
   it('runs mirrored fixes without exiting TV Mode and supports dismissing handoff banners', async () => {
@@ -318,10 +416,10 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
     expect(usePalette.getState().panel).toBe('agent');
     expect(buildCompanionSnapshot().desktopHandoff?.state).toBe('active');
 
-    // Dismissing handoff clears the banner immediately.
+    // Dismissing an active handoff clears the banner and closes the open desktop panel.
     await executeCompanionRpc({ id: 'dismiss-h', method: 'palette.dismissHandoff', args: {} });
     expect(buildCompanionSnapshot().desktopHandoff).toBeNull();
-    palette.closePanel();
+    expect(usePalette.getState().panel).toBeNull();
   });
 
   it('handles manually typed desktop-only slash commands on the phone without running them', async () => {

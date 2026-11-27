@@ -11,7 +11,7 @@
  */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 import type { CompanionLookAheadAnswer, CompanionMention, CompanionPaletteEntry, CompanionPromptPart } from '../../shared/companion';
-import { fixHandoffReason, fixSurface } from '../../shared/companionSurface';
+import { fixBusyLabel, fixHandoffReason, fixSurface } from '../../shared/companionSurface';
 import { rosterOf } from '../../shared/sessionData';
 import { DriverCode, tileTitle } from './hostShim';
 import {
@@ -251,12 +251,15 @@ export function AgentPanel({
                       const isHandoff = (entry.fix.surface ?? fixSurface(entry.fix.command)) === 'desktop-handoff';
                       const handoffReason = isHandoff ? (entry.fix.handoffReason ?? fixHandoffReason(entry.fix.command)) : undefined;
                       const buttonLabel = entry.fix.running
-                        ? entry.fix.busy
+                        ? isHandoff
+                          ? fixBusyLabel(entry.fix.command)
+                          : entry.fix.busy
                         : isHandoff
                           ? tv.tvMode
                             ? `Exit TV Mode & ${entry.fix.label}`
                             : `${entry.fix.label} on PC`
                           : entry.fix.label;
+                      const canCancelRunning = Boolean(entry.fix.running && isHandoff);
                       return (
                         <div
                           className={`c-fix-block ${isHandoff ? 'c-fix-block-handoff' : ''}`}
@@ -282,10 +285,10 @@ export function AgentPanel({
                               type="button"
                               className="c-mini-btn"
                               data-testid="companion-fix-dismiss"
-                              disabled={entry.fix.running}
+                              disabled={Boolean(entry.fix.running) && !canCancelRunning}
                               onClick={() => void callRpc('palette.dismissFix', { id: entry.id }).catch(() => {})}
                             >
-                              Dismiss
+                              {canCancelRunning ? 'Cancel' : 'Dismiss'}
                             </button>
                           </div>
                         </div>
@@ -444,10 +447,15 @@ export function AgentPanel({
           <div className="c-handoff-head">
             <span className="c-badge c-badge-pc">PC</span>
             <span className="c-alert-text">
-              {desktopHandoff.state === 'active' ? `Action on PC: ${desktopHandoff.detail}` : 'Done on PC'}
+              {desktopHandoff.state === 'active' ? 'Finish on your PC' : 'Done on PC'}
             </span>
           </div>
-          {desktopHandoff.state === 'done' && desktopHandoff.label ? <div className="c-alert-sub">{desktopHandoff.label}</div> : null}
+          {desktopHandoff.state === 'active' && desktopHandoff.detail ? (
+            <div className="c-alert-sub">{desktopHandoff.detail}</div>
+          ) : null}
+          {desktopHandoff.state === 'done' && desktopHandoff.label ? (
+            <div className="c-alert-sub">{desktopHandoff.label}</div>
+          ) : null}
           <div className="c-alert-actions">
             {desktopHandoff.state === 'done' ? (
               <button
@@ -465,7 +473,7 @@ export function AgentPanel({
               data-testid="companion-handoff-dismiss"
               onClick={() => void callRpc('palette.dismissHandoff').catch(() => {})}
             >
-              Dismiss
+              {desktopHandoff.state === 'active' ? 'Cancel & Close on PC' : 'Dismiss'}
             </button>
           </div>
         </div>

@@ -515,7 +515,7 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
       },
     ];
 
-    // While TV Mode is on + active handoff
+    // While TV Mode is on + idle handoff & mirrored fixes
     useCompanionStore.setState({
       snapshot: sampleSnapshot({
         tv: { tvMode: true, autoTvMode: true, showStripOnTv: false, connectedCount: 1 },
@@ -524,7 +524,7 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
           state: 'active',
           command: '/settings-agent',
           label: 'Connect again',
-          detail: 'Waiting for agent settings to close…',
+          detail: 'Agent settings are open on your PC. Finish signing in or choosing a model on your PC to continue.',
           wasTvMode: true,
         },
       }),
@@ -538,8 +538,45 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
     expect(activeHtml).toContain('Agent sign-in, OAuth callbacks, and API keys stay on your PC.');
     expect(activeHtml).toContain('data-testid="companion-fix-run"');
     expect(activeHtml).toContain('data-testid="companion-handoff-banner"');
-    expect(activeHtml).toContain('Action on PC: Waiting for agent settings to close…');
+    expect(activeHtml).toContain('Finish on your PC');
+    expect(activeHtml).toContain(
+      'Agent settings are open on your PC. Finish signing in or choosing a model on your PC to continue.',
+    );
+    expect(activeHtml).toContain('Cancel &amp; Close on PC');
+    expect(activeHtml).not.toContain('Waiting for agent settings to close…');
     expect(activeHtml).not.toContain('data-testid="companion-resume-tv"');
+
+    // While a desktop-handoff fix is running vs a mirrored fix running:
+    // - desktop-handoff renders clear PC busy copy + enabled Cancel button (never "Waiting for agent settings to close…")
+    // - mirrored fix keeps its busy label + disabled Dismiss button
+    useCompanionStore.setState({
+      snapshot: sampleSnapshot({
+        tv: { tvMode: false, autoTvMode: true, showStripOnTv: false, connectedCount: 1 },
+        palette: {
+          busy: false,
+          entries: [
+            { ...handoffEntries[0], fix: { ...handoffEntries[0].fix, running: true } },
+            { ...handoffEntries[1], fix: { ...handoffEntries[1].fix, running: true } },
+          ],
+        },
+        desktopHandoff: {
+          state: 'active',
+          command: '/settings-agent',
+          label: 'Connect again',
+          detail: 'Agent settings are open on your PC. Finish signing in or choosing a model on your PC to continue.',
+          wasTvMode: true,
+        },
+      }),
+      hasSnapshot: true,
+    });
+    const runningHtml = renderToStaticMarkup(
+      createElement(AgentPanel, { draftPrompt: null, onDraftConsumed: () => undefined }),
+    );
+    expect(runningHtml).toContain('Open on PC — finish there…');
+    expect(runningHtml).not.toContain('Waiting for agent settings to close…');
+    expect(runningHtml).toContain('data-testid="companion-fix-dismiss">Cancel</button>');
+    expect(runningHtml).toContain('data-testid="companion-fix-dismiss" disabled="">Dismiss</button>');
+    expect(runningHtml).toContain("Loading F1 TV&#x27;s events…");
 
     // When TV Mode is off + handoff finished
     useCompanionStore.setState({
@@ -564,5 +601,6 @@ describe('modLoader, SessionPicker & TopBar utilities', () => {
     expect(doneHtml).toContain('Done on PC');
     expect(doneHtml).toContain('data-testid="companion-resume-tv"');
     expect(doneHtml).toContain('Resume TV Mode');
+    expect(doneHtml).toContain('data-testid="companion-handoff-dismiss">Dismiss</button>');
   });
 });

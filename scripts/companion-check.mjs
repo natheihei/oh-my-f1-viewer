@@ -618,8 +618,8 @@ try {
   const activeBannerState = await handoffBanner.getAttribute('data-state');
   const activeBannerText = (await handoffBanner.textContent()) ?? '';
   check(
-    'phone displays active Action on PC handoff banner',
-    activeBannerState === 'active' && /Action on PC:/i.test(activeBannerText),
+    'phone displays active Finish on your PC handoff banner',
+    activeBannerState === 'active' && /Finish on your PC/i.test(activeBannerText) && /open on your PC/i.test(activeBannerText),
     `state=${activeBannerState}, text=${activeBannerText.trim()}`,
   );
 

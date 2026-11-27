@@ -257,6 +257,11 @@
   cursor: pointer;
 }
 
+.c-mini-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
 .c-mini-btn-on {
   border-color: var(--color-ink);
   color: var(--color-ink);

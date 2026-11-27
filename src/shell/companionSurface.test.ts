@@ -5,6 +5,8 @@ import {
   PANEL_SURFACE,
   commandPolicy,
   commandSurface,
+  fixActiveMessage,
+  fixBusyLabel,
   fixHandoffReason,
   fixSurface,
   isPhoneCommand,
@@ -43,6 +45,10 @@ describe('shared/companionSurface policy', () => {
       expect(['mirrored', 'desktop-handoff', 'desktop-only']).toContain(policy.surface);
       if (policy.surface !== 'mirrored') {
         expect(policy.reason?.trim().length ?? 0).toBeGreaterThan(0);
+      }
+      if (policy.surface === 'desktop-handoff') {
+        expect(policy.busyLabel?.trim().length ?? 0).toBeGreaterThan(0);
+        expect(policy.activeMessage?.trim().length ?? 0).toBeGreaterThan(0);
       }
     }
   });
@@ -87,13 +93,25 @@ describe('shared/companionSurface policy', () => {
     expect(commandSurface(' /SETTINGS-AGENT ')).toBe('desktop-handoff');
     expect(commandPolicy('/nonexistent-command').surface).toBe('desktop-only');
 
-    // Fix surface & reasons
+    // Fix surface, reasons, busy labels & active messages
     expect(fixSurface('/reload-events')).toBe('mirrored');
     expect(fixHandoffReason('/reload-events')).toBeUndefined();
     expect(fixSurface('/settings-agent')).toBe('desktop-handoff');
     expect(fixHandoffReason('/settings-agent')).toContain('PC');
+    expect(fixBusyLabel('/settings-agent')).toBe('Open on PC — finish there…');
+    expect(fixActiveMessage('/settings-agent')).toBe(
+      'Agent settings are open on your PC. Finish signing in or choosing a model on your PC to continue.',
+    );
     expect(fixSurface('/login-f1tv')).toBe('desktop-handoff');
     expect(fixHandoffReason('/login-f1tv')).toContain('PC');
+    expect(fixBusyLabel('/login-f1tv')).toBe('Open on PC — sign in there…');
+    expect(fixActiveMessage('/login-f1tv')).toBe(
+      'F1 TV sign-in opened on your PC. Finish signing in on your PC to continue.',
+    );
+    expect(fixBusyLabel('/settings-background')).toBe('Open on PC…');
+    expect(fixActiveMessage('/settings-background')).toContain('Background settings are open on your PC');
+    expect(fixBusyLabel('/settings-usage')).toBe('Open on PC…');
+    expect(fixActiveMessage('/settings-usage')).toContain('Usage settings are open on your PC');
   });
 
   it('keeps COMPANION_SNAPSHOT_KEYS aligned with buildCompanionSnapshot and free of credentials', () => {

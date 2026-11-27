@@ -32,6 +32,10 @@ export interface CompanionSurfacePolicy {
   surface: CompanionSurface;
   /** Short, user-facing explanation shown on the phone for `desktop-handoff` and `desktop-only` commands. */
   reason?: string;
+  /** Short phone button label while a `desktop-handoff` fix is open on the PC. */
+  busyLabel?: string;
+  /** Clear phone banner message explaining that the `desktop-handoff` action is open on the PC. */
+  activeMessage?: string;
 }
 
 /**
@@ -52,18 +56,26 @@ export const COMMAND_SURFACE: Readonly<Record<string, CompanionSurfacePolicy>> =
   '/login-f1tv': {
     surface: 'desktop-handoff',
     reason: 'F1 TV sign-in runs in an in-app browser window on your PC.',
+    busyLabel: 'Open on PC — sign in there…',
+    activeMessage: 'F1 TV sign-in opened on your PC. Finish signing in on your PC to continue.',
   },
   '/settings-agent': {
     surface: 'desktop-handoff',
     reason: 'Agent sign-in, OAuth callbacks, and API keys stay on your PC.',
+    busyLabel: 'Open on PC — finish there…',
+    activeMessage: 'Agent settings are open on your PC. Finish signing in or choosing a model on your PC to continue.',
   },
   '/settings-background': {
     surface: 'desktop-handoff',
     reason: 'Background settings open on your PC.',
+    busyLabel: 'Open on PC…',
+    activeMessage: 'Background settings are open on your PC. Close them on your PC when done.',
   },
   '/settings-usage': {
     surface: 'desktop-handoff',
     reason: 'Usage settings open on your PC.',
+    busyLabel: 'Open on PC…',
+    activeMessage: 'Usage settings are open on your PC. Close them on your PC when done.',
   },
 
   // Desktop-only: destructive/onboarding/external-browser actions that stay on the PC.
@@ -134,6 +146,20 @@ export function fixSurface(command: string): CompanionFixSurface {
 export function fixHandoffReason(command: string): string | undefined {
   if (fixSurface(command) !== 'desktop-handoff') return undefined;
   return commandPolicy(command).reason ?? 'Complete this action on your PC.';
+}
+
+/** Short phone button label while a `desktop-handoff` fix is open on the PC. */
+export function fixBusyLabel(command: string): string {
+  return commandPolicy(command).busyLabel ?? 'Open on PC…';
+}
+
+/** Clear phone-facing message while a `desktop-handoff` action is open on the PC. */
+export function fixActiveMessage(command: string): string {
+  return (
+    commandPolicy(command).activeMessage ??
+    commandPolicy(command).reason ??
+    'This action is open on your PC. Finish it on your PC to continue.'
+  );
 }
 
 /**

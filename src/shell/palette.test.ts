@@ -40,6 +40,40 @@ describe('fix blocks', () => {
     expect(entry(id)).toEqual({ id, role: 'error', text: 'F1 TV ended your sign-in. /login-f1tv fixes it.' });
   });
 
+  it('ignores non-forced dismiss while running, and force-dismisses cleanly without resurfacing errors or completions', async () => {
+    let fail!: (err: Error) => void;
+    const id = palette.pushFix(
+      'OpenAI sign-in expired.',
+      fix(() => new Promise((_, reject) => (fail = reject)), '/settings-agent'),
+    );
+    const running = palette.runFix(id);
+    expect(entry(id).fix?.running).toBe(true);
+
+    // Non-forced dismiss while running leaves the fix untouched.
+    palette.dismissFix(id);
+    expect(entry(id).fix?.running).toBe(true);
+
+    // Force-dismiss removes the fix immediately, and the subsequent rejection does not re-attach it.
+    palette.dismissFix(id, { force: true });
+    expect(entry(id)).toEqual({ id, role: 'error', text: 'OpenAI sign-in expired. /settings-agent fixes it.' });
+
+    fail(new Error("The agent still isn't connected."));
+    await running;
+    expect(entry(id)).toEqual({ id, role: 'error', text: 'OpenAI sign-in expired. /settings-agent fixes it.' });
+
+    // Also verify a subsequent resolution after force-dismiss does not overwrite the dismissed entry.
+    let succeed!: (line: string) => void;
+    const id2 = palette.pushFix(
+      'OpenAI sign-in expired.',
+      fix(() => new Promise((resolve) => (succeed = resolve)), '/settings-agent'),
+    );
+    const running2 = palette.runFix(id2);
+    palette.dismissFix(id2, { force: true });
+    succeed('Agent: gpt-5.');
+    await running2;
+    expect(entry(id2)).toEqual({ id: id2, role: 'error', text: 'OpenAI sign-in expired. /settings-agent fixes it.' });
+  });
+
   it('only the newest block offering a fix asks for it', () => {
     const first = palette.pushFix('a', fix(async () => 'done'));
     const other = palette.pushFix('b', fix(async () => 'done', '/settings-agent'));
