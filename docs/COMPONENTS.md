@@ -37,13 +37,14 @@ Each rule has the date it was decided. One marked **not built yet** is agreed bu
   (2026-11-13, #77. Before, a chart given no drivers picked its own at every render: the top three reshuffled under the viewer,
   and a key such as `speed_ribbon:leader` never said who.)
 - **Driver props are named for what they hold,** so the agent fills them in by name. `src/host/props.ts` has the schemas.
-  - `driver`: the one driver a chart or view is about. Required: `car_telemetry`, `pit_window`, `speed_ribbon`, `pedal_barcode`, `chase`, `team_radio`.
+  - `driver`: the one driver a chart or view is about. Required: `car_telemetry`, `pit_window`, `speed_ribbon`, `pedal_barcode`, `chase`.
   - `driver_a`, `driver_b`: the two a comparison is about. Required: `gap_evolution`, where which is which only sets the colours,
     and `sector_table`, where each difference is a's against b's.
   - `drivers`: those to highlight among everyone drawn, a lifted row and a bold code. Optional: `track_map`, `timing_tower`,
     `tyre_strategy`, `tyre_deg`, `pit_windows`.
   - `drivers_to_display`: those to draw, when a chart of the field can show just some. Left out, everyone. Optional:
     `tyre_strategy`, `tyre_deg`, `pit_windows`, where `drivers` then picks who stands out among those drawn.
+  `team_radio`'s `drivers` is required and is who it listens to: it draws nobody else.
   The agent leaves `drivers_to_display` out unless the viewer asked to see only some, and puts who the request is about in `drivers`:
   "how is VER doing" gets every car's tyres with VER highlighted. (2026-11-18. Before, it often drew the one driver alone, which
   gave a chart of the field with nothing to compare against.)
@@ -275,8 +276,8 @@ streams or sound.
 
 - **Take only what the view shows.** A list of messages listens and reads, and plays only on a click. A "who's talking" strip listens
   and never plays. Only a view whose job is to be heard calls `useRadioPlayback`. (2026-11-25.)
-- **Listen to the drivers the view is about, not the field.** Each driver without an onboard on screen is another stream and a denoiser,
-  and the host stops at `MAX_LISTENED_DRIVERS`. A view shows `over_limit` in words when it gets it. (2026-11-25.)
+- **Listen to the drivers the view is about.** Each driver without an onboard on screen is another stream and a denoiser. The host
+  stops at `MAX_LISTENED_DRIVERS`, and a view shows `no_resources` in words when it gets it. (2026-11-25.)
 - **A view about several drivers draws a child per driver,** and the child calls the radio hooks. The parent reads the channel and
   `live.radio` for what it shows of them together, and sets the title bar. [HOST.md](HOST.md) has the pattern. (2026-11-25.)
 - **Radio that waits has a limit.** A view that queues gives `maxDelaySec`, so a message that waited behind two others is dropped
@@ -284,18 +285,57 @@ streams or sound.
 
 ### Team radio (`team_radio`)
 
-- **Its question: let me hear this driver's team radio without listening to engine noise.**
-- **Channel coordination, not overlapping chatter.** Multiple `team_radio` tiles share the `'team_radio'` audio output channel
-  (`TEAM_RADIO_CHANNEL`, overridable with the optional `channel` prop). While another driver is on air, a speaking driver buffers in
-  memory and shows `QUEUED #N` with whoever holds the channel, then plays cleanly from the start the moment its turn comes. One that
-  would start more than 20 s behind the picture is dropped. While any team radio plays unmuted, the heard video is turned down
-  (`STREAM_DUCK_FACTOR`).
-- **Two inline toggles, kept with the tile:** `CLEAN` / `RAW` switches between DPDFNet2-denoised voice and raw mono onboard audio;
-  `MUTE` / `MUTED` stops this tile playing (`useRadioPlayback` with `enabled: false`, so other drivers aren't kept waiting) while it
-  goes on listening and showing speech.
-- **Voice meter stays flat on engine noise.** A 24-segment square meter lights in ink only when speech is detected or playing.
-- **Size.** Least 300 by 150, fit 420 by 180, shape 2.0: a compact horizontal strip with top status/controls, live meter and queue
-  footer.
+Rebuilt 2026-11-25, from a design drawn first. The tile before it was one driver per tile, from the prototype.
+
+- **Its question: let me hear these drivers' team radio without the engine.**
+- **One tile for all of them.** `drivers` is any number of cars or places, and the cells past the tile's height scroll. Past the host's limit a
+  driver is still listed, and says `NO RESOURCES`. A second tile is allowed, since
+  its drivers are in its key, but the description tells the agent to edit this tile's `drivers` instead of adding one.
+- **No drivers in the title bar.** With several it was the loudest thing on the tile, and every cell names its driver. (2026-11-25.)
+- **A cell per driver, as many across as fit:** one column under 368 wide, two from there, three from 552. Cells keep the props'
+  order, so they hold still. A cell is the switch, the code, and a dot for every message.
+- **Every driver is listened to; the switch says whether they are played.** A driver that is off takes no turn, so the others
+  aren't kept waiting behind someone nobody hears, and their live dot still shows, dimmer. Turning them on then
+  plays the rest of that message. The switches are the tile's state.
+- **A driver given by place shows the place before the code,** "P1 ▍VER", from `useDriverPlaces`, and its switch is kept under
+  the place: "P2 is off" stays with P2 when another car takes it.
+- **A dot is a message, oldest on the left, so a missed one is a click away.** The viewer asked for this in place of a voice
+  meter and a state label ("ON AIR", an hourglass, "▸ L31"), which showed only the newest message. A past dot plays again on a
+  click while its recording is kept, and is an outline when it isn't. The one being said is ink. Every one
+  that has yet to play is yellow (`flag-yellow`), the one in line for the channel and any said since, and the one heard is green (`gain`), live or played again: the viewer chose those,
+  and here they mean wait and go, not a flag or a lap time. Dots are squares, like everything else. With more than fit, the oldest
+  run off the left and the newest stays in view.
+- **A click on a dot plays its recording from the start,** past or waiting, and also while the session is paused: pause, then
+  hear again what was missed. A click on the green dot stops what is playing (`host.radio.skip`), so the next waiting starts,
+  since a pause doesn't stop a replay. The exception is a live message a pause froze on the channel: it can't be heard until
+  the session plays, so a click plays its recording instead. A pause ends the message being said and stores it at once.
+- **A dot's hover note is its lap, how long ago and its length,** "L3 · 23m 10s ago · 0:07", counted from the playhead when the pointer
+  came over the dot and held there: a note that counted the seconds was drawn again each second, and blinked.
+- **The row of the driver heard has a green ground,** the playing dot's green well down (34% on black), constant, and its
+  code is bold. Lit name plates were tried for this, green heard, yellow waiting and ink talking, in the rows and in the queue
+  line: with the level bars beside them it was noisy, and three or four yellow ones at once said nothing of the order. So a
+  row says heard with its ground, talking with its bars, and waiting with a yellow dot, and the code stays a code. (2026-11-26.)
+- **A line under the top one is the queue:** `ON AIR ▍NOR 3s ago  NEXT HAD 4s › LEC 9s`. After the driver heard is how long ago it was said, when a second or more: it waited its turn (the turn's `delaySec`). The driver heard is their code as anywhere, team bar and ink, and
+  those who wait follow in yellow, next first, each with how many seconds behind the picture their message is: the number the
+  20 s drop is counted in, from the turn's `sinceClockSec`. It is the whole channel's queue, another tile's turns included, since those are waited behind too.
+  The line is always there, a dash when empty, so the cells don't jump. (2026-11-26, the viewer's idea, chosen from five drawn options.)
+- **The message being said is five level bars, not a square,** the voice's last five levels with the newest on the right, in
+  the dot's colour. Movement reads better than brightness. It is a square again when it ends, and a message played late is a
+  plain green square: the level is of what is said, not of what is played.
+- **What stops a driver being listened to is said in the dots' room:** `CONNECTING…`, `VOICE MODEL 42%`, `NO ONBOARD`,
+  `NO RESOURCES` (the host's limit on listened drivers: muting doesn't free a slot, since a muted driver is still listened to),
+  or `ERROR` in the accent, each with the reason under the pointer.
+- **The line on top** has a box that mutes every driver, "4 OF 6 ON · 1 WAITING" counting this tile's own waiting messages,
+  and `DE-NOISE`. The box keeps who was on, so a second click brings those back, not everyone: full when all are on, a
+  square inside a border when some are, empty when none. A driver clicked while all are muted comes on alone. With every
+  driver turned off one by one, the box turns them all on. The tile has no control for the app's or the channel's volume:
+  the title bar's sound mark already says when nothing can be heard.
+- **`DE-NOISE` is one toggle for the tile,** lit by default: the denoised voice, or the onboard sound as broadcast. Its hover
+  note says what is taken out and that it is done on this computer. A pair, `CLEAN` and `RAW`, and `NO ENGINE` were tried
+  and dropped for it.
+- **Taking turns.** Cells share the `'team_radio'` channel (`TEAM_RADIO_CHANNEL`). A message that would start more than 20 s
+  behind the picture is dropped. While any plays unmuted, the heard video is turned down (`STREAM_DUCK_FACTOR`).
+- **Size.** Least 300 by 150, fit 560 by 220, shape 2.6. In one column six drivers take 176; below that the cells scroll.
 
 ## Charts
 

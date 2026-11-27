@@ -38,6 +38,19 @@ export function rowAt(rows: readonly RadioUtterance[], driver: number, atMs: num
   return rows.find((row) => row.driver === driver && atMs >= row.startDateMs - MATCH_SLACK_MS && atMs <= row.endDateMs) ?? null;
 }
 
+/** How long after a cut row ends a message may start and still be more of it: a resume takes a moment to be heard. */
+export const CONTINUE_GAP_MS = 1000;
+
+/**
+ * The cut row a message starting at `atMs` carries on from: one that ends where this begins, or up to a second
+ * before, as a pause in the middle of a message leaves. A message that starts back inside the row is the same one heard again, not more of it.
+ */
+export function continuedBy(rows: readonly RadioUtterance[], driver: number, atMs: number): RadioUtterance | null {
+  return (
+    rows.find((row) => row.driver === driver && row.partial && row.hasAudio && atMs >= row.endDateMs - MATCH_SLACK_MS && atMs <= row.endDateMs + CONTINUE_GAP_MS && atMs > row.startDateMs + MATCH_SLACK_MS) ?? null
+  );
+}
+
 export function overlapping(rows: readonly RadioUtterance[], detection: Detection): RadioUtterance[] {
   return rows.filter(
     (row) =>
@@ -155,7 +168,8 @@ export class UtteranceRecorder {
     const { sessionKey, playheadMs } = event;
     if (sessionKey == null || playheadMs == null) return null;
     void this.prepare(sessionKey);
-    const known = rowAt(this.rows.get(sessionKey) ?? [], event.driver, playheadMs);
+    const rows = this.rows.get(sessionKey) ?? [];
+    const known = continuedBy(rows, event.driver, playheadMs) ?? rowAt(rows, event.driver, playheadMs);
     const rowId = known?.id ?? `${event.driver}-${playheadMs}`;
     this.open.set(event.utteranceId, {
       sessionKey,
@@ -193,6 +207,11 @@ export class UtteranceRecorder {
     const rows = await this.prepare(open.sessionKey);
     const durationMs = Math.round((open.samples / SAMPLE_RATE) * 1000);
     const detection: Detection = { driver: open.driver, startDateMs: open.startDateMs, endDateMs: open.startDateMs + durationMs, partial: open.partial || cut };
+    const before = continuedBy(rows, open.driver, open.startDateMs);
+    if (before) {
+      const joined = await this.append(open, before, durationMs);
+      if (joined) return joined;
+    }
     const verdict = reconcile(rows, detection);
     if (verdict.action === 'keep') return rows.find((row) => row.id === verdict.id) ?? null;
 
@@ -210,6 +229,30 @@ export class UtteranceRecorder {
     const next = rows.filter((existing) => existing.id !== id && !remove.includes(existing.id));
     next.push(row);
     next.sort((a, b) => a.startDateMs - b.startDateMs);
+    this.rows.set(open.sessionKey, next);
+    this.loading.set(open.sessionKey, Promise.resolve(next));
+    return row;
+  }
+
+  /**
+   * Adds a message to the cut row it carries on from, so a pause in the middle of one leaves one row with all of
+   * it. The row stays partial: heard whole later, it is replaced. Null when the row's recording has gone.
+   */
+  private async append(open: Open, before: RadioUtterance, durationMs: number): Promise<RadioUtterance | null> {
+    const files = [true, false].map((denoise) => this.file(open.sessionKey, before.id, denoise));
+    let old: Buffer[];
+    try {
+      old = await Promise.all(files.map((file) => fs.readFile(file)));
+    } catch {
+      return null;
+    }
+    await fs.writeFile(files[0], Buffer.concat([old[0], toInt16(open.clean, open.samples)]));
+    await fs.writeFile(files[1], Buffer.concat([old[1], toInt16(open.raw, open.samples)]));
+    // The row runs to where the new part ends. Its length is the sound it holds, which leaves out any gap between the two.
+    const total = before.durationMs + durationMs;
+    const row: RadioUtterance = { ...before, durationMs: total, endDateMs: Math.max(before.endDateMs, open.startDateMs + durationMs), partial: true, hasAudio: true };
+    await this.index.put(open.sessionKey, row);
+    const next = (this.rows.get(open.sessionKey) ?? []).map((existing) => (existing.id === row.id ? row : existing));
     this.rows.set(open.sessionKey, next);
     this.loading.set(open.sessionKey, Promise.resolve(next));
     return row;

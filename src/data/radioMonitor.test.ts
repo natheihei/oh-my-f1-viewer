@@ -133,8 +133,8 @@ const {
   __resetRadioMonitorForTest,
   __triggerPlayStateForTest,
   __triggerSeekForTest,
-  acquireDriverMonitor,
   MAX_LISTENED_DRIVERS,
+  acquireDriverMonitor,
   replayUtterance,
   skipChannel,
   useRadioConsumerStore,
@@ -459,17 +459,19 @@ describe('radioMonitor', () => {
     emitWorkerEvent({ type: 'speechAudio', key: 'driver:100:44', driver: 44, utteranceId: 'u1', pcm: new Float32Array([0.2, 0.3]), rawPcm: new Float32Array([0.4, 0.5]) });
     await flushMicrotasks();
 
-    // Pause pauses active sink, resume resumes it
+    // Pause pauses active sink and ends the message in progress there, resume resumes the sink
     __triggerPlayStateForTest(false);
     expect(sinks[0].paused).toBe(true);
+    expect(resetStreamCalls).toEqual(['driver:100:44']);
+    expect(useAudioChannels.getState().channels[TEAM_RADIO_CHANNEL].active).not.toBeNull();
     __triggerPlayStateForTest(true);
     expect(sinks[0].paused).toBe(false);
 
     // Seek flushes sink, releases lease, and resets worker denoiser/VAD
     __triggerSeekForTest(150);
-    expect(tapResetCount).toBe(1);
+    expect(tapResetCount).toBe(2);
     expect(sinks[0].flushedCount).toBeGreaterThanOrEqual(1);
-    expect(resetStreamCalls).toEqual(['driver:100:44']);
+    expect(resetStreamCalls).toEqual(['driver:100:44', 'driver:100:44']);
     expect(useAudioChannels.getState().channels[TEAM_RADIO_CHANNEL].active).toBeNull();
 
     tile.release();
@@ -744,6 +746,7 @@ describe('radioMonitor', () => {
       const radioTile = acquireDriverMonitor(44, { owner: 'tile-radio-ham', label: 'HAM', play: true });
       await flushMicrotasks();
 
+      useSession.setState({ clock: { ...useSession.getState().clock, playing: true } });
       // 1. Pre-seek bleed guard: while syncing or video.seeking, onChunk MUST NOT call pushAudio
       videoHandle.markSyncing();
       capturedOnChunk!(new Float32Array([0.5]), 0.9);
@@ -757,6 +760,12 @@ describe('radioMonitor', () => {
       videoHandle.video.seeking = false;
       capturedOnChunk!(new Float32Array([0.5]), 0.9);
       expect(radioApi.pushAudio).toHaveBeenCalledTimes(1);
+
+      // A paused stream is silence, and the detector isn't fed it.
+      useSession.setState({ clock: { ...useSession.getState().clock, playing: false } });
+      capturedOnChunk!(new Float32Array([0.5]), 0.9);
+      expect(radioApi.pushAudio).toHaveBeenCalledTimes(1);
+      useSession.setState({ clock: { ...useSession.getState().clock, playing: true } });
 
       // 2. createSink failure MUST immediately release the channel lease (no deadlock!)
       emitWorkerEvent({ type: 'speechStart', key: 'driver:100:44', driver: 44, utteranceId: 'u-fail', clockSec: 500, playheadMs: null, lap: 18 });
@@ -874,6 +883,32 @@ describe('radioMonitor: policies, rows, the cap and replay', () => {
     ver.release();
   });
 
+  it('plays the rest of a message when a consumer is turned on in the middle of it', async () => {
+    const listen = acquireDriverMonitor(44, { owner: 'tile', channel: null, play: false });
+    const ham = acquireDriverMonitor(44, { owner: 'tile', label: 'HAM', play: true, enabled: false, maxDelaySec: 20 });
+    await flushMicrotasks();
+
+    start(44, 'u-ham');
+    audio(44, 'u-ham');
+    audio(44, 'u-ham');
+    await flushMicrotasks();
+    expect(channel()?.active ?? null).toBeNull();
+
+    // Half a minute in, past maxDelaySec from the message's start: it still plays, from here.
+    useSession.setState({ clock: { ...useSession.getState().clock, timeSec: useSession.getState().clock.timeSec + 30 } });
+    ham.update({ enabled: true });
+    await flushMicrotasks();
+    audio(44, 'u-ham');
+    await flushMicrotasks();
+
+    expect(snapshot(ham.id)).toMatchObject({ playing: true, delaySec: 0 });
+    const sink = sinks.find((s) => s.startedCount > 0);
+    expect(sink?.pushed).toHaveLength(1);
+
+    listen.release();
+    ham.release();
+  });
+
   it('reports how late a queued message starts', async () => {
     const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: true });
     const ver = acquireDriverMonitor(3, { owner: 'tile-ver', label: 'VER', play: true, maxDelaySec: 20 });
@@ -894,6 +929,30 @@ describe('radioMonitor: policies, rows, the cap and replay', () => {
     ver.release();
   });
 
+  it('names every message a driver has yet to play: the one in line and any said since', async () => {
+    const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: true });
+    const ver = acquireDriverMonitor(3, { owner: 'tile-ver', label: 'VER', play: true });
+    await flushMicrotasks();
+    start(44, 'u-ham', 500, '44-1');
+    audio(44, 'u-ham');
+    start(3, 'u-ver-1', 501, '3-1');
+    audio(3, 'u-ver-1');
+    end(3, 'u-ver-1');
+    start(3, 'u-ver-2', 505, '3-2');
+    audio(3, 'u-ver-2');
+    await flushMicrotasks();
+    expect(snapshot(ham.id)).toMatchObject({ playing: true, waiting: [] });
+    expect(snapshot(ver.id)).toMatchObject({ queued: true, waiting: ['3-1', '3-2'] });
+
+    end(44, 'u-ham');
+    sinks[0].drain();
+    await flushMicrotasks();
+    expect(snapshot(ver.id)).toMatchObject({ playing: true, waiting: ['3-2'] });
+
+    ham.release();
+    ver.release();
+  });
+
   it('publishes each listened driver for live.radio, and takes it away when nobody listens', async () => {
     const ham = acquireDriverMonitor(44, { owner: 'tile-ham', label: 'HAM', play: false, channel: null });
     await flushMicrotasks();
@@ -908,7 +967,7 @@ describe('radioMonitor: policies, rows, the cap and replay', () => {
     expect(useRadioDrivers.getState().drivers[44]).toBeUndefined();
   });
 
-  it('refuses a driver past the cap, and lets it in when another is let go', async () => {
+  it('has no slot for a driver past the limit, and gives it one when another is let go', async () => {
     const extra = Array.from({ length: MAX_LISTENED_DRIVERS + 1 }, (_, i) => onboard(`D${i}`, `Driver ${i}`, 'Team', 60 + i));
     useSession.setState({ channels: [...channels, ...extra] });
     const handles = extra.map((c) => acquireDriverMonitor(c.number!, { owner: `tile-${c.number}`, play: false, channel: null }));
@@ -916,12 +975,12 @@ describe('radioMonitor: policies, rows, the cap and replay', () => {
 
     const last = handles[handles.length - 1];
     expect(acquiredFeeds).toHaveLength(MAX_LISTENED_DRIVERS);
-    expect(snapshot(last.id)).toMatchObject({ status: 'over_limit' });
+    expect(snapshot(last.id)).toMatchObject({ status: 'no_resources' });
 
     handles[0].release();
     await flushMicrotasks();
     expect(acquiredFeeds).toHaveLength(MAX_LISTENED_DRIVERS + 1);
-    expect(snapshot(last.id).status).not.toBe('over_limit');
+    expect(snapshot(last.id).status).not.toBe('no_resources');
 
     for (const handle of handles.slice(1)) handle.release();
   });
@@ -948,6 +1007,23 @@ describe('radioMonitor: policies, rows, the cap and replay', () => {
     const row = { id: '44-5000', driver: 44, startDateMs: 5000, endDateMs: 7000, lap: 3, durationMs: 2000, partial: false, hasAudio: true };
     expect(await replayUtterance({ sessionKey: 9, row })).toBe(false);
     expect(channel()?.active ?? null).toBeNull();
+  });
+
+  it('plays a stored message while the session is paused, and through a pause', async () => {
+    const row = { id: '44-5000', driver: 44, startDateMs: 5000, endDateMs: 7000, lap: 3, durationMs: 2000, partial: false, hasAudio: true };
+    replayAudio = new Float32Array(16_000).fill(0.2);
+    useSession.setState({ clock: { ...useSession.getState().clock, playing: false } });
+    await replayUtterance({ sessionKey: 9, row });
+    await flushMicrotasks();
+    expect(channel().active).toMatchObject({ owner: 'replay:44-5000' });
+    expect(sinks[0].paused).toBe(false);
+    __triggerPlayStateForTest(true);
+    __triggerPlayStateForTest(false);
+    expect(sinks[0].paused).toBe(false);
+    expect(sinks[0].destroyed).toBe(false);
+    sinks[0].drain();
+    expect(channel().active).toBeNull();
+    useSession.setState({ clock: { ...useSession.getState().clock, playing: true } });
   });
 
   it('ends a replay on a seek, and skipChannel ends what is playing', async () => {

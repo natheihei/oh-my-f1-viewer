@@ -1,5 +1,5 @@
-// Checks team radio in the real app over a real replay race, with the volume at 0: team_radio tiles listening
-// to the front of the field, the cap on listened drivers, a message being detected and stored in
+// Checks team radio in the real app over a real replay race, with the volume at 0: a team_radio tile listening
+// to the front of the field, the limit on listened drivers, its switches, a message being detected and stored in
 // radio_utterances, playing it again, the same message keeping its row when the stretch is played a second
 // time, and the row staying hidden before its time. Prints what it finds and saves a screenshot of each step.
 // Runs its own isolated OMFV: see scripts/isolated.mjs. It waits for someone to speak, which can take minutes.
@@ -47,7 +47,7 @@ try {
   const race = await openRace(page, { sessionKey: SESSION });
   log(`opened ${race.title}`);
 
-  // The grid before lights out, where every car gets a radio check. One more driver than the cap allows.
+  // The grid before lights out, where every car gets a radio check. One more driver than the machine has slots for.
   const setup = await host(
     async ({ time }) => {
       const { host, read, MAX_LISTENED_DRIVERS } = await import('/src/host/index.ts');
@@ -61,7 +61,7 @@ try {
         .feeds.filter((f) => f.kind === 'onboard' && f.number != null)
         .slice(0, MAX_LISTENED_DRIVERS + 1)
         .map((f) => f.number);
-      host.layout.add({ items: drivers.map((driver) => ({ type: 'team_radio', props: { driver } })) });
+      host.layout.add({ items: [{ type: 'team_radio', props: { drivers } }] });
       return { drivers, cap: MAX_LISTENED_DRIVERS };
     },
     { time: Math.max(0, (race.start ?? 600) - BEFORE) },
@@ -78,7 +78,31 @@ try {
     180_000,
   );
   const statuses = Object.values((await radioNow()).radio).map((r) => `${r.driver}:${r.status}`).join(' ');
-  check(`${setup.cap} drivers are listened to and the one past the cap is refused`, !!listening && Object.values(listening).filter((r) => r.status === 'over_limit').length === 1, statuses);
+  check(`${setup.cap} drivers are listened to and the next has no slot`, !!listening && Object.values(listening).filter((r) => r.status === 'no_resources').length === 1, statuses);
+
+  // The tile itself: a cell per driver, and a switch that stops one playing without stopping the listening.
+  const cells = page.locator('[data-testid="team-radio-cell"]');
+  check('the tiles draw a cell per driver', (await cells.count()) === setup.drivers.length, String(await cells.count()));
+  const summary = page.locator('[data-testid="team-radio-summary"]').first();
+  const startText = await summary.innerText();
+  check('every driver starts on', startText.startsWith(`${setup.drivers.length} OF ${setup.drivers.length} ON`), startText);
+  await cells.first().locator('button').first().click();
+  const offText = await summary.innerText();
+  check('a click on a driver turns it off', offText.startsWith(`${setup.drivers.length - 1} OF ${setup.drivers.length} ON`), offText);
+  const still = Object.values((await radioNow()).radio).filter((r) => r.status === 'listening').length;
+  check('and it is still listened to', still === setup.cap, String(still));
+  await cells.first().locator('button').first().click();
+  const onText = await summary.innerText();
+  check('a second click turns it on again', onText.startsWith(`${setup.drivers.length} OF ${setup.drivers.length} ON`), onText);
+  // The switch on top mutes everyone and brings back only those that were on.
+  await cells.first().locator('button').first().click();
+  await summary.click();
+  const mutedText = await summary.innerText();
+  await summary.click();
+  const backText = await summary.innerText();
+  check('the switch on top mutes every driver', mutedText.startsWith(`0 OF ${setup.drivers.length} ON`), mutedText);
+  check('and brings back the ones that were on', backText.startsWith(`${setup.drivers.length - 1} OF ${setup.drivers.length} ON`), backText);
+  await cells.first().locator('button').first().click();
   await shoot('1-listening');
 
   // Someone speaks, and it's seen in live.radio and on the channel while it happens.
@@ -129,6 +153,15 @@ try {
   await shoot('3-replay');
   const given = await until('replay over', async () => ((await radioNow()).channel?.active?.owner !== `replay:${row.id}` ? true : null), row.durationMs + 15_000);
   check('the replay gives the channel back when it has played', !!given);
+  // The tile shows it as a dot, and a click on the dot plays it again.
+  const pastDot = page.locator(`[data-testid="team-radio-cell"][data-driver="${row.driver}"] button[data-dot="past"]`).first();
+  await pastDot.hover({ timeout: 15_000 }).catch(() => {});
+  const dotTitle = await pastDot.getAttribute('title', { timeout: 15_000 }).catch(() => null);
+  check('the message has a dot that says its lap and how long ago', /ago/.test(dotTitle ?? ''), String(dotTitle));
+  await pastDot.click().catch(() => {});
+  const greened = await until('a green dot', async () => (await page.locator(`[data-testid="team-radio-cell"][data-driver="${row.driver}"] [data-dot="playing"]`).count()) > 0, 5_000);
+  check('a click on the dot plays it again, and the dot says so', !!greened);
+  await until('the dot replay ends', async () => !(await radioNow()).channel?.active?.owner?.startsWith('replay:'), 30_000);
 
   // The same stretch a second time: the message keeps its row, and is named by its id as it starts.
   const before = (await rowsNow()).filter((r) => r.driver === row.driver).length;

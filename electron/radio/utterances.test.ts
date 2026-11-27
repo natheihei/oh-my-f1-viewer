@@ -146,12 +146,39 @@ describe('UtteranceRecorder', () => {
   it('marks a message cut short by a reset as partial, and replaces both halves when it is heard whole', async () => {
     await recorder.prepare(7);
     await hear(10_000, 1, { cut: true });
-    await hear(12_000, 1, { partial: true });
+    await hear(12_500, 1, { partial: true });
     expect(stored.get(7)!.map((r) => r.partial)).toEqual([true, true]);
 
     await hear(10_000, 3);
     expect(stored.get(7)).toEqual([expect.objectContaining({ id: '44-10000', durationMs: 3000, partial: false })]);
     expect(readdirSync(path.join(dir, '7')).sort()).toEqual(['44-10000.clean.pcm', '44-10000.raw.pcm']);
+  });
+
+  it('adds what is said after a pause to the half the pause cut, as one row with all of it', async () => {
+    await recorder.prepare(7);
+    const first = await hear(10_000, 2, { cut: true });
+    const second = await hear(12_050, 1, { partial: true });
+    expect(second.rowId).toBe(first.rowId);
+    expect(stored.get(7)).toEqual([expect.objectContaining({ id: '44-10000', startDateMs: 10_000, endDateMs: 13_050, durationMs: 3000, partial: true })]);
+    expect((await recorder.audioOf(7, '44-10000', true))?.length).toBe(48_000);
+    expect((await recorder.audioOf(7, '44-10000', false))?.length).toBe(48_000);
+
+    // Heard whole later, the whole message takes the row.
+    await hear(10_000, 3);
+    expect(stored.get(7)).toEqual([expect.objectContaining({ id: '44-10000', durationMs: 3000, partial: false })]);
+  });
+
+  it('joins what starts within a second of the cut, and nothing later', async () => {
+    await recorder.prepare(7);
+    await hear(10_000, 2, { cut: true });
+    const soon = await hear(12_900, 1, { partial: true });
+    expect(soon.rowId).toBe('44-10000');
+    expect(stored.get(7)).toEqual([expect.objectContaining({ id: '44-10000', endDateMs: 13_900, durationMs: 3000, partial: true })]);
+
+    await hear(20_000, 2, { cut: true });
+    const late = await hear(23_100, 1, { partial: true });
+    expect(late.rowId).not.toBe('44-20000');
+    expect(stored.get(7)!.map((r) => r.id)).toEqual(['44-10000', '44-20000', '44-23100']);
   });
 
   it('stores nothing without a session key or a playhead', async () => {

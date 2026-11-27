@@ -3,6 +3,23 @@
  * speech detection & denoising (DPDFNet2 + TEN VAD) service.
  */
 
+/**
+ * How many drivers one worker process takes. A worker is one thread, and a driver's denoiser was measured
+ * at about a fifth of a core, so one worker keeps up with five drivers at most. Past that it falls behind the
+ * picture: with 22 in one worker, messages came too late to play and kept coming after a pause. Three leaves
+ * each worker with room.
+ */
+export const STREAMS_PER_WORKER = 3;
+
+/** How many worker processes a machine with this many cores may run: a core is left for the app. */
+export const maxWorkers = (cores: number): number => Math.max(1, Math.min(8, cores - 1));
+
+/** The most drivers ever listened to at once, on any machine: more than that and one channel can't play them in time. */
+export const LISTEN_LIMIT_MOST = 6;
+
+/** How many drivers a machine with this many cores can listen to at once: what its workers keep up with, and 6 at most. */
+export const listenLimit = (cores: number): number => Math.min(LISTEN_LIMIT_MOST, maxWorkers(cores) * STREAMS_PER_WORKER);
+
 export type RadioEngineState = 'idle' | 'downloading' | 'ready' | 'failed';
 
 export interface RadioModelStatus {
