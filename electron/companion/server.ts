@@ -50,6 +50,13 @@ import {
 import { qrSvg } from './qr';
 
 const MOD_PATH = /^\/mods\/([a-z][a-z0-9_-]{0,47})\/main\.js$/;
+const PUBLIC_PWA_PATHS: ReadonlySet<string> = new Set([
+  '/manifest.webmanifest',
+  '/apple-touch-icon.png',
+  '/icon-192.png',
+  '/icon-512.png',
+  '/icon.svg',
+]);
 const MAX_AUTH_BODY_BYTES = 4096;
 const DEFAULT_RPC_TIMEOUT_MS = 30_000;
 const HEARTBEAT_INTERVAL_MS = 25_000;
@@ -388,16 +395,33 @@ export class CompanionServer {
     return safeStaticFile(this.staticDir, 'companion.html') ?? safeStaticFile(this.staticDir, 'index.html');
   }
 
-  private serveFile(res: ServerResponse, filePath: string, status: number, extraHeaders: Record<string, string> = {}): void {
+  private serveFile(
+    res: ServerResponse,
+    filePath: string,
+    status: number,
+    extraHeaders: Record<string, string> = {},
+    opts: { headOnly?: boolean; immutable?: boolean } = {},
+  ): void {
     const ext = path.extname(filePath).toLowerCase();
     const contentType = MIME[ext] ?? 'application/octet-stream';
-    const isHtml = ext === '.html';
+    const cacheControl =
+      ext === '.html'
+        ? 'no-store'
+        : ext === '.webmanifest'
+          ? 'no-cache'
+          : opts.immutable
+            ? 'public, max-age=31536000, immutable'
+            : 'public, max-age=3600';
     setSecurityHeaders(res);
     res.writeHead(status, {
       'Content-Type': contentType,
-      'Cache-Control': isHtml ? 'no-store' : 'public, max-age=31536000, immutable',
+      'Cache-Control': cacheControl,
       ...extraHeaders,
     });
+    if (opts.headOnly) {
+      res.end();
+      return;
+    }
     const stream = fs.createReadStream(filePath);
     stream.on('error', () => {
       if (!res.headersSent) sendText(res, 500, 'Read error');
@@ -465,15 +489,27 @@ export class CompanionServer {
       return;
     }
 
-    // 3. Public SPA static bundle assets (/assets/*) — UI shell JS/CSS only, zero user data or secrets,
-    // so an unauthenticated browser visiting `/` can render the Pairing / Token Entry screen.
+    const headOnly = method === 'HEAD';
+
+    // 3. Public SPA static bundle assets (/assets/*) and PWA manifest/icons — zero user data or secrets,
+    // so an unauthenticated browser can render the Pairing screen and iOS Home Screen bookmarks fetch icons cleanly.
     if (pathname.startsWith('/assets/')) {
       const asset = safeStaticFile(this.staticDir, pathname);
       if (!asset) {
         sendText(res, 404, 'Not found');
         return;
       }
-      this.serveFile(res, asset, 200);
+      this.serveFile(res, asset, 200, {}, { headOnly, immutable: true });
+      return;
+    }
+
+    if (PUBLIC_PWA_PATHS.has(pathname)) {
+      const pwaFile = safeStaticFile(this.staticDir, pathname);
+      if (!pwaFile) {
+        sendText(res, 404, 'Not found');
+        return;
+      }
+      this.serveFile(res, pwaFile, 200, {}, { headOnly, immutable: false });
       return;
     }
 
@@ -484,7 +520,7 @@ export class CompanionServer {
       if (!auth.authenticated) {
         const headers = cookieHeaders(auth.hadCookie ? clearSessionCookieHeader() : null);
         if (entry) {
-          this.serveFile(res, entry, 401, headers);
+          this.serveFile(res, entry, 401, headers, { headOnly });
         } else {
           sendText(res, 401, 'Unauthorized', headers);
         }
@@ -495,7 +531,7 @@ export class CompanionServer {
         sendText(res, 503, 'Companion UI not built. Run npm run build:companion.', headers);
         return;
       }
-      this.serveFile(res, entry, 200, headers);
+      this.serveFile(res, entry, 200, headers, { headOnly });
       return;
     }
 
@@ -507,7 +543,7 @@ export class CompanionServer {
     }
     const staticFile = safeStaticFile(this.staticDir, pathname);
     if (staticFile) {
-      this.serveFile(res, staticFile, 200);
+      this.serveFile(res, staticFile, 200, {}, { headOnly });
       return;
     }
     sendText(res, 404, 'Not found');

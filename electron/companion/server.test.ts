@@ -53,6 +53,7 @@ function makeSnapshot(overrides: Partial<CompanionSnapshot> = {}): CompanionSnap
     agentBusy: false,
     tileLookAheadApproved: {},
     tv: { tvMode: false, autoTvMode: true, showStripOnTv: false, connectedCount: 0 },
+    window: { fullscreen: false, displayId: null, displays: [], platform: 'linux', awakeHeld: false },
     palette: { busy: false, entries: [] },
     lookAhead: { asking: false, sessionAllowed: false },
     commands: [],
@@ -82,6 +83,12 @@ beforeEach(() => {
   mkdirSync(path.join(staticDir, 'assets'), { recursive: true });
   writeFileSync(path.join(staticDir, 'companion.html'), '<!doctype html><html><body>OMFV Companion</body></html>');
   writeFileSync(path.join(staticDir, 'assets', 'app.js'), 'console.log("companion");');
+  writeFileSync(path.join(staticDir, 'manifest.webmanifest'), JSON.stringify({ name: 'OMFV Remote', display: 'standalone' }));
+  writeFileSync(path.join(staticDir, 'apple-touch-icon.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  writeFileSync(path.join(staticDir, 'icon-192.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  writeFileSync(path.join(staticDir, 'icon-512.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  writeFileSync(path.join(staticDir, 'icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  writeFileSync(path.join(staticDir, 'private.json'), '{"secret":true}');
 });
 
 afterEach(async () => {
@@ -131,6 +138,24 @@ describe('CompanionServer HTTP auth, static files, and mods', () => {
     expect(assetRes.status).toBe(200);
     expect(await assetRes.text()).toContain('companion');
     expect((await fetch(`${base}/assets/..%2F..%2Fpackage.json`)).status).toBe(404);
+
+    // Public PWA manifest & icons are reachable without auth for iOS/Android Home Screen install
+    const manifestRes = await fetch(`${base}/manifest.webmanifest`);
+    expect(manifestRes.status).toBe(200);
+    expect(manifestRes.headers.get('content-type')).toContain('application/manifest+json');
+    expect(await manifestRes.json()).toMatchObject({ name: 'OMFV Remote', display: 'standalone' });
+
+    for (const iconPath of ['/apple-touch-icon.png', '/icon-192.png', '/icon-512.png']) {
+      const iconRes = await fetch(`${base}${iconPath}`);
+      expect(iconRes.status).toBe(200);
+      expect(iconRes.headers.get('content-type')).toContain('image/png');
+    }
+    const svgRes = await fetch(`${base}/icon.svg`);
+    expect(svgRes.status).toBe(200);
+    expect(svgRes.headers.get('content-type')).toContain('image/svg+xml');
+
+    // Non-allowlisted static files stay strictly auth-gated
+    expect((await fetch(`${base}/private.json`)).status).toBe(401);
 
     // Valid token via query serves companion.html and sets HttpOnly SameSite=Lax cookie
     const authRes = await fetch(`${base}/?token=${token}`);
@@ -231,6 +256,12 @@ describe('CompanionServer WebSocket bridge, RPCs, and token rotation', () => {
           server!.handleRpcResult({ id: req.id, ok: true, result: undefined });
         } else if (req.method === 'data.sql') {
           server!.handleRpcResult({ id: req.id, ok: true, result: { columns: ['asOf'], rows: [{ asOf: req.args?.asOf }] } });
+        } else if (req.method === 'window.setFullscreen') {
+          server!.handleRpcResult({
+            id: req.id,
+            ok: true,
+            result: { ok: true, window: { fullscreen: Boolean(req.args?.fullscreen), displayId: 1, displays: [], platform: 'darwin', awakeHeld: true } },
+          });
         }
       },
       onStatusChange: (info) => statuses.push(info),
@@ -286,6 +317,16 @@ describe('CompanionServer WebSocket bridge, RPCs, and token rotation', () => {
     const rpcPromise = nextMessage(ws);
     ws.send(JSON.stringify({ type: 'rpc', id: 'c1', method: 'playback.toggle' }));
     expect(await rpcPromise).toEqual({ type: 'rpc_result', id: 'c1', ok: true, result: undefined });
+
+    // Window RPC round-trip
+    const winRpcPromise = nextMessage(ws);
+    ws.send(JSON.stringify({ type: 'rpc', id: 'c-win', method: 'window.setFullscreen', args: { fullscreen: true } }));
+    expect(await winRpcPromise).toEqual({
+      type: 'rpc_result',
+      id: 'c-win',
+      ok: true,
+      result: { ok: true, window: { fullscreen: true, displayId: 1, displays: [], platform: 'darwin', awakeHeld: true } },
+    });
 
     // data.sql strictly defaults asOf to 'playhead' even when omitted or invalid
     const sqlPromise = nextMessage(ws);
