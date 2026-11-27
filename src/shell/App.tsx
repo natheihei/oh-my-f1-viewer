@@ -30,6 +30,7 @@ function formatRemaining(ms: number): string {
 
 function Countdown() {
   const countdown = useLive((s) => s.countdown);
+  const tvMode = useLive((s) => s.companion.tvMode);
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
     if (!countdown) return;
@@ -42,6 +43,11 @@ function Countdown() {
     <div className="countdown" data-testid="countdown">
       <div className="countdown-title">{countdown.title}</div>
       <div className="countdown-time">{remaining > 0 ? formatRemaining(remaining) : 'waiting for F1 TV to go live…'}</div>
+      {tvMode ? (
+        <div className="countdown-hint" data-testid="countdown-tv-hint">
+          Control or cancel from your phone
+        </div>
+      ) : null}
       <button type="button" className="countdown-close" data-testid="countdown-close" onClick={() => void goHome()}>
         stop waiting
       </button>

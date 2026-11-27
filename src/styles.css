@@ -1547,6 +1547,12 @@
   line-height: 20px;
 }
 
+.countdown-hint {
+  @apply text-dim;
+  font-size: var(--text-s);
+  letter-spacing: 0.04em;
+}
+
 /* Suggested tiles: a strip between the transcript and the input. Cards shrink to fit before it scrolls. */
 .strip {
   @apply flex items-end gap-2 overflow-x-auto border-b border-line pt-2 pb-1;
@@ -2684,6 +2690,10 @@
   scroll-margin-block: 34px 8px;
 }
 
+.landing-date {
+  @apply whitespace-nowrap;
+}
+
 /* A race weighs more than qualifying, and qualifying more than practice. */
 .landing-what {
   @apply text-dim;
@@ -2763,6 +2773,7 @@
 }
 
 [data-tv-mode='true'] .tile-titlebar {
+  align-items: center;
   font-weight: 500;
   letter-spacing: 0.05em;
   border-bottom-color: var(--color-rule);
@@ -2784,13 +2795,19 @@
   line-height: 20px;
 }
 
-[data-tv-mode='true'] .tile-close {
+[data-tv-mode='true'] .tile-titlebar .tile-close {
   width: 36px;
-  opacity: 0.45;
+  opacity: 0;
+  transition: opacity 0.15s;
 }
 
-[data-tv-mode='true'] .tile-titlebar:hover .tile-close {
+[data-tv-mode='true'] .tile-titlebar:hover .tile-close,
+[data-tv-mode='true'] .tile-titlebar .tile-close:focus-visible {
   opacity: 1;
+}
+
+[data-tv-mode='true'] .bg-panel-head > .tile-close {
+  width: 36px;
 }
 
 /* Wider team bars and stronger contrast on 4:2:0 chroma subsampling. */
@@ -2801,7 +2818,169 @@
 
 [data-tv-mode='true'] .overflow-mark-label {
   font-size: var(--text-s);
+  line-height: 20px;
   padding: 2px 6px;
+}
+
+[data-tv-mode='true'] .video-sound {
+  line-height: 20px;
+}
+
+[data-tv-mode='true'] .battle-picture-bar {
+  line-height: 22px;
+}
+
+[data-tv-mode='true'] .chase-ahead {
+  line-height: 24px;
+}
+
+[data-tv-mode='true'] .rc {
+  line-height: 22px;
+}
+
+[data-tv-mode='true'] .rc-flag {
+  margin-top: 7px;
+}
+
+/* Landing / standby screen in 10-foot Remote TV Mode. */
+.landing-tv-status {
+  @apply flex min-w-0 items-center gap-3;
+}
+
+.tv-mode-badge {
+  @apply shrink-0 border border-ink bg-ink px-2 font-semibold text-black uppercase;
+  font-size: var(--text-s);
+  line-height: 22px;
+  letter-spacing: 0.08em;
+}
+
+.landing-tv-hint {
+  @apply min-w-0 truncate text-ink;
+  font-size: var(--text-s);
+  line-height: 22px;
+}
+
+.landing-tv-shortcut {
+  @apply flex shrink-0 items-center gap-1.5 whitespace-nowrap text-dim;
+  font-size: var(--text-s);
+  line-height: 22px;
+}
+
+.landing-tv-key {
+  @apply border border-rule bg-raised px-1.5 text-ink;
+  font-size: var(--text-s);
+  line-height: 20px;
+  letter-spacing: 0.02em;
+}
+
+[data-tv-mode='true'] .companion-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+}
+
+[data-tv-mode='true'] .landing {
+  top: 24px;
+  bottom: 24px;
+  width: min(1360px, calc(100% - 72px));
+  border-color: var(--color-rule);
+}
+
+[data-tv-mode='true'] .landing-edge {
+  height: auto;
+  min-height: 44px;
+  padding: 8px var(--pad);
+  border-bottom-color: var(--color-rule);
+}
+
+[data-tv-mode='true'] .landing-tape {
+  padding-bottom: 32px;
+}
+
+[data-tv-mode='true'] .landing-year {
+  padding: 18px var(--pad) 4px;
+  line-height: 36px;
+}
+
+[data-tv-mode='true'] .landing-meeting {
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 12px var(--pad) 4px;
+  align-items: baseline;
+}
+
+[data-tv-mode='true'] .landing-row {
+  grid-template-columns: 56px minmax(136px, auto) minmax(0, 1fr) auto;
+  gap: 16px;
+  min-height: 38px;
+  padding-block: 4px;
+  align-items: center;
+  scroll-margin-block: 52px 12px;
+}
+
+[data-tv-mode='true'] .landing-chips {
+  gap: 8px;
+  padding: 6px var(--pad) 10px calc(var(--pad) + 224px);
+}
+
+[data-tv-mode='true'] .landing-chip {
+  padding: 2px 10px;
+  line-height: 24px;
+}
+
+[data-tv-mode='true'] .landing-now {
+  padding: 12px var(--pad);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+/* Countdown in 10-foot Remote TV Mode. */
+[data-tv-mode='true'] .countdown {
+  gap: 10px;
+}
+
+[data-tv-mode='true'] .countdown-title {
+  font-size: var(--text-m);
+  letter-spacing: 0.1em;
+}
+
+[data-tv-mode='true'] .countdown-time {
+  font-size: 72px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+[data-tv-mode='true'] .countdown-close {
+  margin-top: 14px;
+  padding: 4px 14px;
+  line-height: 28px;
+}
+
+/* CompanionPanel (/tv) & desktop panels when summoned while TV Mode is on. */
+[data-tv-mode='true'] .palette {
+  width: min(920px, calc(100% - 48px));
+}
+
+[data-tv-mode='true'] .companion-panel-body {
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 24px;
+  padding: 18px var(--pad);
+}
+
+[data-tv-mode='true'] .companion-row-title {
+  line-height: 1.35;
+}
+
+[data-tv-mode='true'] .companion-row-desc {
+  line-height: 1.35;
+}
+
+[data-tv-mode='true'] .companion-url {
+  line-height: 1.8;
+}
+
+[data-tv-mode='true'] .companion-note {
+  line-height: 1.4;
 }
 
 /*
