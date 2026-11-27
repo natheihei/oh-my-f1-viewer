@@ -363,10 +363,46 @@ try {
     check('phone Auto-layout button re-tiles desktop layout', manualBefore === true && Boolean(manualCleared));
   }
 
-  await saveShot(phone, '03-phone-companion-main.png', 'Phone Companion mobile view: mini-map, chat, and playback bar');
+  // Seed realistic chat history lines so normal & keyboard-open views demonstrate spacing cleanly
+  await page.evaluate(() => {
+    window.__e2e.palette.push('user', 'Show me the timing tower and tyre strategy for the leaders');
+    window.__e2e.palette.push('agent', 'Added Timing Tower and Tyre Strategy to your TV grid. Top 3 are on mediums with pit windows opening soon.');
+  });
+  await waitUntil(async () => (await phone.locator('.c-line').count()) >= 2, 6_000);
+
+  // Verify single-row TopBar height (<= 56px), dark Safari chrome, and decluttered TopBar
+  const topBarAudit = await phone.evaluate(() => {
+    const bar = document.querySelector('[data-testid=companion-topbar]');
+    const rect = bar?.getBoundingClientRect();
+    const themeMeta = document.querySelector('meta[name="theme-color"]')?.getAttribute('content');
+    const colorScheme = getComputedStyle(document.documentElement).colorScheme;
+    const vvHeight = document.querySelector('[data-testid=companion-app]')?.style.getPropertyValue('--vv-height').trim();
+    return {
+      height: rect ? Math.round(rect.height) : 0,
+      hasDisplayBtn: Boolean(bar?.querySelector('[data-testid=companion-display-btn]')),
+      hasOldTopBarToggles: Boolean(
+        bar?.querySelector('[data-testid=companion-tv-toggle], [data-testid=companion-strip-toggle], [data-testid=companion-fullscreen-btn]'),
+      ),
+      themeMeta,
+      colorScheme,
+      vvHeight,
+    };
+  });
+  check(
+    'phone TopBar is a crisp single row (<= 56px) with unified TV & Display pill',
+    topBarAudit.height > 0 && topBarAudit.height <= 56 && topBarAudit.hasDisplayBtn && !topBarAudit.hasOldTopBarToggles,
+    JSON.stringify(topBarAudit),
+  );
+  check(
+    'phone sets dark Safari chrome (theme-color #000000, color-scheme dark) and --vv-height',
+    topBarAudit.themeMeta === '#000000' && /dark/i.test(topBarAudit.colorScheme) && /^\d+px$/.test(topBarAudit.vvHeight ?? ''),
+    JSON.stringify({ themeMeta: topBarAudit.themeMeta, colorScheme: topBarAudit.colorScheme, vvHeight: topBarAudit.vvHeight }),
+  );
+
+  await saveShot(phone, '03-phone-companion-main.png', 'Phone Companion normal view (390x844, single-row TopBar)');
 
   // -------------------------------------------------------------------------
-  // 5b. Phone Companion Display Sheet + AWAKE badge + Fullscreen RPC end-to-end
+  // 5b. Unified TV & Display Sheet + AWAKE badge + Fullscreen RPC end-to-end
   // -------------------------------------------------------------------------
   const desktopWinBefore = await page.evaluate(() => window.__e2e.read().companion.window);
   const activeDisplay = desktopWinBefore.displays.find((d) => d.current) ?? desktopWinBefore.displays[0];
@@ -375,30 +411,34 @@ try {
 
   const sheetText = (await phone.locator('[data-testid=companion-display-sheet]').textContent()) ?? '';
   const awakeBadgeVisible = await phone.locator('[data-testid=companion-awake-badge]').isVisible();
+  const sheetHasUnifiedToggles =
+    (await phone.locator('[data-testid=companion-display-sheet] [data-testid=companion-tv-toggle]').isVisible()) &&
+    (await phone.locator('[data-testid=companion-display-sheet] [data-testid=companion-strip-toggle]').isVisible()) &&
+    (await phone.locator('[data-testid=companion-display-sheet] [data-testid=companion-fullscreen-btn]').isVisible());
   const expectedRes = activeDisplay ? `${activeDisplay.width}×${activeDisplay.height}` : '';
   check(
-    'phone Display Sheet lists active display, resolution, and AWAKE badge',
-    Boolean(activeDisplay) && /ACTIVE/.test(sheetText) && sheetText.includes(expectedRes) && awakeBadgeVisible,
-    `res=${expectedRes}, awakeBadge=${awakeBadgeVisible}`,
+    'phone unified TV & Display Sheet houses TV/Strip/Fullscreen toggles, active display, and AWAKE badge',
+    Boolean(activeDisplay) && sheetHasUnifiedToggles && /ACTIVE/.test(sheetText) && sheetText.includes(expectedRes) && awakeBadgeVisible,
+    `res=${expectedRes}, unifiedToggles=${sheetHasUnifiedToggles}, awakeBadge=${awakeBadgeVisible}`,
   );
 
-  await saveShot(phone, '06-phone-display-sheet.png', 'Phone Companion Display Sheet with active display and AWAKE badge');
+  await saveShot(phone, '06-phone-display-sheet.png', 'Unified TV & Display bottom sheet open (390x844)');
 
-  // Toggle Fullscreen ON and back OFF end-to-end via Phone Display Sheet RPC
+  // Toggle Fullscreen ON and back OFF end-to-end via unified Display Sheet RPC
   const fsBefore = desktopWinBefore.fullscreen;
-  await phone.locator('[data-testid=companion-sheet-fullscreen-btn]').click();
+  await phone.locator('[data-testid=companion-fullscreen-btn]').click();
   const fsToggledOn = await waitUntil(
     () => page.evaluate((prev) => window.__e2e.read().companion.window.fullscreen === !prev, fsBefore),
     8_000,
   );
   const phoneFsPressed = await waitUntil(
-    async () => (await phone.locator('[data-testid=companion-sheet-fullscreen-btn]').getAttribute('aria-pressed')) === String(!fsBefore),
+    async () => (await phone.locator('[data-testid=companion-fullscreen-btn]').getAttribute('aria-pressed')) === String(!fsBefore),
     6_000,
   );
   check('phone Fullscreen toggle RPC enters desktop fullscreen end-to-end', Boolean(fsToggledOn && phoneFsPressed), `before=${fsBefore}, toggled=${fsToggledOn}, phonePressed=${phoneFsPressed}`);
 
   // Restore original fullscreen state
-  await phone.locator('[data-testid=companion-sheet-fullscreen-btn]').click();
+  await phone.locator('[data-testid=companion-fullscreen-btn]').click();
   const fsRestored = await waitUntil(
     () => page.evaluate((prev) => window.__e2e.read().companion.window.fullscreen === prev, fsBefore),
     8_000,
@@ -407,6 +447,120 @@ try {
 
   await phone.locator('[data-testid=companion-display-sheet-close]').click();
   await waitUntil(async () => (await phone.locator('[data-testid=companion-display-sheet]').count()) === 0, 5_000);
+
+  // -------------------------------------------------------------------------
+  // 5c. iOS Composer AutoFill Suppression & Keyboard-Focus Mode (390x420)
+  // -------------------------------------------------------------------------
+  const composerAudit = await phone.evaluate(() => {
+    const el = document.querySelector('[data-testid=companion-chat-input]');
+    if (!el) return null;
+    return {
+      tagName: el.tagName,
+      rows: el.getAttribute('rows'),
+      insideForm: Boolean(el.closest('form')),
+      autocomplete: el.getAttribute('autocomplete'),
+      enterkeyhint: el.getAttribute('enterkeyhint'),
+      onePassIgnore: el.getAttribute('data-1p-ignore'),
+      lpIgnore: el.getAttribute('data-lpignore'),
+      formType: el.getAttribute('data-form-type'),
+      fontSize: parseFloat(getComputedStyle(el).fontSize),
+    };
+  });
+  check(
+    'phone composer is <textarea rows=1> outside <form> with iOS AutoFill suppression attrs',
+    Boolean(
+      composerAudit &&
+        composerAudit.tagName === 'TEXTAREA' &&
+        composerAudit.rows === '1' &&
+        !composerAudit.insideForm &&
+        composerAudit.autocomplete === 'off' &&
+        composerAudit.enterkeyhint === 'send' &&
+        composerAudit.onePassIgnore === 'true' &&
+        composerAudit.lpIgnore === 'true' &&
+        composerAudit.formType === 'other' &&
+        composerAudit.fontSize >= 15,
+    ),
+    JSON.stringify(composerAudit),
+  );
+
+  // Verify `/` command picker & `@` mention picker still work on the <textarea> composer
+  const chatInput = phone.locator('[data-testid=companion-chat-input]');
+  await chatInput.click();
+  await chatInput.fill('/');
+  await phone.waitForSelector('[data-testid=companion-command-picker]', { timeout: 5_000 });
+  const cmdPickerVisible = await phone.locator('[data-testid=companion-command-picker]').isVisible();
+  await chatInput.fill('@');
+  await phone.waitForSelector('[data-testid=companion-mention-picker]', { timeout: 5_000 });
+  const mentionPickerVisible = await phone.locator('[data-testid=companion-mention-picker]').isVisible();
+  check('textarea composer preserves / command and @ mention pickers', cmdPickerVisible && mentionPickerVisible, `cmd=${cmdPickerVisible}, mention=${mentionPickerVisible}`);
+
+  // Simulate iOS keyboard-open viewport (390x420) while composer is focused
+  await chatInput.fill('Compare pit windows for the top 3');
+  await phone.setViewportSize({ width: 390, height: 420 });
+  await chatInput.focus();
+
+  const kbOpenState = await waitUntil(
+    () =>
+      phone.evaluate(() => {
+        const appEl = document.querySelector('[data-testid=companion-app]');
+        const topBar = document.querySelector('[data-testid=companion-topbar]')?.getBoundingClientRect();
+        const miniMap = document.querySelector('[data-testid=companion-minimap]');
+        const miniMapCanvas = document.querySelector('.c-minimap-canvas');
+        const playback = document.querySelector('[data-testid=companion-playback]');
+        const dismissBtn = document.querySelector('[data-testid=companion-keyboard-dismiss]');
+        const historyRect = document.querySelector('.c-history')?.getBoundingClientRect();
+        const vvHeight = appEl?.style.getPropertyValue('--vv-height').trim();
+        const ok =
+          appEl?.getAttribute('data-keyboard') === 'open' &&
+          vvHeight === '420px' &&
+          miniMap?.getAttribute('data-collapsed') === 'true' &&
+          !miniMapCanvas &&
+          !playback &&
+          Boolean(dismissBtn);
+        return ok
+          ? {
+              keyboard: appEl?.getAttribute('data-keyboard'),
+              vvHeight,
+              topBarTop: topBar ? Math.round(topBar.top) : -1,
+              topBarHeight: topBar ? Math.round(topBar.height) : 0,
+              historyHeight: historyRect ? Math.round(historyRect.height) : 0,
+            }
+          : null;
+      }),
+    6_000,
+  );
+  check(
+    'keyboard-focus mode collapses MiniMap, hides PlaybackBar, and keeps chat history spacious in 390x420 viewport',
+    Boolean(kbOpenState && kbOpenState.vvHeight === '420px' && kbOpenState.historyHeight >= 130 && kbOpenState.topBarTop === 0 && kbOpenState.topBarHeight <= 56),
+    JSON.stringify(kbOpenState),
+  );
+
+  await saveShot(phone, '06b-phone-keyboard-open.png', 'Simulated iOS keyboard-open view (390x420, spacious chat)');
+
+  // Tapping Done (`companion-keyboard-dismiss`) drops keyboard focus and restores MiniMap & PlaybackBar
+  await chatInput.fill('');
+  await phone.locator('[data-testid=companion-keyboard-dismiss]').click();
+  await phone.setViewportSize({ width: 390, height: 844 });
+
+  const kbRestored = await waitUntil(
+    () =>
+      phone.evaluate(() => {
+        const appEl = document.querySelector('[data-testid=companion-app]');
+        const miniMap = document.querySelector('[data-testid=companion-minimap]');
+        const miniMapCanvas = document.querySelector('.c-minimap-canvas');
+        const playback = document.querySelector('[data-testid=companion-playback]');
+        const dismissBtn = document.querySelector('[data-testid=companion-keyboard-dismiss]');
+        return (
+          appEl?.getAttribute('data-keyboard') === 'closed' &&
+          miniMap?.getAttribute('data-collapsed') === 'false' &&
+          Boolean(miniMapCanvas) &&
+          Boolean(playback) &&
+          !dismissBtn
+        );
+      }),
+    6_000,
+  );
+  check('tapping Done restores MiniMap, PlaybackBar, and data-keyboard=closed cleanly', Boolean(kbRestored));
 
   // -------------------------------------------------------------------------
   // 6. Hybrid Suggestion Strip (Native Chart + Live Feed Card) + TV Toggles + Spoiler Check
@@ -440,15 +594,20 @@ try {
 
   await saveShot(phone, '04-phone-hybrid-strip.png', 'Phone Hybrid Suggestion Strip: native chart and live Feed Card');
 
-  // Toggle "Show strip on TV" from phone -> verify desktop shows translucent strip
+  // Open unified DisplaySheet to verify Strip-on-TV and TV Mode toggles end-to-end
+  await phone.locator('[data-testid=companion-display-btn]').click();
+  await phone.waitForSelector('[data-testid=companion-display-sheet]', { timeout: 8_000 });
+
+  // Toggle "Show strip on TV" from DisplaySheet -> verify desktop shows translucent strip & TopBar shows indicator dot
   await phone.locator('[data-testid=companion-strip-toggle]').click();
   const tvStripVisible = await waitUntil(() => page.locator('[data-testid=tv-strip]').isVisible(), 6_000);
-  check('phone "Show strip on TV" toggle shows translucent strip on desktop TV', Boolean(tvStripVisible));
+  const topBarIndicatorOn = await waitUntil(() => phone.locator('[data-testid=companion-tv-indicator]').isVisible(), 4_000);
+  check('phone "Show strip on TV" toggle in DisplaySheet shows translucent strip on TV & TopBar indicator', Boolean(tvStripVisible && topBarIndicatorOn));
   // Turn it back off so desktop is unobstructed again
   await phone.locator('[data-testid=companion-strip-toggle]').click();
   await waitUntil(async () => (await page.locator('[data-testid=tv-strip]').count()) === 0, 6_000);
 
-  // Toggle TV Mode OFF and back ON from phone (verifying keep-awake releases and re-engages)
+  // Toggle TV Mode OFF and back ON from DisplaySheet (verifying keep-awake releases and re-engages)
   await phone.locator('[data-testid=companion-tv-toggle]').click();
   const tvOff = await waitUntil(() =>
     page.evaluate(() => ({
@@ -458,7 +617,8 @@ try {
     })).then((s) => (s.tvMode === 'false' && s.paletteVisible && s.awakeHeld === false ? s : null)),
     6_000,
   );
-  check('phone TV Mode toggle turns desktop TV Mode off cleanly', Boolean(tvOff));
+  const pillOffText = (await phone.locator('[data-testid=companion-display-btn]').textContent())?.trim() ?? '';
+  check('phone TV Mode toggle in DisplaySheet turns desktop TV Mode off cleanly', Boolean(tvOff) && /TV OFF/.test(pillOffText), pillOffText);
   check('exiting TV Mode releases keep-awake (awakeHeld: false)', tvOff?.awakeHeld === false, `awakeHeld=${tvOff?.awakeHeld}`);
 
   await phone.locator('[data-testid=companion-tv-toggle]').click();
@@ -470,8 +630,12 @@ try {
     })).then((s) => (s.tvMode === 'true' && s.paletteHidden && s.awakeHeld === true ? s : null)),
     6_000,
   );
-  check('phone TV Mode toggle turns desktop TV Mode back on cleanly', Boolean(tvBackOn));
+  const pillOnText = (await phone.locator('[data-testid=companion-display-btn]').textContent())?.trim() ?? '';
+  check('phone TV Mode toggle in DisplaySheet turns desktop TV Mode back on cleanly', Boolean(tvBackOn) && /TV ON/.test(pillOnText), pillOnText);
   check('re-entering TV Mode re-engages keep-awake (awakeHeld: true)', tvBackOn?.awakeHeld === true, `awakeHeld=${tvBackOn?.awakeHeld}`);
+
+  await phone.locator('[data-testid=companion-display-sheet-close]').click();
+  await waitUntil(async () => (await phone.locator('[data-testid=companion-display-sheet]').count()) === 0, 5_000);
 
   // Spoiler protection check: direct `data.sql` RPC with `asOf: 'session'` must be rejected when unapproved
   const sqlSpoilerAudit = await page.evaluate(async () => {
