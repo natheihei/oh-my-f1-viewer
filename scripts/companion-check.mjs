@@ -256,6 +256,61 @@ try {
   check('phone shows SessionPicker before session opens', (await phone.locator('[data-testid=companion-session-picker]').count()) > 0 || (await phone.locator('.c-picker').count()) > 0);
 
   // -------------------------------------------------------------------------
+  // 3b. Desktop 10-foot Remote TV Mode Landing screen verification
+  // -------------------------------------------------------------------------
+  await page.waitForSelector('[data-testid=landing-tv-header]', { timeout: 30_000 });
+  await page.waitForSelector('[data-testid=landing-row]', { timeout: 30_000 });
+  await page.waitForTimeout(300);
+
+  const tvLandingAudit = await page.evaluate(() => {
+    const header = document.querySelector('[data-testid=landing-tv-header]');
+    const headerRect = header?.getBoundingClientRect();
+    const headerText = header?.textContent?.trim() ?? '';
+    const jumpNowCount = document.querySelectorAll('[data-testid=landing-jump-now]').length;
+    const dates = [...document.querySelectorAll('.landing-date')];
+    const dateHeights = dates.map((el) => Math.round(el.getBoundingClientRect().height));
+    const maxDateHeight = dateHeights.length ? Math.max(...dateHeights) : 0;
+    const minDateHeight = dateHeights.length ? Math.min(...dateHeights) : 0;
+    const allNowrap = dates.every((el) => getComputedStyle(el).whiteSpace === 'nowrap');
+    const wrappedSamples = dates
+      .filter((el) => el.getBoundingClientRect().height > 36)
+      .slice(0, 3)
+      .map((el) => ({ text: el.textContent?.trim(), height: Math.round(el.getBoundingClientRect().height) }));
+    return {
+      headerVisible: Boolean(headerRect && headerRect.width > 0 && headerRect.height > 0),
+      headerText,
+      jumpNowCount,
+      dateCount: dates.length,
+      minDateHeight,
+      maxDateHeight,
+      allNowrap,
+      wrappedSamples,
+    };
+  });
+  check(
+    'desktop TV Mode Landing renders 10-foot header without desktop click instructions',
+    tvLandingAudit.headerVisible &&
+      /REMOTE TV MODE/.test(tvLandingAudit.headerText) &&
+      /Pick a session on your phone/i.test(tvLandingAudit.headerText) &&
+      !tvLandingAudit.headerText.includes('click a session to write it below') &&
+      tvLandingAudit.jumpNowCount === 0,
+    JSON.stringify({ headerText: tvLandingAudit.headerText, jumpNowCount: tvLandingAudit.jumpNowCount }),
+  );
+  check(
+    'desktop TV Mode Landing .landing-date cells stay single-line (height <= 36px, nowrap)',
+    tvLandingAudit.dateCount > 0 && tvLandingAudit.minDateHeight > 0 && tvLandingAudit.maxDateHeight <= 36 && tvLandingAudit.allNowrap,
+    JSON.stringify({
+      count: tvLandingAudit.dateCount,
+      minH: tvLandingAudit.minDateHeight,
+      maxH: tvLandingAudit.maxDateHeight,
+      allNowrap: tvLandingAudit.allNowrap,
+      wrapped: tvLandingAudit.wrappedSamples,
+    }),
+  );
+
+  await saveShot(page, '01b-desktop-tv-landing.png', 'Desktop 10-foot Remote TV Mode Landing screen');
+
+  // -------------------------------------------------------------------------
   // 4. Open a real replay race (fallback to synthetic session if unsigned)
   // -------------------------------------------------------------------------
   const signedIn = await page.evaluate(async () => (await window.__e2e.host.account.status()).f1tv.signedIn);
@@ -315,6 +370,21 @@ try {
   if (desktopCanvasScales.length > 0) {
     check('desktop grid ChartCanvas scales to 1.35x in TV Mode', desktopCanvasScales.every((s) => Math.abs(s - 1.35) < 0.01), JSON.stringify(desktopCanvasScales));
   }
+
+  // Verify tile close buttons fade out cleanly in TV Mode unless hovered
+  const tileCloseAudit = await page.evaluate(() => {
+    const btns = [...document.querySelectorAll('.tile-titlebar .tile-close')];
+    return {
+      count: btns.length,
+      opacities: btns.map((el) => Number(getComputedStyle(el).opacity)),
+    };
+  });
+  check(
+    'desktop TV Mode hides tile close × buttons unless hovered (opacity 0)',
+    tileCloseAudit.count > 0 && tileCloseAudit.opacities.every((o) => o === 0),
+    JSON.stringify(tileCloseAudit),
+  );
+
   await saveShot(page, '02-desktop-tv-mode.png', 'Desktop unobstructed 10-foot Remote TV Mode multi-tile canvas');
 
   // -------------------------------------------------------------------------
