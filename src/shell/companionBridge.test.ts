@@ -4,14 +4,14 @@ import type { SessionInfo } from '../../shared/api';
 vi.mock('shaka-player/dist/shaka-player.compiled-es2021', () => ({ default: {} }));
 vi.mock('gridstack', () => ({ GridStack: {} }));
 
-const { buildCompanionSnapshot, diffCompanionSnapshot, executeCompanionRpc, serializePaletteEntry } = await import('./companionBridge');
+const { buildCompanionSnapshot, diffCompanionSnapshot, executeCompanionRpc, serializePaletteEntry, startCompanionBridge } = await import('./companionBridge');
 const { palette, usePalette } = await import('./palette');
 const { useLookAhead } = await import('./lookAhead');
 const { useSession } = await import('../data/session');
 const { useBuild } = await import('../host/build');
 const { useMods } = await import('../host/mods');
 const { useTileLookAhead } = await import('../host/lookAhead');
-const { resetCompanionState, useCompanion } = await import('../host/companion');
+const { applyServerInfo, resetCompanionState, useCompanion } = await import('../host/companion');
 const { layout } = await import('../layout/store');
 
 const SESSION: SessionInfo = {
@@ -102,6 +102,36 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
       args: { text: '/tv off' },
     });
     expect(useCompanion.getState().tvMode).toBe(false);
+  });
+
+  it('auto-closes the /tv pairing panel when a phone connects or enables TV Mode via RPC', async () => {
+    const stop = startCompanionBridge();
+    try {
+      // Case (a): user opens /tv, phone pairs (0 -> 1) and auto-enters TV Mode -> panel closes.
+      palette.openPanel('companion');
+      expect(usePalette.getState().panel).toBe('companion');
+      applyServerInfo({
+        running: true,
+        port: 18780,
+        url: 'http://192.168.1.50:18780/?token=abc',
+        urls: ['http://192.168.1.50:18780/?token=abc'],
+        qrSvg: '<svg/>',
+        connectedCount: 1,
+        error: null,
+      });
+      expect(useCompanion.getState().tvMode).toBe(true);
+      expect(usePalette.getState().panel).toBeNull();
+
+      // Re-opening /tv manually while already connected stays open.
+      palette.openPanel('companion');
+      expect(usePalette.getState().panel).toBe('companion');
+
+      // Case (b): phone toggles TV Mode ON via RPC while /tv panel is open -> panel closes.
+      await executeCompanionRpc({ id: 'tv-on', method: 'tv.setMode', args: { tvMode: true } });
+      expect(usePalette.getState().panel).toBeNull();
+    } finally {
+      stop();
+    }
   });
 
   it('rejects unknown RPC methods cleanly', async () => {

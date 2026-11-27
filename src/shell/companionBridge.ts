@@ -398,12 +398,17 @@ export async function executeCompanionRpc(req: CompanionRpcRequest): Promise<unk
       return host.catalog.upcoming();
 
     // TV Mode
-    case 'tv.setMode':
-      return host.companion.setMode({
+    case 'tv.setMode': {
+      const next = host.companion.setMode({
         ...(typeof args.tvMode === 'boolean' ? { tvMode: args.tvMode } : {}),
         ...(typeof args.autoTvMode === 'boolean' ? { autoTvMode: args.autoTvMode } : {}),
         ...(typeof args.showStripOnTv === 'boolean' ? { showStripOnTv: args.showStripOnTv } : {}),
       });
+      if (args.tvMode === true && usePalette.getState().panel === 'companion') {
+        palette.closePanel();
+      }
+      return next;
+    }
 
     default:
       throw new Error(`Unknown companion RPC method: ${String(req.method)}`);
@@ -418,6 +423,7 @@ export function startCompanionBridge(): () => void {
   let stopped = false;
   let lastSnapshot: CompanionSnapshot | null = null;
   let throttleTimer: ReturnType<typeof setTimeout> | null = null;
+  let prevConnectedCount = read().companion.server.connectedCount;
 
   const refreshAccount = async () => {
     try {
@@ -479,7 +485,18 @@ export function startCompanionBridge(): () => void {
     }
   };
 
-  const offLive = subscribeLive(schedulePush);
+  const onLiveChange = () => {
+    const { tvMode, server } = read().companion;
+    const nextConnected = server.connectedCount;
+    // When a phone pairs (0 -> >0) and auto-enters TV Mode, dismiss the `/tv` pairing panel so the TV is unobstructed.
+    if (prevConnectedCount === 0 && nextConnected > 0 && tvMode && usePalette.getState().panel === 'companion') {
+      palette.closePanel();
+    }
+    prevConnectedCount = nextConnected;
+    schedulePush();
+  };
+
+  const offLive = subscribeLive(onLiveChange);
   const offPalette = usePalette.subscribe(schedulePush);
   const offLookAhead = useLookAhead.subscribe(schedulePush);
 

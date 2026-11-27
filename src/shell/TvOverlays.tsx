@@ -26,6 +26,7 @@ export function TvDraftStage() {
   const changes = useLive((s) => s.build.changes);
   const items = useLive((s) => s.suggestions.items);
   const layout = useLive((s) => s.layout);
+  const panel = usePalette((s) => s.panel);
 
   const onScreenTypes = useMemo(() => new Set(tilesOf(layout).map((t) => t.component.type)), [layout]);
   const draftTypes = useMemo(
@@ -34,8 +35,9 @@ export function TvDraftStage() {
   );
 
   // When TV Mode is off, CommandPalette mounts SuggestionStrip directly.
-  // When TV Mode is on and `showStripOnTv` is true (with items), TvSuggestionStrip mounts them visibly.
-  if (!tvMode || !building || (showStripOnTv && items.length > 0)) return null;
+  // When TV Mode is on and TvSuggestionStrip is actively visible, it mounts drafts directly.
+  const stripVisible = showStripOnTv && items.length > 0 && panel !== 'companion';
+  if (!tvMode || !building || stripVisible) return null;
 
   const staged = items.filter((spec) => draftTypes.has(spec.type) && !onScreenTypes.has(spec.type));
   if (staged.length === 0) return null;
