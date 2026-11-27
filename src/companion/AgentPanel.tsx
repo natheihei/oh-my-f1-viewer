@@ -107,6 +107,9 @@ export function AgentPanel({
     onDraftConsumed();
   }, [draftPrompt, onDraftConsumed]);
 
+  // Clear parent focus state if AgentPanel unmounts (e.g. auth drop/reconnect).
+  useEffect(() => () => onFocusChange?.(false), [onFocusChange]);
+
   // Smoothly auto-resize the multiline composer from 1 line up to ~4 lines (96px max).
   useLayoutEffect(() => {
     const el = inputRef.current;
@@ -563,6 +566,7 @@ export function AgentPanel({
             type="button"
             className="c-send-btn c-stop-btn"
             data-testid="companion-chat-stop"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={stop}
           >
             STOP
@@ -573,6 +577,7 @@ export function AgentPanel({
             className="c-send-btn"
             data-testid="companion-chat-send"
             disabled={sending || (!input.trim() && attached.length === 0)}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => void submit()}
           >
             SEND
