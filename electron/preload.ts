@@ -1,5 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AgentConnectEvent, AgentEvent, AgentToolCall, AgentToolResult, OmfvApi } from '../shared/api';
+import type { CompanionRpcRequest, CompanionRpcResponse, CompanionServerInfo, CompanionSnapshot, CompanionSnapshotPatch } from '../shared/companion';
 import type { BuildState, ModStatus } from '../shared/mods';
 import type { UpdateState } from '../shared/release';
 
@@ -100,6 +101,15 @@ const api: OmfvApi = {
     begin: () => invoke('build:begin'),
     save: () => invoke('build:save'),
     undo: () => invoke('build:undo'),
+  },
+  companion: {
+    status: () => invoke('companion:status'),
+    onStatus: (cb) => subscribe<CompanionServerInfo>('companion:status', cb),
+    regenerateToken: () => invoke('companion:regenerateToken'),
+    pushState: (snapshot: CompanionSnapshot) => ipcRenderer.send('companion:pushState', snapshot),
+    pushPatch: (patch: CompanionSnapshotPatch) => ipcRenderer.send('companion:pushPatch', patch),
+    onRpc: (cb) => subscribe<CompanionRpcRequest>('companion:rpc', cb),
+    rpcResult: (res: CompanionRpcResponse) => ipcRenderer.send('companion:rpcResult', res),
   },
 };
 
