@@ -63,6 +63,26 @@ export interface CompanionTvState {
   connectedCount: number;
 }
 
+/** One connected display reported by Electron's `screen` API. */
+export interface CompanionDisplay {
+  id: number;
+  label: string;
+  width: number;
+  height: number;
+  primary: boolean;
+  internal: boolean;
+  current: boolean;
+}
+
+/** Desktop window display routing, fullscreen, and keep-awake state. */
+export interface CompanionWindowState {
+  fullscreen: boolean;
+  displayId: number | null;
+  displays: CompanionDisplay[];
+  platform: string;
+  awakeHeld: boolean;
+}
+
 // ---------------------------------------------------------------------------
 // JSON-safe Live State mirrors (structurally compatible with src/host & src/layout)
 // ---------------------------------------------------------------------------
@@ -282,6 +302,7 @@ export interface CompanionSnapshot {
   /** Tile and preview scopes approved to draw `looksAhead: true` components. */
   tileLookAheadApproved: Record<string, true>;
   tv: CompanionTvState;
+  window: CompanionWindowState;
   palette: CompanionPaletteState;
   lookAhead: CompanionLookAheadState;
   commands: CompanionCommandInfo[];
@@ -369,6 +390,11 @@ export interface CompanionRpcMap {
 
   // TV Mode
   'tv.setMode': { args: { tvMode?: boolean; autoTvMode?: boolean; showStripOnTv?: boolean }; result: CompanionTvState };
+
+  // Window / Display Routing
+  'window.moveToDisplay': { args: { displayId: number; fullscreen?: boolean }; result: { ok: boolean; window: CompanionWindowState } };
+  'window.setFullscreen': { args: { fullscreen: boolean }; result: { ok: boolean; window: CompanionWindowState } };
+  'window.openDisplaySettings': { args: Record<string, never>; result: { ok: boolean } };
 }
 
 export type CompanionRpcMethod = keyof CompanionRpcMap;
@@ -423,6 +449,9 @@ export const COMPANION_RPC_METHODS: ReadonlySet<string> = new Set<CompanionRpcMe
   'catalog.live',
   'catalog.upcoming',
   'tv.setMode',
+  'window.moveToDisplay',
+  'window.setFullscreen',
+  'window.openDisplaySettings',
 ]);
 
 export interface CompanionRpcRequest<M extends CompanionRpcMethod = CompanionRpcMethod> {

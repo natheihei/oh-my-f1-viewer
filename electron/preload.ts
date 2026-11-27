@@ -1,6 +1,13 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import type { AgentConnectEvent, AgentEvent, AgentToolCall, AgentToolResult, OmfvApi } from '../shared/api';
-import type { CompanionRpcRequest, CompanionRpcResponse, CompanionServerInfo, CompanionSnapshot, CompanionSnapshotPatch } from '../shared/companion';
+import type {
+  CompanionRpcRequest,
+  CompanionRpcResponse,
+  CompanionServerInfo,
+  CompanionSnapshot,
+  CompanionSnapshotPatch,
+  CompanionWindowState,
+} from '../shared/companion';
 import type { BuildState, ModStatus } from '../shared/mods';
 import type { UpdateState } from '../shared/release';
 
@@ -110,6 +117,12 @@ const api: OmfvApi = {
     pushPatch: (patch: CompanionSnapshotPatch) => ipcRenderer.send('companion:pushPatch', patch),
     onRpc: (cb) => subscribe<CompanionRpcRequest>('companion:rpc', cb),
     rpcResult: (res: CompanionRpcResponse) => ipcRenderer.send('companion:rpcResult', res),
+    windowState: () => invoke('companion:windowState'),
+    onWindowState: (cb) => subscribe<CompanionWindowState>('companion:windowState', cb),
+    moveToDisplay: (opts) => invoke('companion:moveToDisplay', opts),
+    setFullscreen: (fullscreen) => invoke('companion:setFullscreen', fullscreen),
+    setKeepAwake: (active) => invoke('companion:setKeepAwake', active),
+    openDisplaySettings: () => invoke('companion:openDisplaySettings'),
   },
 };
 
