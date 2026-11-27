@@ -19,6 +19,7 @@ directories:
 
 files:
   - dist/**
+  - dist-companion/**
   - dist-electron/**
   - icons/omfv-app-icon.png
   - package.json

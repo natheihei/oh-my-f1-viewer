@@ -2,10 +2,12 @@
 import { app, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
 import type { AgentMode, F1TvStatus, LiveItem } from '../shared/api';
+import type { CompanionRpcResponse, CompanionServerInfo, CompanionSnapshot, CompanionSnapshotPatch } from '../shared/companion';
 import type { PlaceHealth } from '../shared/health';
 import { getMainAppUrl, getMainWindow, sendToRenderer } from './windows';
 import { classifySessionType, listChannels, listEvents, listSessions, listUpcoming } from './f1tv/catalog';
 import { agent } from './agent/agent';
+import type { CompanionServer } from './companion';
 import { appSettings, setUiState, uiState } from './settings';
 import type { Mods } from './mods';
 import { TimingDb } from './timingdb';
@@ -214,7 +216,17 @@ function createTimingDb(file: string): TimingDb {
   });
 }
 
-export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule(): Promise<void> } {
+const STOPPED_COMPANION: CompanionServerInfo = {
+  running: false,
+  port: null,
+  url: null,
+  urls: [],
+  qrSvg: null,
+  connectedCount: 0,
+  error: null,
+};
+
+export function setupIpc(databaseFile: string, mods: Mods, companion?: CompanionServer): { refreshSchedule(): Promise<void> } {
   const timingDb = createTimingDb(databaseFile);
 
   // --- F1 TV account ---
@@ -383,6 +395,25 @@ export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule():
     const undone = await mods.undoBuild();
     track('build_ended', { how: 'undo', mods: undone });
     return undone;
+  });
+
+  // --- LAN Phone Companion ---
+  handle('companion:status', () => companion?.status() ?? STOPPED_COMPANION);
+  handle('companion:regenerateToken', () => companion?.regenerateToken() ?? STOPPED_COMPANION);
+  ipcMain.on('companion:pushState', (evt, snapshot) => {
+    if (isTrusted(evt) && companion && snapshot && typeof snapshot === 'object') {
+      companion.pushState(snapshot as CompanionSnapshot);
+    }
+  });
+  ipcMain.on('companion:pushPatch', (evt, patch) => {
+    if (isTrusted(evt) && companion && patch && typeof patch === 'object') {
+      companion.pushPatch(patch as CompanionSnapshotPatch);
+    }
+  });
+  ipcMain.on('companion:rpcResult', (evt, res) => {
+    if (isTrusted(evt) && companion && res && typeof res === 'object') {
+      companion.handleRpcResult(res as CompanionRpcResponse);
+    }
   });
 
   return { refreshSchedule: () => timingDb.refreshSchedule() };

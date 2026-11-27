@@ -8,6 +8,7 @@ import { setupIpc } from './ipc';
 import { startUpdates, updateState } from './updates';
 import { QUIT_FLUSH_MS, telemetry, track } from './telemetry';
 import { agent } from './agent/agent';
+import { CompanionServer } from './companion';
 import { appSettings } from './settings';
 import { MOD_SCHEME, Mods } from './mods';
 import { copyOldProfile, OLD_NAME } from './oldProfile';
@@ -139,10 +140,21 @@ app
       (state) => sendToRenderer('build:changed', state),
     );
     protocol.handle(MOD_SCHEME, (request) => mods.serve(request));
-    app.on('will-quit', () => void mods.stop());
+    const companion = new CompanionServer({
+      settings: appSettings(),
+      staticDir: path.join(__dirname, '..', '..', 'dist-companion'),
+      getModCode: (name) => mods.code(name),
+      sendRpcToRenderer: (req) => sendToRenderer('companion:rpc', req),
+      onStatusChange: (info) => sendToRenderer('companion:status', info),
+    });
+    app.on('will-quit', () => {
+      void companion.stop();
+      void mods.stop();
+    });
     // A change still waiting to be written, such as the volume just set.
     app.on('will-quit', () => appSettings().flush());
-    const data = setupIpc(path.join(app.getPath('userData'), 'timing.sqlite'), mods);
+    const data = setupIpc(path.join(app.getPath('userData'), 'timing.sqlite'), mods, companion);
+    void companion.start().catch((e: Error) => console.warn('[companion] start:', e.message));
     void mods.start().catch((e: Error) => console.warn('[mods] start:', e.message));
 
     try {
