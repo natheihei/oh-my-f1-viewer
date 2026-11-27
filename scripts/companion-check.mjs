@@ -617,27 +617,47 @@ try {
   await handoffBanner.waitFor({ state: 'visible', timeout: 10_000 });
   const activeBannerState = await handoffBanner.getAttribute('data-state');
   const activeBannerText = (await handoffBanner.textContent()) ?? '';
+  const activeHandoffDismissBtn = phone.locator('[data-testid=companion-handoff-dismiss]');
+  const activeHandoffDismissText = (await activeHandoffDismissBtn.textContent())?.trim() ?? '';
   check(
-    'phone displays active Finish on your PC handoff banner',
-    activeBannerState === 'active' && /Finish on your PC/i.test(activeBannerText) && /open on your PC/i.test(activeBannerText),
-    `state=${activeBannerState}, text=${activeBannerText.trim()}`,
+    'phone displays active Finish on your PC handoff banner with Cancel & Close on PC',
+    activeBannerState === 'active' &&
+      /Finish on your PC/i.test(activeBannerText) &&
+      /Agent settings are open on your PC/i.test(activeBannerText) &&
+      /Cancel & Close on PC/i.test(activeHandoffDismissText) &&
+      !/Waiting for agent settings to close/i.test(activeBannerText),
+    `state=${activeBannerState}, btn=${activeHandoffDismissText}`,
+  );
+
+  const runningFixBtnText = (await phone.locator('[data-testid=companion-fix-handoff]').first().textContent())?.trim() ?? '';
+  const runningFixCancelBtn = phone.locator('[data-testid=companion-fix-dismiss]').first();
+  const runningFixCancelText = (await runningFixCancelBtn.textContent())?.trim() ?? '';
+  const runningFixCancelEnabled = await runningFixCancelBtn.isEnabled();
+  check(
+    'phone active PC-handoff fix shows PC-facing busy label and enabled Cancel button',
+    /Open on PC — finish there…/.test(runningFixBtnText) &&
+      !/Waiting for agent settings to close/i.test(runningFixBtnText) &&
+      runningFixCancelText === 'Cancel' &&
+      runningFixCancelEnabled,
+    `primary="${runningFixBtnText}", secondary="${runningFixCancelText}", enabled=${runningFixCancelEnabled}`,
   );
 
   // Wait for agent settings content & 180ms palette-unfold animation to settle before screenshot
   await page.locator('[data-testid=agent-panel] .agent-settings button').first().waitFor({ state: 'visible', timeout: 5_000 }).catch(() => {});
   await page.waitForTimeout(300);
   await saveShot(page, '08-desktop-agent-panel-handoff.png', 'Desktop agent settings panel visible after phone handoff');
-  await saveShot(phone, '09-phone-handoff-active.png', 'Phone Action on PC banner during handoff');
+  await saveShot(phone, '09-phone-handoff-active.png', 'Phone Finish on your PC handoff screen');
 
-  // Closing desktop agent panel transitions phone handoff banner to 'done' with one-tap "Resume TV Mode"
+  // Closing desktop agent panel transitions phone handoff banner to 'done' with one-tap "Resume TV Mode" and "Dismiss"
   await page.locator('[data-testid=agent-panel] button[aria-label="Close agent settings"]').click();
   const resumeBtn = phone.locator('[data-testid=companion-resume-tv]');
   await resumeBtn.waitFor({ state: 'visible', timeout: 10_000 });
   const doneBannerState = await handoffBanner.getAttribute('data-state');
+  const doneDismissText = (await phone.locator('[data-testid=companion-handoff-dismiss]').textContent())?.trim() ?? '';
   check(
-    'closing desktop panel transitions phone banner to Done with Resume TV Mode button',
-    doneBannerState === 'done' && (await resumeBtn.isVisible()),
-    `state=${doneBannerState}`,
+    'closing desktop panel transitions phone banner to Done with Resume TV Mode and Dismiss buttons',
+    doneBannerState === 'done' && (await resumeBtn.isVisible()) && doneDismissText === 'Dismiss',
+    `state=${doneBannerState}, dismiss="${doneDismissText}"`,
   );
   await saveShot(phone, '10-phone-handoff-resume-tv.png', 'Phone Done on PC banner with Resume TV Mode');
 
@@ -653,6 +673,97 @@ try {
   );
   const bannerCleared = await waitUntil(async () => (await handoffBanner.count()) === 0, 8_000);
   check('phone Resume TV Mode re-enters TV Mode cleanly and clears handoff banner', Boolean(tvResumed && bannerCleared), JSON.stringify(tvResumed));
+
+  // Verify Dismiss on an IDLE fix from phone clears the fix card cleanly
+  const idleFixId = await page.evaluate(() =>
+    window.__e2e.palette.pushFix('Agent connection needed.', window.__e2e.agentFix('connect')),
+  );
+  const idleDismissBtn = phone.locator('[data-testid=companion-fix-dismiss]').first();
+  await idleDismissBtn.waitFor({ state: 'visible', timeout: 8_000 });
+  const idleDismissText = (await idleDismissBtn.textContent())?.trim() ?? '';
+  const idleDismissEnabled = await idleDismissBtn.isEnabled();
+  await idleDismissBtn.click();
+  const idleDismissed = await waitUntil(async () => {
+    const phoneFixGone = (await phone.locator('[data-testid=companion-fix-handoff]').count()) === 0;
+    const desktopCleared = await page.evaluate((id) => {
+      const e = window.__e2e.usePalette.getState().entries.find((x) => x.id === id);
+      return Boolean(e && !e.fix && e.text.includes('/settings-agent fixes it.'));
+    }, idleFixId);
+    return phoneFixGone && desktopCleared;
+  }, 8_000);
+  check(
+    'phone Dismiss on idle fix removes fix card and converts entry cleanly',
+    idleDismissText === 'Dismiss' && idleDismissEnabled && Boolean(idleDismissed),
+    `label="${idleDismissText}", enabled=${idleDismissEnabled}, dismissed=${idleDismissed}`,
+  );
+
+  // Verify Cancel on an ACTIVE PC-handoff fix card closes desktop panel, clears banner & fix card, and never resurfaces error/done
+  const cancelCardFixId = await page.evaluate(() =>
+    window.__e2e.palette.pushFix('OpenAI sign-in expired (cancel-card test).', window.__e2e.agentFix('connect')),
+  );
+  await phone.locator('[data-testid=companion-fix-handoff]').first().waitFor({ state: 'visible', timeout: 8_000 });
+  await phone.locator('[data-testid=companion-fix-handoff]').first().click();
+  await waitUntil(async () => (await page.locator('[data-testid=agent-panel]').isVisible()) && (await handoffBanner.getAttribute('data-state')) === 'active', 10_000);
+  const cancelCardBtn = phone.locator('[data-testid=companion-fix-dismiss]').first();
+  await waitUntil(async () => (await cancelCardBtn.textContent())?.trim() === 'Cancel' && (await cancelCardBtn.isEnabled()), 8_000);
+  await cancelCardBtn.click();
+
+  const cancelCardCleared = await waitUntil(async () => {
+    const panelGone = (await page.locator('[data-testid=agent-panel]').count()) === 0;
+    const bannerGone = (await handoffBanner.count()) === 0;
+    const fixGone = (await phone.locator('[data-testid=companion-fix-handoff]').count()) === 0;
+    return panelGone && bannerGone && fixGone;
+  }, 8_000);
+  await page.waitForTimeout(500);
+  const cancelCardNoRace = await page.evaluate((id) => {
+    const e = window.__e2e.usePalette.getState().entries.find((x) => x.id === id);
+    return Boolean(e && !e.fix && e.text.includes('/settings-agent fixes it.'));
+  }, cancelCardFixId);
+  const cancelCardStillClear =
+    (await page.locator('[data-testid=agent-panel]').count()) === 0 &&
+    (await handoffBanner.count()) === 0 &&
+    (await phone.locator('[data-testid=companion-fix-handoff]').count()) === 0;
+  check(
+    'phone Cancel on active PC-handoff fix card closes desktop panel cleanly with no resurfaced error or stale done banner',
+    Boolean(cancelCardCleared && cancelCardNoRace && cancelCardStillClear),
+    `cleared=${cancelCardCleared}, noRace=${cancelCardNoRace}, stillClear=${cancelCardStillClear}`,
+  );
+
+  // Verify "Cancel & Close on PC" on the active handoff banner also cancels & closes desktop panel cleanly
+  await page.evaluate(() => window.__e2e.host.companion.setMode({ tvMode: true }));
+  await waitUntil(() => page.evaluate(() => document.documentElement.dataset.tvMode === 'true'), 6_000);
+  const cancelBannerFixId = await page.evaluate(() =>
+    window.__e2e.palette.pushFix('OpenAI sign-in expired (cancel-banner test).', window.__e2e.agentFix('connect')),
+  );
+  await phone.locator('[data-testid=companion-fix-handoff]').first().waitFor({ state: 'visible', timeout: 8_000 });
+  await phone.locator('[data-testid=companion-fix-handoff]').first().click();
+  await waitUntil(async () => (await page.locator('[data-testid=agent-panel]').isVisible()) && (await handoffBanner.getAttribute('data-state')) === 'active', 10_000);
+  await phone.locator('[data-testid=companion-handoff-dismiss]').click();
+
+  const cancelBannerCleared = await waitUntil(async () => {
+    const panelGone = (await page.locator('[data-testid=agent-panel]').count()) === 0;
+    const bannerGone = (await handoffBanner.count()) === 0;
+    const fixGone = (await phone.locator('[data-testid=companion-fix-handoff]').count()) === 0;
+    return panelGone && bannerGone && fixGone;
+  }, 8_000);
+  await page.waitForTimeout(500);
+  const cancelBannerNoRace = await page.evaluate((id) => {
+    const e = window.__e2e.usePalette.getState().entries.find((x) => x.id === id);
+    return Boolean(e && !e.fix && e.text.includes('/settings-agent fixes it.'));
+  }, cancelBannerFixId);
+  const cancelBannerStillClear =
+    (await page.locator('[data-testid=agent-panel]').count()) === 0 &&
+    (await handoffBanner.count()) === 0 &&
+    (await phone.locator('[data-testid=companion-fix-handoff]').count()) === 0;
+  check(
+    'phone Cancel & Close on PC banner button closes desktop panel cleanly with no resurfaced error or stale done banner',
+    Boolean(cancelBannerCleared && cancelBannerNoRace && cancelBannerStillClear),
+    `cleared=${cancelBannerCleared}, noRace=${cancelBannerNoRace}, stillClear=${cancelBannerStillClear}`,
+  );
+
+  // Re-enter TV Mode before testing the open-panel-in-TV-Mode safety invariant
+  await page.evaluate(() => window.__e2e.host.companion.setMode({ tvMode: true }));
+  await waitUntil(() => page.evaluate(() => document.documentElement.dataset.tvMode === 'true'), 6_000);
 
   // Verify panel-visibility safety invariant: an open desktop panel never hides even while TV Mode is on
   await page.evaluate(() => window.__e2e.palette.openPanel('agent'));
