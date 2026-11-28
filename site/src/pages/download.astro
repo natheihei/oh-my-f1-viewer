@@ -3,16 +3,17 @@ import Base from '../layouts/Base.astro';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import GitHubMark from '../components/GitHubMark.astro';
-import OsMark from '../components/OsMark.astro';
+import AppleMark from '../components/AppleMark.astro';
+import WindowsMark from '../components/WindowsMark.astro';
 import { DOWNLOADS } from '../downloads';
-import { day, fetchLatest, megabytes, type Release, type Target } from '../release';
+import { day, fetchFeeds, megabytes, type Release, type Target } from '../release';
 import { RELEASES_HREF, REPO_HREF } from '../site';
 
-// The release that's latest as the site is built. Without it (GitHub down, or its rate limit) the links go to the
+// The release that's latest as the site is built, from its update feeds. Without it (GitHub down) the links go to the
 // latest release's page, and the script below still tries from the browser.
 let release: Release | undefined;
 try {
-  release = await fetchLatest();
+  release = await fetchFeeds();
 } catch (err) {
   console.warn(`[download] couldn't read the latest release, so the links go to its page: ${(err as Error).message}`);
 }
@@ -23,9 +24,10 @@ const size = (t: Target) => {
   const f = release?.files[t];
   return f ? megabytes(f.size) : '';
 };
-const filename = (t: Target, fallback: string) => release?.files[t]?.name ?? fallback;
 
-const cards = DOWNLOADS;
+// Linux goes without a mark: there's no one Linux logo, and its card is only a link to the release page
+const marks = { mac: AppleMark, windows: WindowsMark, linux: undefined };
+const cards = DOWNLOADS.map((d) => ({ ...d, Mark: marks[d.os] }));
 ---
 
 <Base title="Download · oh-my-f1-viewer" description="Download oh-my-f1-viewer for macOS (Apple silicon), Windows and Linux. Free and open source.">
@@ -42,7 +44,7 @@ const cards = DOWNLOADS;
         </p>
       </div>
 
-      <div class="grid gap-px border border-[#232323] bg-[#232323] sm:grid-cols-2">
+      <div class="grid gap-px border border-[#232323] bg-[#232323] md:grid-cols-3">
         {
           cards.map((c) => (
             <div class="flex flex-col gap-3 bg-ink p-6" data-os={c.os}>
@@ -53,25 +55,24 @@ const cards = DOWNLOADS;
                 </span>
               </div>
               <span class="flex items-center gap-3">
-                <OsMark os={c.os} size={26} />
+                {c.Mark && <c.Mark size={26} />}
                 <span class="disp text-[28px]">{c.title}</span>
               </span>
-              <span class="text-sm leading-normal text-[#9a9a9a]">{c.body}</span>
-              {c.command && (
-                <code class="mono block border border-[#2c2c2c] bg-black px-3 py-2 text-xs leading-relaxed text-[#cfcfcf] [overflow-wrap:anywhere]">
-                  <span class="text-signal select-none">$ </span>
-                  {c.command.before}
-                  <span data-filename={c.target}>{filename(c.target, c.command.fallback)}</span>
-                </code>
-              )}
-              <span class="mono text-xs text-dim">{c.updates}</span>
               <div class="mt-auto flex flex-wrap items-center gap-3 pt-3">
-                <a class="btn" href={href(c.target)} data-file={c.target}>
-                  {c.button}
-                </a>
-                <span class="mono text-xs text-dim" data-size={c.target}>
-                  {size(c.target)}
-                </span>
+                {c.target ? (
+                  <>
+                    <a class="btn" href={href(c.target)} data-file={c.target}>
+                      {c.button}
+                    </a>
+                    <span class="mono text-xs text-dim" data-size={c.target}>
+                      {size(c.target)}
+                    </span>
+                  </>
+                ) : (
+                  <a class="btn" href={release?.url ?? LATEST_HREF} target="_blank" rel="noopener" data-notes data-page>
+                    {c.button}
+                  </a>
+                )}
               </div>
             </div>
           ))
@@ -104,8 +105,8 @@ const cards = DOWNLOADS;
 </Base>
 
 <script>
-  import { day, fetchLatest, megabytes } from '../release';
-  import { STARTED_HREF } from '../site';
+  import { day, fetchLatest, isReleaseFile, megabytes } from '../release';
+  import { STARTED_FILE_KEY, STARTED_HREF } from '../site';
 
   const root = document.querySelector<HTMLElement>('[data-download]')!;
   const all = <T extends Element = HTMLElement>(selector: string) => root.querySelectorAll<T>(selector);
@@ -127,25 +128,39 @@ const cards = DOWNLOADS;
     }
   }
 
-  // A plain click goes to the page that starts the download and says what's next. A middle click, or copying the link,
-  // still gets the file itself
+  // A plain click goes to the thanks page, which starts the file. The file is handed over in sessionStorage, so that page
+  // needn't ask GitHub again. When the link isn't a file (GitHub didn't answer here or at build time) it goes to the
+  // release page as it is. A middle click, or copying the link, still gets the file itself
   for (const a of all<HTMLAnchorElement>('a[data-file]')) {
     a.addEventListener('click', (e) => {
       if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      if (!isReleaseFile(a.href)) return;
+      try {
+        sessionStorage.setItem(STARTED_FILE_KEY, a.href);
+      } catch {}
       e.preventDefault();
       const platform = a.closest<HTMLElement>('[data-os]')!.dataset.os!;
       location.href = `${STARTED_HREF}?platform=${platform}&file=${a.dataset.file}`;
     });
   }
 
-  // The site may have been built before the latest release, so ask again. If GitHub doesn't answer, the links from
-  // the build still download a release
+  // Linux's button opens the release page in a new tab, and this one goes on to the thanks page
+  for (const a of all<HTMLAnchorElement>('a[data-page]')) {
+    a.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const platform = a.closest<HTMLElement>('[data-os]')!.dataset.os!;
+      // After this tick, so the browser opens the new tab before this one leaves
+      setTimeout(() => (location.href = `${STARTED_HREF}?platform=${platform}`));
+    });
+  }
+
+  // The site may have been built before the latest release, so ask GitHub's API again. If it doesn't answer (it allows
+  // 60 requests an hour from one address), the links from the build still download a release
   fetchLatest()
     .then((release) => {
       for (const [target, file] of Object.entries(release.files)) {
         for (const a of all<HTMLAnchorElement>(`a[data-file="${target}"]`)) a.href = file.url;
         for (const el of all(`[data-size="${target}"]`)) el.textContent = megabytes(file.size);
-        for (const el of all(`[data-filename="${target}"]`)) el.textContent = file.name;
       }
       if (release.sums) for (const a of all<HTMLAnchorElement>('a[data-sums]')) a.href = release.sums.url;
       for (const el of all('[data-name]')) el.textContent = release.name;
