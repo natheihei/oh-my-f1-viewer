@@ -4,11 +4,14 @@ import '../styles/global.css';
 interface Props {
   title?: string;
   description?: string;
+  /** Keep it out of search results, for a page you only reach by doing something */
+  noindex?: boolean;
 }
 
 const {
   title = 'oh-my-f1-viewer',
   description = 'F1 multi-viewer, with an AI TV director and race engineer. Just ask.',
+  noindex = false,
 } = Astro.props;
 ---
 
@@ -20,6 +23,7 @@ const {
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>{title}</title>
     <meta name="description" content={description} />
+    {noindex && <meta name="robots" content="noindex" />}
     <meta property="og:title" content={title} />
     <meta property="og:description" content={description} />
     <meta property="og:type" content="website" />
