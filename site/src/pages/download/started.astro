@@ -5,20 +5,20 @@ import Footer from '../../components/Footer.astro';
 import GitHubMark from '../../components/GitHubMark.astro';
 import XMark from '../../components/XMark.astro';
 import DiscordMark from '../../components/DiscordMark.astro';
-import { fetchLatest, type Release, type Target } from '../../release';
-import { DISCORD_HREF, REPO_HREF, X_HANDLE, X_HREF } from '../../site';
+import { fetchFeeds, type Release, type Target } from '../../release';
+import { DISCORD_HREF, DOWNLOAD_HREF, RELEASES_HREF, REPO_HREF, X_HREF } from '../../site';
 
-// /download/started?platform=linux&file=appimage. A download button on /download comes here, and the script below
-// starts the file. These are the release that was latest as the site was built, and the script asks GitHub again
+// /download/started?platform=mac&file=mac. A download button on /download comes here, and the script below starts the
+// file it hands over. Opened any other way, it starts these: the files of the release that was latest as the site was
+// built, from its update feeds
 let release: Release | undefined;
 try {
-  release = await fetchLatest();
+  release = await fetchFeeds();
 } catch (err) {
   console.warn(`[download/started] couldn't read the latest release: ${(err as Error).message}`);
 }
-const files = JSON.stringify(
-  Object.fromEntries(Object.entries(release?.files ?? {}).map(([t, f]) => [t as Target, f.url])),
-);
+const RELEASE_HREF = release?.url ?? `${RELEASES_HREF}/latest`;
+const files = JSON.stringify(Object.fromEntries((['mac', 'windows'] as Target[]).map((t) => [t, release?.files[t]?.url])));
 ---
 
 <Base
@@ -29,48 +29,47 @@ const files = JSON.stringify(
   <Header />
   <main data-started data-files={files}>
     <div class="wrap flex flex-col gap-10 pt-14 pb-24">
-      <h1 class="disp h2">Thanks for giving OMFV a spin.</h1>
+      <div class="flex flex-col gap-4">
+        <h1 class="disp h2">Thanks for giving OMFV a spin.</h1>
+        <!-- In case it didn't work. The script shows the one line for how this page was reached -->
+        <p class="mono m-0 text-xs leading-relaxed text-dim" data-help="file" hidden>
+          Download didn’t start? <a class="underline" href={RELEASE_HREF} data-direct>Download it directly</a>, or get
+          it from <a class="underline" href={RELEASE_HREF}>the release page</a>.
+        </p>
+        <p class="mono m-0 text-xs leading-relaxed text-dim" data-help="linux" hidden>
+          Release page didn’t open? <a class="underline" href={RELEASE_HREF}>Open it here</a>.
+        </p>
+        <p class="mono m-0 text-xs leading-relaxed text-dim" data-help="none">
+          Looking for OMFV? Get it from <a class="underline" href={DOWNLOAD_HREF}>the download page</a>.
+        </p>
+      </div>
 
       <div class:list={['grid gap-px border border-[#232323] bg-[#232323]', DISCORD_HREF ? 'md:grid-cols-3' : 'md:grid-cols-2']}>
         <div class="flex flex-col gap-3 bg-ink p-6">
-          <span class="flex items-center gap-2 text-dim"><GitHubMark size={14} /><span class="mono text-[11px] tracking-[0.08em]">GITHUB</span></span>
-          <span class="disp text-[26px]">Star it, break it, build it</span>
-          <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-normal text-[#b9b9b9]">
-            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Star the repo</span></li>
-            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Report what breaks</span></li>
-            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Contribute, all welcome</span></li>
-          </ul>
-          <div class="mt-auto flex flex-wrap items-center gap-3 pt-3">
+          <GitHubMark size={28} />
+          <h2 class="disp pt-1 text-[28px]">GitHub</h2>
+          <p class="m-0 text-sm leading-normal text-[#9a9a9a]">Star it, report what breaks, or contribute.</p>
+          <div class="mt-auto pt-3">
             <a class="btn btn-ghost btn-star" href={REPO_HREF}><GitHubMark />Star on GitHub</a>
           </div>
         </div>
 
         <div class="flex flex-col gap-3 bg-ink p-6">
-          <span class="flex items-center gap-2 text-dim"><XMark size={13} /><span class="mono text-[11px] tracking-[0.08em]">X</span></span>
-          <span class="disp text-[26px]">Follow along</span>
-          <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-normal text-[#b9b9b9]">
-            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Feature updates</span></li>
-            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Tips for getting more out of the agent</span></li>
-          </ul>
-          <div class="mt-auto flex flex-wrap items-center gap-3 pt-3">
-            <a class="btn btn-ghost" href={X_HREF}><XMark size={14} />Follow {X_HANDLE}</a>
+          <XMark size={26} />
+          <h2 class="disp pt-1 text-[28px]">X</h2>
+          <p class="m-0 text-sm leading-normal text-[#9a9a9a]">Feature updates and tips for the agent.</p>
+          <div class="mt-auto pt-3">
+            <a class="btn btn-ghost" href={X_HREF}><XMark size={14} />Follow on X</a>
           </div>
         </div>
 
         {
           DISCORD_HREF && (
             <div class="flex flex-col gap-3 bg-ink p-6">
-              <span class="flex items-center gap-2 text-dim">
-                <DiscordMark size={15} />
-                <span class="mono text-[11px] tracking-[0.08em]">DISCORD</span>
-              </span>
-              <span class="disp text-[26px]">Come say hi</span>
-              <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-normal text-[#b9b9b9]">
-                <li class="flex gap-2"><b class="mono text-signal">›</b><span>Chat with me</span></li>
-                <li class="flex gap-2"><b class="mono text-signal">›</b><span>Get help setting it up</span></li>
-                <li class="flex gap-2"><b class="mono text-signal">›</b><span>Discuss features and what’s next</span></li>
-              </ul>
-              <div class="mt-auto flex flex-wrap items-center gap-3 pt-3">
+              <DiscordMark size={28} />
+              <h2 class="disp pt-1 text-[28px]">Discord</h2>
+              <p class="m-0 text-sm leading-normal text-[#9a9a9a]">Chat with me, get help, share ideas.</p>
+              <div class="mt-auto pt-3">
                 <a class="btn btn-ghost" href={DISCORD_HREF}>
                   <DiscordMark size={16} />
                   Join the Discord
@@ -86,33 +85,51 @@ const files = JSON.stringify(
 </Base>
 
 <script>
-  import { fetchLatest, TARGETS, type Target } from '../../release';
+  import { isReleaseFile, TARGETS, type Target } from '../../release';
+  import { RELEASES_HREF, STARTED_FILE_KEY } from '../../site';
 
   const root = document.querySelector<HTMLElement>('[data-started]')!;
   const built: Partial<Record<Target, string>> = JSON.parse(root.dataset.files || '{}');
 
   const params = new URLSearchParams(location.search);
   const asked = params.get('file');
-  // ?platform=linux alone means the AppImage, the Linux file that runs anywhere
-  const fallback: Record<string, Target> = { mac: 'mac', windows: 'windows', linux: 'appimage' };
+  // ?platform=mac alone means its one file. ?platform=linux starts nothing: its button opened the release page in a new tab
+  const fallback: Record<string, Target> = { mac: 'mac', windows: 'windows' };
   const target = (asked && asked in TARGETS ? asked : fallback[params.get('platform') ?? '']) as Target | undefined;
 
-  if (target) {
-    // Start the file once per visit: reloading, or coming back to this page, leaves history.state set and doesn't
-    // download it again. A new click on /download is a new entry, so it does
-    const start = (url: string | undefined) => {
-      if (!url || history.state?.started) return;
-      history.replaceState({ ...history.state, started: true }, '');
-      // A release's file comes with Content-Disposition: attachment, so the page stays put while it downloads
-      location.assign(url);
-    };
+  // The file the button on /download was clicked for, if it handed one over
+  let handed: string | null = null;
+  try {
+    handed = sessionStorage.getItem(STARTED_FILE_KEY);
+    sessionStorage.removeItem(STARTED_FILE_KEY);
+  } catch {}
 
-    // The site may have been built before the latest release, so ask GitHub first, but not for long
-    Promise.race([
-      fetchLatest(),
-      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('slow')), 2500)),
-    ])
-      .then((release) => start(release.files[target]?.url ?? built[target]))
-      .catch(() => start(built[target]));
+  // Start the file once per visit: reloading, or coming back to this page, leaves history.state set and doesn't
+  // download it again. A new click on /download is a new entry, so it does
+  const start = (url: string) => {
+    if (history.state?.started) return;
+    history.replaceState({ ...history.state, started: true }, '');
+    // A release's file comes with Content-Disposition: attachment, so the page stays put while it downloads
+    location.assign(url);
+  };
+
+  const find = (t: Target) => (isReleaseFile(handed) && TARGETS[t].test(handed) ? handed : built[t]);
+
+  const help = (which: string) => {
+    for (const el of root.querySelectorAll<HTMLElement>('[data-help]')) el.hidden = el.dataset.help !== which;
+  };
+
+  if (target) {
+    const url = find(target);
+    if (url) {
+      help('file');
+      root.querySelector<HTMLAnchorElement>('a[data-direct]')!.href = url;
+      if (!history.state?.started) start(url);
+    } else if (!history.state?.started) {
+      // With no file to be had, the release page has them all, so this page doesn't just sit there
+      location.replace(`${RELEASES_HREF}/latest`);
+    }
+  } else if (params.get('platform') === 'linux') {
+    help('linux');
   }
 </script>
