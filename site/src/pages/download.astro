@@ -3,6 +3,8 @@ import Base from '../layouts/Base.astro';
 import Header from '../components/Header.astro';
 import Footer from '../components/Footer.astro';
 import GitHubMark from '../components/GitHubMark.astro';
+import OsMark from '../components/OsMark.astro';
+import { DOWNLOADS } from '../downloads';
 import { day, fetchLatest, megabytes, type Release, type Target } from '../release';
 import { RELEASES_HREF, REPO_HREF } from '../site';
 
@@ -23,55 +25,7 @@ const size = (t: Target) => {
 };
 const filename = (t: Target, fallback: string) => release?.files[t]?.name ?? fallback;
 
-const cards: {
-  target: Target;
-  os: 'mac' | 'windows' | 'linux';
-  label: string;
-  title: string;
-  button: string;
-  body: string;
-  command?: { before: string; fallback: string };
-  updates: string;
-}[] = [
-  {
-    target: 'mac',
-    os: 'mac',
-    label: 'MACOS · APPLE SILICON',
-    title: 'macOS',
-    button: 'Download .dmg',
-    body: 'Drag it to Applications. It’s signed, and Apple has checked it for malware, so it opens like any other app. For M1 and later.',
-    updates: 'Updates itself',
-  },
-  {
-    target: 'windows',
-    os: 'windows',
-    label: 'WINDOWS · X64',
-    title: 'Windows',
-    button: 'Download .exe',
-    body: 'Run it. It installs for you alone, with no admin prompt, and adds OMFV to the Start menu. It isn’t signed yet, so Windows warns the first time: More info, then Run anyway.',
-    updates: 'Updates itself',
-  },
-  {
-    target: 'appimage',
-    os: 'linux',
-    label: 'LINUX · X64',
-    title: 'AppImage',
-    button: 'Download .AppImage',
-    body: 'Make it executable and run it. It needs FUSE 2: fuse2 on Arch, libfuse2 on Ubuntu.',
-    command: { before: 'chmod +x ', fallback: 'omfv-….AppImage' },
-    updates: 'Updates itself',
-  },
-  {
-    target: 'pacman',
-    os: 'linux',
-    label: 'ARCH, OMARCHY · X64',
-    title: 'pacman',
-    button: 'Download .pacman',
-    body: 'Installs to /opt, with OMFV in the app launcher.',
-    command: { before: 'sudo pacman -U ', fallback: 'omfv-….pacman' },
-    updates: 'Doesn’t update itself yet: install the next one the same way',
-  },
-];
+const cards = DOWNLOADS;
 ---
 
 <Base title="Download · oh-my-f1-viewer" description="Download oh-my-f1-viewer for macOS (Apple silicon), Windows and Linux. Free and open source.">
@@ -98,7 +52,10 @@ const cards: {
                   THIS COMPUTER
                 </span>
               </div>
-              <span class="disp text-[28px]">{c.title}</span>
+              <span class="flex items-center gap-3">
+                <OsMark os={c.os} size={26} />
+                <span class="disp text-[28px]">{c.title}</span>
+              </span>
               <span class="text-sm leading-normal text-[#9a9a9a]">{c.body}</span>
               {c.command && (
                 <code class="mono block border border-[#2c2c2c] bg-black px-3 py-2 text-xs leading-relaxed text-[#cfcfcf] [overflow-wrap:anywhere]">
@@ -148,6 +105,7 @@ const cards: {
 
 <script>
   import { day, fetchLatest, megabytes } from '../release';
+  import { STARTED_HREF } from '../site';
 
   const root = document.querySelector<HTMLElement>('[data-download]')!;
   const all = <T extends Element = HTMLElement>(selector: string) => root.querySelectorAll<T>(selector);
@@ -167,6 +125,17 @@ const cards: {
       card.querySelector<HTMLElement>('[data-mine]')!.hidden = !mine;
       if (!mine) card.querySelector('.btn')!.classList.add('btn-ghost');
     }
+  }
+
+  // A plain click goes to the page that starts the download and says what's next. A middle click, or copying the link,
+  // still gets the file itself
+  for (const a of all<HTMLAnchorElement>('a[data-file]')) {
+    a.addEventListener('click', (e) => {
+      if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      const platform = a.closest<HTMLElement>('[data-os]')!.dataset.os!;
+      location.href = `${STARTED_HREF}?platform=${platform}&file=${a.dataset.file}`;
+    });
   }
 
   // The site may have been built before the latest release, so ask again. If GitHub doesn't answer, the links from

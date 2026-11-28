@@ -1,8 +1,11 @@
 /** The repo on GitHub, where "Star on GitHub" goes. */
 export const REPO_HREF = 'https://github.com/natheihei/oh-my-f1-viewer';
 
-/** The maker on X. */
-export const X_HREF = 'https://x.com/yueyaoz';
+/** OMFV on X, for new features and tips. */
+export const X_HREF = 'https://x.com/OhMyF1Viewer';
+
+/** The handle that X_HREF goes to. */
+export const X_HANDLE = '@OhMyF1Viewer';
 
 /** The Discord server's invite. Until it's set, the page shows no Discord link. */
 export const DISCORD_HREF: string = 'https://discord.gg/HUE7n4rXwk';
@@ -12,6 +15,9 @@ export const RELEASES_HREF = `${REPO_HREF}/releases`;
 
 /** Where "Download" goes: the page with a link to each file in the latest release. */
 export const DOWNLOAD_HREF = '/download';
+
+/** Where a download button goes: it starts the download there, and asks you to stay in touch. */
+export const STARTED_HREF = '/download/started';
 
 /** What the release builds for. See docs/RELEASE.md. */
 export const PLATFORMS = 'macOS (Apple silicon), Windows and Linux';

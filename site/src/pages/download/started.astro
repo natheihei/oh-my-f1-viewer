@@ -1,0 +1,118 @@
+---
+import Base from '../../layouts/Base.astro';
+import Header from '../../components/Header.astro';
+import Footer from '../../components/Footer.astro';
+import GitHubMark from '../../components/GitHubMark.astro';
+import XMark from '../../components/XMark.astro';
+import DiscordMark from '../../components/DiscordMark.astro';
+import { fetchLatest, type Release, type Target } from '../../release';
+import { DISCORD_HREF, REPO_HREF, X_HANDLE, X_HREF } from '../../site';
+
+// /download/started?platform=linux&file=appimage. A download button on /download comes here, and the script below
+// starts the file. These are the release that was latest as the site was built, and the script asks GitHub again
+let release: Release | undefined;
+try {
+  release = await fetchLatest();
+} catch (err) {
+  console.warn(`[download/started] couldn't read the latest release: ${(err as Error).message}`);
+}
+const files = JSON.stringify(
+  Object.fromEntries(Object.entries(release?.files ?? {}).map(([t, f]) => [t as Target, f.url])),
+);
+---
+
+<Base
+  title="Thanks · oh-my-f1-viewer"
+  description="Thanks for downloading OMFV. Star it on GitHub, follow along on X, or come say hi on Discord."
+  noindex
+>
+  <Header />
+  <main data-started data-files={files}>
+    <div class="wrap flex flex-col gap-10 pt-14 pb-24">
+      <h1 class="disp h2">Thanks for giving OMFV a spin.</h1>
+
+      <div class:list={['grid gap-px border border-[#232323] bg-[#232323]', DISCORD_HREF ? 'md:grid-cols-3' : 'md:grid-cols-2']}>
+        <div class="flex flex-col gap-3 bg-ink p-6">
+          <span class="flex items-center gap-2 text-dim"><GitHubMark size={14} /><span class="mono text-[11px] tracking-[0.08em]">GITHUB</span></span>
+          <span class="disp text-[26px]">Star it, break it, build it</span>
+          <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-normal text-[#b9b9b9]">
+            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Star the repo</span></li>
+            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Report what breaks</span></li>
+            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Contribute, all welcome</span></li>
+          </ul>
+          <div class="mt-auto flex flex-wrap items-center gap-3 pt-3">
+            <a class="btn btn-ghost btn-star" href={REPO_HREF}><GitHubMark />Star on GitHub</a>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-3 bg-ink p-6">
+          <span class="flex items-center gap-2 text-dim"><XMark size={13} /><span class="mono text-[11px] tracking-[0.08em]">X</span></span>
+          <span class="disp text-[26px]">Follow along</span>
+          <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-normal text-[#b9b9b9]">
+            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Feature updates</span></li>
+            <li class="flex gap-2"><b class="mono text-signal">›</b><span>Tips for getting more out of the agent</span></li>
+          </ul>
+          <div class="mt-auto flex flex-wrap items-center gap-3 pt-3">
+            <a class="btn btn-ghost" href={X_HREF}><XMark size={14} />Follow {X_HANDLE}</a>
+          </div>
+        </div>
+
+        {
+          DISCORD_HREF && (
+            <div class="flex flex-col gap-3 bg-ink p-6">
+              <span class="flex items-center gap-2 text-dim">
+                <DiscordMark size={15} />
+                <span class="mono text-[11px] tracking-[0.08em]">DISCORD</span>
+              </span>
+              <span class="disp text-[26px]">Come say hi</span>
+              <ul class="m-0 flex list-none flex-col gap-1.5 p-0 text-sm leading-normal text-[#b9b9b9]">
+                <li class="flex gap-2"><b class="mono text-signal">›</b><span>Chat with me</span></li>
+                <li class="flex gap-2"><b class="mono text-signal">›</b><span>Get help setting it up</span></li>
+                <li class="flex gap-2"><b class="mono text-signal">›</b><span>Discuss features and what’s next</span></li>
+              </ul>
+              <div class="mt-auto flex flex-wrap items-center gap-3 pt-3">
+                <a class="btn btn-ghost" href={DISCORD_HREF}>
+                  <DiscordMark size={16} />
+                  Join the Discord
+                </a>
+              </div>
+            </div>
+          )
+        }
+      </div>
+    </div>
+  </main>
+  <Footer />
+</Base>
+
+<script>
+  import { fetchLatest, TARGETS, type Target } from '../../release';
+
+  const root = document.querySelector<HTMLElement>('[data-started]')!;
+  const built: Partial<Record<Target, string>> = JSON.parse(root.dataset.files || '{}');
+
+  const params = new URLSearchParams(location.search);
+  const asked = params.get('file');
+  // ?platform=linux alone means the AppImage, the Linux file that runs anywhere
+  const fallback: Record<string, Target> = { mac: 'mac', windows: 'windows', linux: 'appimage' };
+  const target = (asked && asked in TARGETS ? asked : fallback[params.get('platform') ?? '']) as Target | undefined;
+
+  if (target) {
+    // Start the file once per visit: reloading, or coming back to this page, leaves history.state set and doesn't
+    // download it again. A new click on /download is a new entry, so it does
+    const start = (url: string | undefined) => {
+      if (!url || history.state?.started) return;
+      history.replaceState({ ...history.state, started: true }, '');
+      // A release's file comes with Content-Disposition: attachment, so the page stays put while it downloads
+      location.assign(url);
+    };
+
+    // The site may have been built before the latest release, so ask GitHub first, but not for long
+    Promise.race([
+      fetchLatest(),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error('slow')), 2500)),
+    ])
+      .then((release) => start(release.files[target]?.url ?? built[target]))
+      .catch(() => start(built[target]));
+  }
+</script>
