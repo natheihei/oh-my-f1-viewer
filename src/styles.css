@@ -1396,7 +1396,7 @@
 
 /*
  * The sync strip: docked over the timeline while the start is found and marked. It covers the palette, which is
- * hidden meanwhile, since its keys are the strip's.
+ * hidden meanwhile, since Enter and Esc are the strip's.
  */
 .sync-strip {
   @apply absolute inset-x-0 bottom-0 z-40 flex flex-col gap-2 bg-panel text-ink;
@@ -1423,10 +1423,6 @@
   @apply min-w-0 flex-1 truncate;
 }
 
-.sync-strip-time {
-  @apply shrink-0 text-dim tabular-nums;
-}
-
 .sync-strip-keys {
   @apply ml-3 min-w-0 truncate text-dim;
 }
@@ -1435,9 +1431,9 @@
   @apply flex-1;
 }
 
-.sync-strip-nudged {
-  @apply text-center tabular-nums;
-  min-width: 8ch;
+.sync-strip-readout {
+  @apply shrink-0 text-center tabular-nums;
+  min-width: 13ch;
 }
 
 .sync-step {
