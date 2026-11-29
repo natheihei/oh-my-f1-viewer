@@ -195,7 +195,8 @@ The SQLite session data ([SESSION_DATA.md](SESSION_DATA.md)), on the real archiv
   the START tick, ⇧→ nudged the mark +0.1 s twice and back, and the row was in `video_marks`. Reopened, the data was ready in 1.4 s from
   the mark, and at 25:03 the timing tower matched the broadcast's gaps (VER, RUS +0.3, HAD +1.0, GAS +1.3). "Mark the start manually"
   opened at 533.62, and Esc went back to 25:03. "Remove manual mark" was hidden, as nothing else places a replay now. The strip's keys
-  have since given way to six buttons, the same before and after the mark: ±1 s, ±0.1 s and ±0.02 s, a frame.
+  have since given way to ten buttons, the same before and after the mark: ±30 s, ±10 s, ±1 s, ±0.1 s and ±0.02 s, a frame. The ±30 s and
+  ±10 s buttons are new since and not yet tried on a real session.
 - Opening the sync strip as a replay opens, before its video shows (2026-11-28). The strip seeks to the saved start, and that seek was
   lost in 2 of 12 tries: the player put the video back at the start it loaded with once its metadata came in. With the seek kept until
   then, the video was on 533.62 in 12 of 12 tries.

@@ -8,9 +8,10 @@ import { FRAME_SEC, host, useLive, type SessionInfo } from '../host';
 
 /**
  * The steps on both sides of the strip, in seconds: they move the paused video while finding the start, and the
- * mark once it's made. The smallest is a frame. The arrows are left to the timeline, a 10 s skip, as everywhere.
+ * mark once it's made. The largest two get near the start quickly, and the smallest is a frame. The arrows are left
+ * to the timeline, a 10 s skip, as everywhere.
  */
-const STEPS = [1, 0.1, FRAME_SEC];
+const STEPS = [30, 10, 1, 0.1, FRAME_SEC];
 
 /** One line for both steps of the strip, under its buttons. */
 const HINT = `${FRAME_SEC} s is one frame · if unsure, mark late: early shows data before the picture does`;
