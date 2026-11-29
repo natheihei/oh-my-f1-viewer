@@ -194,7 +194,8 @@ The SQLite session data ([SESSION_DATA.md](SESSION_DATA.md)), on the real archiv
   frame (20 ms each), and the lights went out between 533.60 and 533.62 on the video. Enter on 533.62 drew every chart at once and showed
   the START tick, ⇧→ nudged the mark +0.1 s twice and back, and the row was in `video_marks`. Reopened, the data was ready in 1.4 s from
   the mark, and at 25:03 the timing tower matched the broadcast's gaps (VER, RUS +0.3, HAD +1.0, GAS +1.3). "Mark the start manually"
-  opened at 533.62, and Esc went back to 25:03. "Remove manual mark" was hidden, as nothing else places a replay now.
+  opened at 533.62, and Esc went back to 25:03. "Remove manual mark" was hidden, as nothing else places a replay now. The strip's keys
+  have since given way to six buttons, the same before and after the mark: ±1 s, ±0.1 s and ±0.02 s, a frame.
 - The viewing agent with the session waiting on the mark, on the same race with GPT-6.1 Terra (2026-11-28). It opened the race and
   suggested the tower, saying to mark lights out with SYNC ±. "go to lap 10", "who's leading?" and "jump to lights out" called no tool
   and pointed to SYNC ±, and "how do I sync this?" gave the steps. "skip ahead 8 minutes" still seeked by delta. With the start marked, in

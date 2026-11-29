@@ -1,14 +1,19 @@
 /**
  * Lining the data up with the video by hand: SYNC ± beside the timeline, and the strip it opens over it. The
- * strip steps the paused video to the start, marks it, then nudges the mark. See src/host/sync.ts.
+ * strip steps the paused video to the start with its buttons, marks it, then moves the mark with the same buttons.
+ * See src/host/sync.ts.
  */
 import { useEffect, useRef, useState } from 'react';
 import { FRAME_SEC, host, useLive, type SessionInfo } from '../host';
 
-/** Seconds ←/→ step the video by while finding the start, and nudge the mark by once it's made. */
-const STEP_SEC = 1;
-/** What ⇧ nudges a mark by: a frame is finer than the eye can line a chart up with. */
-const FINE_NUDGE_SEC = 0.1;
+/**
+ * The steps on both sides of the strip, in seconds: they move the paused video while finding the start, and the
+ * mark once it's made. The smallest is a frame. The arrows are left to the timeline, a 10 s skip, as everywhere.
+ */
+const STEPS = [1, 0.1, FRAME_SEC];
+
+/** One line for both steps of the strip, under its buttons. */
+const HINT = `${FRAME_SEC} s is one frame · if unsure, mark late: early shows data before the picture does`;
 
 /** What starts the session's clock: lights out in a race or sprint, the pit exit going green otherwise. */
 function startOf(type: SessionInfo['type'] | undefined): { name: string; find: string } {
@@ -17,16 +22,22 @@ function startOf(type: SessionInfo['type'] | undefined): { name: string; find: s
     : { name: 'the green light', find: 'Step to the frame where the pit exit light turns green' };
 }
 
+/** A video time to the hundredth, fine enough to tell frames apart. */
 function videoTime(sec: number): string {
-  const tenths = Math.max(0, Math.round(sec * 10));
-  const s = Math.floor(tenths / 10);
+  const hundredths = Math.max(0, Math.round(sec * 100));
+  const s = Math.floor(hundredths / 100);
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}.${tenths % 10}`;
+  return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}.${pad(hundredths % 100)}`;
 }
 
 function signed(sec: number): string {
-  const rounded = Math.round(sec * 10) / 10;
-  return `${rounded < 0 ? '−' : '+'}${Math.abs(rounded).toFixed(1)} s`;
+  const rounded = Math.round(sec * 100) / 100;
+  return `${rounded < 0 ? '−' : '+'}${Math.abs(rounded).toFixed(2)} s`;
+}
+
+/** A step's label, like −0.02s: the sign of `sign`, and the step as written. */
+function stepLabel(sign: 1 | -1, sec: number): string {
+  return `${sign < 0 ? '−' : '+'}${sec}s`;
 }
 
 /** Steps the paused video while finding the start: negative goes back. */
@@ -39,13 +50,7 @@ function stepBy(seconds: number): void {
 function stripKey(e: KeyboardEvent, step: 'find' | 'adjust'): (() => void) | null {
   const target = e.target as HTMLElement | null;
   if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA') return null;
-  if (e.ctrlKey || e.metaKey || e.altKey) return null;
-  const back = e.key === 'ArrowLeft';
-  if (back || e.key === 'ArrowRight') {
-    const sign = back ? -1 : 1;
-    if (step === 'find') return () => stepBy(sign * (e.shiftKey ? FRAME_SEC : STEP_SEC));
-    return () => void host.sync.nudge({ seconds: sign * (e.shiftKey ? FINE_NUDGE_SEC : STEP_SEC) }).catch(() => {});
-  }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return null;
   if (e.key === 'Enter') return step === 'find' ? () => void host.sync.mark().catch(() => {}) : () => host.sync.done();
   if (e.key === 'Escape') return step === 'find' ? () => host.sync.cancel() : () => host.sync.done();
   return null;
@@ -71,7 +76,7 @@ export function SyncStrip() {
       e.stopImmediatePropagation();
       act();
     };
-    // Capturing, so the timeline's own arrows and the palette never see these keys.
+    // Capturing, so the palette never sees Enter or Esc while the strip is open.
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [step]);
@@ -80,42 +85,60 @@ export function SyncStrip() {
 
   if (!step) return null;
   const start = startOf(type);
+  const finding = step === 'find';
   const mark = () => host.sync.mark().catch((e: Error) => setError(e.message));
-  const nudge = (seconds: number) => () => void host.sync.nudge({ seconds }).catch((e: Error) => setError(e.message));
+  const move = (seconds: number) => () =>
+    finding ? stepBy(seconds) : void host.sync.nudge({ seconds }).catch((e: Error) => setError(e.message));
+  const button = (sign: 1 | -1, sec: number) => {
+    const frame = sec === FRAME_SEC;
+    const amount = frame ? 'one frame' : sec === 1 ? 'one second' : `${sec} seconds`;
+    const label = finding
+      ? `${sign < 0 ? 'Back' : 'Forward'} ${amount}`
+      : `Move the start ${amount} ${sign < 0 ? 'earlier' : 'later'}`;
+    return (
+      <button
+        key={`${sign}${sec}`}
+        type="button"
+        className="sync-step"
+        aria-label={label}
+        title={frame ? 'One frame' : undefined}
+        onPointerUp={(e) => e.currentTarget.blur()}
+        onClick={move(sign * sec)}
+      >
+        {stepLabel(sign, sec)}
+      </button>
+    );
+  };
 
   return (
     <div className="sync-strip" data-testid="sync-strip" data-step={step} role="region" aria-label="Sync with the video">
       <div className="sync-strip-line">
         <span className="sync-strip-label">sync</span>
-        {step === 'find' ? (
-          <span className="sync-strip-text">{error ?? blocked ?? `${start.find}, then mark it.`}</span>
-        ) : (
-          <span className="sync-strip-text">
-            {error ??
-              (live || strip.startSec === null
+        <span className="sync-strip-text">
+          {error ??
+            (finding
+              ? (blocked ?? `${start.find}, then mark it.`)
+              : live || strip.startSec === null
                 ? `Marked ${start.name} · saved on this computer`
                 : `${start.name[0].toUpperCase()}${start.name.slice(1)} at ${videoTime(strip.startSec)} · saved on this computer`)}
-          </span>
-        )}
-        {step === 'find' && !live ? <span className="sync-strip-time">{videoTime(timeSec)}</span> : null}
+        </span>
       </div>
       <div className="sync-strip-line">
-        {step === 'find' ? (
+        {STEPS.map((sec) => button(-1, sec))}
+        {finding ? (
+          <span className="sync-strip-readout" data-testid="sync-time" title="The frame on screen">
+            {live ? 'live' : videoTime(timeSec)}
+          </span>
+        ) : (
+          <span className="sync-strip-readout" data-testid="sync-nudged" title="How far the mark has moved">
+            {signed(strip.nudgedSec)}
+          </span>
+        )}
+        {[...STEPS].reverse().map((sec) => button(1, sec))}
+        <span className="sync-strip-keys">{HINT}</span>
+        <span className="sync-strip-gap" />
+        {finding ? (
           <>
-            <button type="button" className="sync-step" aria-label="Back one second" onClick={() => stepBy(-STEP_SEC)}>
-              −1s
-            </button>
-            <button type="button" className="sync-step" aria-label="Back one frame" onClick={() => stepBy(-FRAME_SEC)}>
-              −1f
-            </button>
-            <button type="button" className="sync-step" aria-label="Forward one frame" onClick={() => stepBy(FRAME_SEC)}>
-              +1f
-            </button>
-            <button type="button" className="sync-step" aria-label="Forward one second" onClick={() => stepBy(STEP_SEC)}>
-              +1s
-            </button>
-            <span className="sync-strip-keys">← → a second · ⇧ a frame</span>
-            <span className="sync-strip-gap" />
             <button type="button" className="sync-action sync-action-main" data-testid="sync-mark" disabled={blocked !== null} title={blocked ?? undefined} onClick={mark}>
               Mark {start.name} <kbd>↵</kbd>
             </button>
@@ -124,28 +147,9 @@ export function SyncStrip() {
             </button>
           </>
         ) : (
-          <>
-            <button type="button" className="sync-step" aria-label="Move the start a second earlier" onClick={nudge(-STEP_SEC)}>
-              −1s
-            </button>
-            <button type="button" className="sync-step" aria-label="Move the start a tenth earlier" onClick={nudge(-FINE_NUDGE_SEC)}>
-              −0.1
-            </button>
-            <span className="sync-strip-nudged" data-testid="sync-nudged">
-              {signed(strip.nudgedSec)}
-            </span>
-            <button type="button" className="sync-step" aria-label="Move the start a tenth later" onClick={nudge(FINE_NUDGE_SEC)}>
-              +0.1
-            </button>
-            <button type="button" className="sync-step" aria-label="Move the start a second later" onClick={nudge(STEP_SEC)}>
-              +1s
-            </button>
-            <span className="sync-strip-keys">If unsure, mark late: early shows data before the picture does</span>
-            <span className="sync-strip-gap" />
-            <button type="button" className="sync-action sync-action-main" data-testid="sync-done" onClick={() => host.sync.done()}>
-              Done <kbd>↵</kbd>
-            </button>
-          </>
+          <button type="button" className="sync-action sync-action-main" data-testid="sync-done" onClick={() => host.sync.done()}>
+            Done <kbd>↵</kbd>
+          </button>
         )}
       </div>
     </div>
