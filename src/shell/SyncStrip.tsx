@@ -29,6 +29,12 @@ function signed(sec: number): string {
   return `${rounded < 0 ? '−' : '+'}${Math.abs(rounded).toFixed(1)} s`;
 }
 
+/** Steps the paused video while finding the start: negative goes back. */
+function stepBy(seconds: number): void {
+  host.playback.pause();
+  host.playback.seekBy({ seconds });
+}
+
 /** A key the strip takes while it's open, or null to leave it to the rest of the app. */
 function stripKey(e: KeyboardEvent, step: 'find' | 'adjust'): (() => void) | null {
   const target = e.target as HTMLElement | null;
@@ -37,8 +43,8 @@ function stripKey(e: KeyboardEvent, step: 'find' | 'adjust'): (() => void) | nul
   const back = e.key === 'ArrowLeft';
   if (back || e.key === 'ArrowRight') {
     const sign = back ? -1 : 1;
-    if (step === 'find') return () => host.sync.step({ seconds: sign * (e.shiftKey ? FRAME_SEC : STEP_SEC) });
-    return () => void host.sync.nudge({ seconds: sign * (e.shiftKey ? FINE_NUDGE_SEC : STEP_SEC) });
+    if (step === 'find') return () => stepBy(sign * (e.shiftKey ? FRAME_SEC : STEP_SEC));
+    return () => void host.sync.nudge({ seconds: sign * (e.shiftKey ? FINE_NUDGE_SEC : STEP_SEC) }).catch(() => {});
   }
   if (e.key === 'Enter') return step === 'find' ? () => void host.sync.mark().catch(() => {}) : () => host.sync.done();
   if (e.key === 'Escape') return step === 'find' ? () => host.sync.cancel() : () => host.sync.done();
@@ -76,7 +82,6 @@ export function SyncStrip() {
   const start = startOf(type);
   const mark = () => host.sync.mark().catch((e: Error) => setError(e.message));
   const nudge = (seconds: number) => () => void host.sync.nudge({ seconds }).catch((e: Error) => setError(e.message));
-  const stepBy = (seconds: number) => () => host.sync.step({ seconds });
 
   return (
     <div className="sync-strip" data-testid="sync-strip" data-step={step} role="region" aria-label="Sync with the video">
@@ -97,16 +102,16 @@ export function SyncStrip() {
       <div className="sync-strip-line">
         {step === 'find' ? (
           <>
-            <button type="button" className="sync-step" aria-label="Back one second" onClick={stepBy(-STEP_SEC)}>
+            <button type="button" className="sync-step" aria-label="Back one second" onClick={() => stepBy(-STEP_SEC)}>
               −1s
             </button>
-            <button type="button" className="sync-step" aria-label="Back one frame" onClick={stepBy(-FRAME_SEC)}>
+            <button type="button" className="sync-step" aria-label="Back one frame" onClick={() => stepBy(-FRAME_SEC)}>
               −1f
             </button>
-            <button type="button" className="sync-step" aria-label="Forward one frame" onClick={stepBy(FRAME_SEC)}>
+            <button type="button" className="sync-step" aria-label="Forward one frame" onClick={() => stepBy(FRAME_SEC)}>
               +1f
             </button>
-            <button type="button" className="sync-step" aria-label="Forward one second" onClick={stepBy(STEP_SEC)}>
+            <button type="button" className="sync-step" aria-label="Forward one second" onClick={() => stepBy(STEP_SEC)}>
               +1s
             </button>
             <span className="sync-strip-keys">← → a second · ⇧ a frame</span>

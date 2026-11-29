@@ -6,7 +6,7 @@ This page lists what it offers.
 
 The source is the reference: each write and query is defined in [src/host/index.ts](../src/host/index.ts),
 [src/host/layoutOps.ts](../src/host/layoutOps.ts), [src/host/suggestions.ts](../src/host/suggestions.ts),
-[src/host/components.ts](../src/host/components.ts), [src/host/health.ts](../src/host/health.ts) and [src/host/backgrounds.ts](../src/host/backgrounds.ts) with its own description and argument schema. If this page and the code
+[src/host/components.ts](../src/host/components.ts), [src/host/sync.ts](../src/host/sync.ts), [src/host/health.ts](../src/host/health.ts) and [src/host/backgrounds.ts](../src/host/backgrounds.ts) with its own description and argument schema. If this page and the code
 disagree, the code is right and this page needs fixing.
 
 There are three kinds of things:
@@ -297,14 +297,14 @@ feed id.
 ### `host.sync`
 
 Lining the session's data up with its video by hand: the sync strip, opened from SYNC ± beside the timeline or a chart waiting on it. A mark
-wins over anything fetched and is kept per video in the session database. None of these is an agent tool: the agent can't see the picture.
+wins over anything fetched and is kept per video in the session database. None of these is an agent tool: the agent can't see the picture,
+so its prompt tells it to point the viewer to SYNC ±. Finding the start steps the video with `host.playback.pause` and `seekBy`.
 
 | Function | Arguments | Effect |
 | --- | --- | --- |
 | `begin` | none | Opens the strip at `find`: pauses the video, at the start in use if there is one, and remembers where it was. Fails with no session data open |
-| `step` | `seconds: number` | While finding the start, steps the paused video: negative goes back |
 | `mark` | none | Marks the frame on screen as the start, saves it, moves to `adjust` and plays on. Fails with `sync.blocked` when it can't be made |
-| `nudge` | `seconds: number` | Moves the mark later in the video, or earlier when negative, and saves it |
+| `nudge` | `seconds: number` | Moves the mark later in the video, or earlier when negative, and saves it. Fails with no mark |
 | `done` | none | Closes the strip, keeping the mark |
 | `cancel` | none | Closes the strip. Before a mark, the video goes back to where it was and plays if it did |
 | `remove` | none | Removes the viewer's mark of the kind in use. Fails without `sync.fallback` |

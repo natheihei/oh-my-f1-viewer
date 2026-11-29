@@ -53,14 +53,6 @@ export const syncOps = {
       useSyncStrip.setState({ step: 'find', returnTo: { timeSec, playing }, startSec, nudgedSec: 0 }, true);
     },
   ),
-  step: write(
-    { description: 'Step the paused video while finding the start: negative goes back.', args: Type.Object({ seconds: Type.Number() }) },
-    ({ seconds }) => {
-      if (useSyncStrip.getState().step !== 'find') return;
-      sessionControl.pause();
-      sessionControl.seekBy(seconds);
-    },
-  ),
   mark: write({ description: 'Mark the frame on screen as the start of the session, and play on from it.' }, async () => {
     const sync = control();
     const next = sync.markHere();
@@ -74,7 +66,7 @@ export const syncOps = {
     async ({ seconds }) => {
       const sync = control();
       const mark = useSync.getState().mark;
-      if (!mark) return;
+      if (!mark) throw new Error("There's no mark to move: mark the start first.");
       const { startSec, nudgedSec } = useSyncStrip.getState();
       useSyncStrip.setState({ startSec: startSec !== null ? startSec + seconds : null, nudgedSec: nudgedSec + seconds });
       await sync.setMark(mark.ms + seconds * 1000);

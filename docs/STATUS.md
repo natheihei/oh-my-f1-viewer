@@ -195,6 +195,11 @@ The SQLite session data ([SESSION_DATA.md](SESSION_DATA.md)), on the real archiv
   the START tick, ⇧→ nudged the mark +0.1 s twice and back, and the row was in `video_marks`. Reopened, the data was ready in 1.4 s from
   the mark, and at 25:03 the timing tower matched the broadcast's gaps (VER, RUS +0.3, HAD +1.0, GAS +1.3). "Mark the start manually"
   opened at 533.62, and Esc went back to 25:03. "Remove manual mark" was hidden, as nothing else places a replay now.
+- The viewing agent with the session waiting on the mark, on the same race with GPT-6.1 Terra (2026-11-28). It opened the race and
+  suggested the tower, saying to mark lights out with SYNC ±. "go to lap 10", "who's leading?" and "jump to lights out" called no tool
+  and pointed to SYNC ±, and "how do I sync this?" gave the steps. "skip ahead 8 minutes" still seeked by delta. With the start marked, in
+  a new conversation, "the timing tower is about two seconds ahead of the video" had offered a build of a tower with a delay before the
+  prompt said how syncing works; after, it and "data seems out of sync, can you fix it" pointed to SYNC ± to mark it again, later.
 
 Live capture ran on a live practice and a live race: see "Verified on a live practice" and "Verified on a live race".
 
