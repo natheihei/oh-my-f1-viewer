@@ -2,10 +2,13 @@
 import { app, ipcMain, session, shell, type IpcMainInvokeEvent } from 'electron';
 import { randomUUID } from 'node:crypto';
 import type { AgentMode, F1TvStatus, LiveItem } from '../shared/api';
+import type { CompanionRpcResponse, CompanionServerInfo, CompanionSnapshot, CompanionSnapshotPatch, CompanionWindowState } from '../shared/companion';
 import type { PlaceHealth } from '../shared/health';
 import { getMainAppUrl, getMainWindow, sendToRenderer } from './windows';
 import { classifySessionType, listChannels, listEvents, listSessions, listUpcoming } from './f1tv/catalog';
 import { agent } from './agent/agent';
+import type { CompanionServer } from './companion';
+import type { DisplayController } from './companion/displays';
 import { appSettings, setUiState, uiState } from './settings';
 import type { Mods } from './mods';
 import { TimingDb } from './timingdb';
@@ -214,7 +217,30 @@ function createTimingDb(file: string): TimingDb {
   });
 }
 
-export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule(): Promise<void> } {
+const STOPPED_COMPANION: CompanionServerInfo = {
+  running: false,
+  port: null,
+  url: null,
+  urls: [],
+  qrSvg: null,
+  connectedCount: 0,
+  error: null,
+};
+
+const EMPTY_WINDOW_STATE: CompanionWindowState = {
+  fullscreen: false,
+  displayId: null,
+  displays: [],
+  platform: process.platform,
+  awakeHeld: false,
+};
+
+export function setupIpc(
+  databaseFile: string,
+  mods: Mods,
+  companion?: CompanionServer,
+  displays?: DisplayController,
+): { refreshSchedule(): Promise<void> } {
   const timingDb = createTimingDb(databaseFile);
 
   // --- F1 TV account ---
@@ -383,6 +409,46 @@ export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule():
     const undone = await mods.undoBuild();
     track('build_ended', { how: 'undo', mods: undone });
     return undone;
+  });
+
+  // --- LAN Phone Companion ---
+  handle('companion:status', () => companion?.status() ?? STOPPED_COMPANION);
+  handle('companion:regenerateToken', () => companion?.regenerateToken() ?? STOPPED_COMPANION);
+  ipcMain.on('companion:pushState', (evt, snapshot) => {
+    if (isTrusted(evt) && companion && snapshot && typeof snapshot === 'object') {
+      companion.pushState(snapshot as CompanionSnapshot);
+    }
+  });
+  ipcMain.on('companion:pushPatch', (evt, patch) => {
+    if (isTrusted(evt) && companion && patch && typeof patch === 'object') {
+      companion.pushPatch(patch as CompanionSnapshotPatch);
+    }
+  });
+  ipcMain.on('companion:rpcResult', (evt, res) => {
+    if (isTrusted(evt) && companion && res && typeof res === 'object') {
+      companion.handleRpcResult(res as CompanionRpcResponse);
+    }
+  });
+  handle('companion:windowState', () => displays?.getState() ?? EMPTY_WINDOW_STATE);
+  handle('companion:moveToDisplay', (_e, rawOpts) => {
+    if (!displays) return { ok: false, window: EMPTY_WINDOW_STATE };
+    const opts = rawOpts && typeof rawOpts === 'object' ? (rawOpts as { displayId?: unknown; fullscreen?: unknown }) : {};
+    const displayId = typeof opts.displayId === 'number' && Number.isFinite(opts.displayId) ? opts.displayId : NaN;
+    if (!Number.isFinite(displayId)) return { ok: false, window: displays.getState() };
+    const fullscreen = typeof opts.fullscreen === 'boolean' ? opts.fullscreen : undefined;
+    return displays.moveToDisplay({ displayId, fullscreen });
+  });
+  handle('companion:setFullscreen', (_e, fullscreen) => {
+    if (!displays) return { ok: false, window: EMPTY_WINDOW_STATE };
+    return displays.setFullscreen(fullscreen === true);
+  });
+  handle('companion:setKeepAwake', (_e, active) => {
+    if (!displays) return { awakeHeld: false };
+    return displays.setKeepAwake(active === true);
+  });
+  handle('companion:openDisplaySettings', () => {
+    if (!displays) return { ok: false };
+    return displays.openDisplaySettings();
   });
 
   return { refreshSchedule: () => timingDb.refreshSchedule() };

@@ -49,7 +49,7 @@ export interface AttachedTag {
 }
 
 /** A settings panel the palette shows in its place. */
-export type PalettePanel = 'background' | 'agent';
+export type PalettePanel = 'background' | 'agent' | 'companion';
 
 /** Called once when the panel open now closes, however it closes. */
 let onPanelClose: (() => void) | null = null;
@@ -128,17 +128,24 @@ export const palette = {
     set((e) => ({ ...e, fix: { ...fix, running: true, failed: undefined } }));
     try {
       const done = await fix.run();
-      set((e) => ({ id: e.id, role: 'system', text: done }));
+      if (!usePalette.getState().entries.find((e) => e.id === id)?.fix?.running) return;
+      set((e) => (e.fix?.running ? { id: e.id, role: 'system', text: done } : e));
     } catch (err) {
+      if (!usePalette.getState().entries.find((e) => e.id === id)?.fix?.running) return;
       const raw = err instanceof Error ? err.message : String(err);
       const failed = raw.replace(/^Error invoking remote method '[^']*':\s*(?:Error:\s*)?/, '').trim();
-      set((e) => ({ ...e, fix: { ...fix, running: false, failed } }));
+      set((e) => (e.fix?.running ? { ...e, fix: { ...fix, running: false, failed } } : e));
     }
   },
-  /** Puts an error's fix away: the block becomes a line naming the command, for later. */
-  dismissFix(id: number): void {
+  /**
+   * Puts an error's fix away: the block becomes a line naming the command, for later.
+   * Pass `{ force: true }` to dismiss a running fix (e.g. when cancelling an active PC handoff).
+   */
+  dismissFix(id: number, opts?: { force?: boolean }): void {
     usePalette.setState((s) => ({
-      entries: s.entries.map((e) => (e.id === id && e.fix && !e.fix.running ? { id: e.id, role: 'error', text: `${e.text} ${e.fix.command} fixes it.` } : e)),
+      entries: s.entries.map((e) =>
+        e.id === id && e.fix && (opts?.force || !e.fix.running) ? { id: e.id, role: 'error', text: `${e.text} ${e.fix.command} fixes it.` } : e,
+      ),
     }));
   },
   /** Runs an entry's action, which then goes: it can only be taken once. */

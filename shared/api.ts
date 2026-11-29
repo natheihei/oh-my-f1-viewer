@@ -361,6 +361,22 @@ export interface OmfvApi {
     /** Puts the mods folder back. Resolves to how many mods that undid. */
     undo(): Promise<number>;
   };
+  /** LAN Phone Companion server bridge: pairing info, state snapshots, display routing, and phone RPCs. */
+  companion: {
+    status(): Promise<import('./companion').CompanionServerInfo>;
+    onStatus(cb: (info: import('./companion').CompanionServerInfo) => void): () => void;
+    regenerateToken(): Promise<import('./companion').CompanionServerInfo>;
+    pushState(snapshot: import('./companion').CompanionSnapshot): void;
+    pushPatch(patch: import('./companion').CompanionSnapshotPatch): void;
+    onRpc(cb: (req: import('./companion').CompanionRpcRequest) => void): () => void;
+    rpcResult(res: import('./companion').CompanionRpcResponse): void;
+    windowState(): Promise<import('./companion').CompanionWindowState>;
+    onWindowState(cb: (state: import('./companion').CompanionWindowState) => void): () => void;
+    moveToDisplay(opts: { displayId: number; fullscreen?: boolean }): Promise<{ ok: boolean; window: import('./companion').CompanionWindowState }>;
+    setFullscreen(fullscreen: boolean): Promise<{ ok: boolean; window: import('./companion').CompanionWindowState }>;
+    setKeepAwake(active: boolean): Promise<{ awakeHeld: boolean }>;
+    openDisplaySettings(): Promise<{ ok: boolean }>;
+  };
 }
 
 declare global {

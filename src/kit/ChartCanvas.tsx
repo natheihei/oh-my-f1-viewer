@@ -4,7 +4,7 @@
  * the tile by that much, where the host marks the cut.
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { Ctx } from './draw';
+import { isTvCanvasMode, TV_CANVAS_SCALE, type Ctx } from './draw';
 
 export interface Box {
   width: number;
@@ -56,6 +56,21 @@ function useFontsReady(): boolean {
   return ready;
 }
 
+/** Tracks `[data-tv-mode="true"]` on the document so grid charts rescale immediately when TV Mode toggles. */
+function useTvCanvasMode(): boolean {
+  const [tv, setTv] = useState(isTvCanvasMode);
+  useEffect(() => {
+    if (typeof document === 'undefined' || !document.documentElement) return;
+    const sync = () => setTv(isTvCanvasMode());
+    sync();
+    if (typeof MutationObserver === 'undefined') return;
+    const observer = new MutationObserver(sync);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-tv-mode'] });
+    return () => observer.disconnect();
+  }, []);
+  return tv;
+}
+
 /**
  * Draws `model` with `draw`, a function that doesn't change. Keep the model's reference until its data changes.
  * `extent`, also a function that doesn't change, lets the canvas be larger than the tile. `onPointer` hears
@@ -80,6 +95,10 @@ export function ChartCanvas<M>({
   const [drawn, setDrawn] = useState<{ width: number; height: number } | null>(null);
   const [size, setSize] = useState<Size | null>(null);
   const fonts = useFontsReady();
+  const tvMode = useTvCanvasMode();
+  const inPreview = Boolean(box.current?.closest('.strip-view, .tv-draft-stage'));
+  // Previews in the suggestion strip or hidden draft stage keep 1x scale; grid tiles take TV scale.
+  const scale = tvMode && !inPreview ? TV_CANVAS_SCALE : 1;
 
   useLayoutEffect(() => {
     const frame = box.current;
@@ -98,18 +117,22 @@ export function ChartCanvas<M>({
     const canvas = ref.current;
     const ctx = canvas?.getContext('2d');
     if (!canvas || !ctx || !size || size.width === 0 || size.height === 0) return;
+    const logicalWidth = size.width / scale;
+    const logicalHeight = size.height / scale;
     const compact = size.width < COMPACT_BELOW.width || size.height < COMPACT_BELOW.height;
-    const tile = { width: size.width, height: size.height, compact };
+    const tile = { width: logicalWidth, height: logicalHeight, compact };
     const wanted = extent?.(model, tile);
-    const width = Math.max(size.width, Math.ceil(wanted?.width ?? 0));
-    const height = Math.max(size.height, Math.ceil(wanted?.height ?? 0));
-    canvas.width = Math.round(width * size.ratio);
-    canvas.height = Math.round(height * size.ratio);
-    ctx.setTransform(size.ratio, 0, 0, size.ratio, 0, 0);
+    const width = Math.max(logicalWidth, Math.ceil(wanted?.width ?? 0));
+    const height = Math.max(logicalHeight, Math.ceil(wanted?.height ?? 0));
+    const cssWidth = Math.round(width * scale);
+    const cssHeight = Math.round(height * scale);
+    canvas.width = Math.round(cssWidth * size.ratio);
+    canvas.height = Math.round(cssHeight * size.ratio);
+    ctx.setTransform(size.ratio * scale, 0, 0, size.ratio * scale, 0, 0);
     ctx.clearRect(0, 0, width, height);
-    setDrawn((d) => (d && d.width === width && d.height === height ? d : { width, height }));
+    setDrawn((d) => (d && d.width === cssWidth && d.height === cssHeight ? d : { width: cssWidth, height: cssHeight }));
     draw(ctx, model, { width, height, compact });
-  }, [model, draw, extent, size, fonts]);
+  }, [model, draw, extent, size, fonts, scale]);
 
   // The box is the tile, and the canvas is laid out at the size it draws: past the box when the chart asks.
   return (
@@ -117,12 +140,13 @@ export function ChartCanvas<M>({
       <canvas
         ref={ref}
         className="chart-canvas"
+        data-tv-scale={scale}
         style={drawn ? { width: drawn.width, height: drawn.height } : undefined}
         onPointerMove={
           onPointer &&
           ((e) => {
             const r = e.currentTarget.getBoundingClientRect();
-            onPointer({ x: e.clientX - r.left, y: e.clientY - r.top });
+            onPointer({ x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale });
           })
         }
         onPointerLeave={onPointer && (() => onPointer(null))}
@@ -130,7 +154,7 @@ export function ChartCanvas<M>({
           onClick &&
           ((e) => {
             const r = e.currentTarget.getBoundingClientRect();
-            onClick({ x: e.clientX - r.left, y: e.clientY - r.top });
+            onClick({ x: (e.clientX - r.left) / scale, y: (e.clientY - r.top) / scale });
           })
         }
       />

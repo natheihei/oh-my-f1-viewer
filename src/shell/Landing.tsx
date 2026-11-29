@@ -6,10 +6,11 @@
  * live session's row starts open. It never says how a session went: the calendar doesn't know.
  */
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useLive } from '../host';
+import { useLive, type Live } from '../host';
 import { landing, liveSession, useLanding } from './landingState';
 import { relative, suffixesFor, tapeRows, tapeSessions } from './landingModel';
 import { useOnboarding } from './onboardingState';
+import { usePaletteKeyLabel } from './paletteKey';
 
 const dayTime = new Intl.DateTimeFormat(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
 const dayMonth = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
@@ -25,6 +26,21 @@ export function useLandingShown(): boolean {
 
 export function Landing() {
   const schedule = useLive((s) => s.schedule);
+  const tvMode = useLive((s) => s.companion.tvMode);
+  const connectedCount = useLive((s) => s.companion.server.connectedCount);
+  return <LandingView schedule={schedule} tvMode={tvMode} connectedCount={connectedCount} />;
+}
+
+export function LandingView({
+  schedule,
+  tvMode,
+  connectedCount,
+}: {
+  schedule: Live['schedule'];
+  tvMode: boolean;
+  connectedCount: number;
+}) {
+  const keyLabel = usePaletteKeyLabel();
   const { selected, suffixes } = useLanding();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -65,19 +81,34 @@ export function Landing() {
 
   return (
     <div className="landing" data-testid="landing" role="region" aria-label="Sessions">
-      <div className="landing-edge">
-        <span>↑ later this season · ↓ finished · click a session to write it below</span>
-        <span className="landing-jump">
-          <button type="button" data-testid="landing-jump-now" onClick={() => scrollTo('[data-now]', 0.42, true)}>
-            now
-          </button>
-          {years.map((year) => (
-            <button key={year} type="button" onClick={() => scrollTo(`[data-year="${year}"]`, 0, true)}>
-              {year}
+      {tvMode ? (
+        <div className="landing-edge landing-tv-edge" data-testid="landing-tv-header">
+          <span className="landing-tv-status">
+            <span className={`companion-dot ${connectedCount > 0 ? 'companion-dot-on' : ''}`} />
+            <span className="tv-mode-badge">REMOTE TV MODE</span>
+            <span className="landing-tv-hint">
+              {connectedCount > 0 ? 'Pick a session on your phone' : 'Open /tv on PC to pair your phone'}
+            </span>
+          </span>
+          <span className="landing-tv-shortcut">
+            <kbd className="landing-tv-key">{keyLabel}</kbd> for /tv
+          </span>
+        </div>
+      ) : (
+        <div className="landing-edge">
+          <span>↑ later this season · ↓ finished · click a session to write it below</span>
+          <span className="landing-jump">
+            <button type="button" data-testid="landing-jump-now" onClick={() => scrollTo('[data-now]', 0.42, true)}>
+              now
             </button>
-          ))}
-        </span>
-      </div>
+            {years.map((year) => (
+              <button key={year} type="button" onClick={() => scrollTo(`[data-year="${year}"]`, 0, true)}>
+                {year}
+              </button>
+            ))}
+          </span>
+        </div>
+      )}
       <div className="landing-tape" ref={tape} data-testid="landing-tape">
         {rows.map((row) => {
           if (row.type === 'year') {
@@ -121,7 +152,7 @@ export function Landing() {
                 onClick={() => landing.pick(session.key)}
               >
                 <span />
-                <span>{plain(dayTime.format(session.startMs))}</span>
+                <span className="landing-date">{plain(dayTime.format(session.startMs))}</span>
                 <span className="landing-what">{session.label}</span>
                 <span className="landing-rel">
                   {next ? 'next · ' : ''}

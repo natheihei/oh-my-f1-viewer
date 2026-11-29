@@ -90,39 +90,48 @@ export interface LayoutState {
    * allow. Only `setMain` assigns it. Null when none has: every tile is then laid out by its own size.
    */
   main: string | null;
+  /**
+   * UI scale factor for readability (1 normally, >1 in Remote TV Mode). Scales each tile's title bar,
+   * `size.min`, and capped `fit` dimensions so tiles never crush at 10-foot viewing distance.
+   */
+  scale?: number;
 }
 
-export const EMPTY_LAYOUT: LayoutState = { tiles: [], manual: false, cell: { w: 0, h: 0 }, main: null };
+export const EMPTY_LAYOUT: LayoutState = { tiles: [], manual: false, cell: { w: 0, h: 0 }, main: null, scale: 1 };
 
 export const GRID_COLUMNS = 24;
 export const GRID_ROWS = 24;
 /** Height of the bar across the top of every tile: its drag handle, label and close button. */
 export const TITLE_BAR_PX = 22;
+/** Height of a tile's title bar at the given UI scale factor. */
+export const titleBarPx = (scale = 1): number => Math.round(TITLE_BAR_PX * scale);
+const scaleOf = (state: Pick<LayoutState, 'scale'>): number => (state.scale && state.scale > 0 ? state.scale : 1);
 const ZERO: Rect = { x: 0, y: 0, w: 0, h: 0 };
 
 let nextId = 1;
 const newId = () => `tile-${nextId++}`;
 
 /** The columns and rows a tile's content needs out of `rect`. All of it when the tile has no fit, or before the grid is measured. */
-function contentSize(tile: Tile, rect: Rect, cell: CellPx): { w: number; h: number } {
+function contentSize(tile: Tile, rect: Rect, cell: CellPx, scale = 1): { w: number; h: number } {
   const hint = tile.component.fit;
   if (!hint || !(cell.w > 0 && cell.h > 0)) return { w: rect.w, h: rect.h };
+  const bar = titleBarPx(scale);
   let { w, h } = rect;
-  if (hint.width) w = Math.min(w, Math.ceil(hint.width / cell.w));
-  if (hint.height) h = Math.min(h, Math.ceil((hint.height + TITLE_BAR_PX) / cell.h));
+  if (hint.width) w = Math.min(w, Math.ceil((hint.width * scale) / cell.w));
+  if (hint.height) h = Math.min(h, Math.ceil((hint.height * scale + bar) / cell.h));
   if (hint.aspect) {
     const boxW = w * cell.w;
-    const boxH = h * cell.h - TITLE_BAR_PX;
+    const boxH = h * cell.h - bar;
     // Shapes are compared with a hair of slack, so rounding a pixel doesn't take a whole row off.
-    if (boxW / boxH < hint.aspect * 0.99) h = Math.min(h, Math.ceil((boxW / hint.aspect + TITLE_BAR_PX) / cell.h));
+    if (boxW / boxH < hint.aspect * 0.99) h = Math.min(h, Math.ceil((boxW / hint.aspect + bar) / cell.h));
     else if (boxW / boxH > hint.aspect * 1.01) w = Math.min(w, Math.ceil((boxH * hint.aspect) / cell.w));
   }
   return { w: Math.max(1, w), h: Math.max(1, h) };
 }
 
 /** Shrinks a tile to its content, keeping its top-left corner: what it doesn't need stays empty. */
-function fit(tile: Tile, cell: CellPx): Tile {
-  const { w, h } = contentSize(tile, tile, cell);
+function fit(tile: Tile, cell: CellPx, scale = 1): Tile {
+  const { w, h } = contentSize(tile, tile, cell, scale);
   return w === tile.w && h === tile.h ? tile : { ...tile, w, h };
 }
 
@@ -131,10 +140,11 @@ const NOMINAL_CELL: CellPx = { w: 1600 / GRID_COLUMNS, h: 900 / GRID_ROWS };
 const measured = (cell: CellPx): CellPx => (cell.w > 0 && cell.h > 0 ? cell : NOMINAL_CELL);
 
 /** A size hint's least room, in whole cells: the tile's, so with its title bar. */
-export function minCells(size: SizeHint | undefined, cell: CellPx): [number, number] {
+export function minCells(size: SizeHint | undefined, cell: CellPx, scale = 1): [number, number] {
   if (!size) return [1, 1];
   const { w, h } = measured(cell);
-  return [Math.max(1, Math.ceil(size.min.width / w)), Math.max(1, Math.ceil((size.min.height + TITLE_BAR_PX) / h))];
+  const bar = titleBarPx(scale);
+  return [Math.max(1, Math.ceil((size.min.width * scale) / w)), Math.max(1, Math.ceil((size.min.height * scale + bar) / h))];
 }
 
 /**
@@ -162,12 +172,12 @@ export function groupOf(tiles: Tile[]): (string | undefined)[] {
 }
 
 /** What the solver needs to know of a tile. `group` is what it belongs with: see `groupOf`. */
-function slotOf(tile: Tile, cell: CellPx, group: string | undefined): Slot {
-  const fitTo = (room: { w: number; h: number }) => contentSize(tile, { x: 0, y: 0, ...room }, cell);
+function slotOf(tile: Tile, cell: CellPx, group: string | undefined, scale = 1): Slot {
+  const fitTo = (room: { w: number; h: number }) => contentSize(tile, { x: 0, y: 0, ...room }, cell, scale);
   const { size, fit: hint, type: kind } = tile.component;
   const capped = Boolean(hint?.width || hint?.height);
   if (!size) return { aspect: hint?.aspect ?? 16 / 9, min: { w: 0, h: 0 }, fit: fitTo, capped, group, kind };
-  const [w, h] = minCells(size, cell);
+  const [w, h] = minCells(size, cell, scale);
   return { aspect: size.aspect, min: { w, h }, fit: fitTo, capped, group, kind };
 }
 
@@ -196,7 +206,7 @@ const solves = new Map<string, Rect[] | null>();
  */
 function solved<T extends Rect[] | null>(how: string, state: LayoutState, work: () => T): T {
   const tiles = state.tiles.map((t) => [t.id, t.component.type, t.component.key, t.component.size, t.component.fit, t.component.title?.drivers, t.group]);
-  const key = JSON.stringify([how, state.cell, state.main, tiles]);
+  const key = JSON.stringify([how, state.cell, state.main, scaleOf(state), tiles]);
   const kept = solves.get(key);
   if (kept !== undefined) return kept as T;
   const boxes = work();
@@ -207,11 +217,12 @@ function solved<T extends Rect[] | null>(how: string, state: LayoutState, work: 
 
 /** What the solver is given for a layout: its tiles' slots, the grid, and which is the main one. */
 const problem = (state: LayoutState) =>
-  [slotsOf(state), { columns: GRID_COLUMNS, rows: GRID_ROWS, cell: measured(state.cell), titleBar: TITLE_BAR_PX }, mainIndex(state)] as const;
+  [slotsOf(state), { columns: GRID_COLUMNS, rows: GRID_ROWS, cell: measured(state.cell), titleBar: titleBarPx(scaleOf(state)) }, mainIndex(state)] as const;
 
 const slotsOf = (state: LayoutState): Slot[] => {
   const groups = groupOf(state.tiles);
-  return state.tiles.map((t, i) => slotOf(t, state.cell, groups[i]));
+  const scale = scaleOf(state);
+  return state.tiles.map((t, i) => slotOf(t, state.cell, groups[i], scale));
 };
 
 /** The layout with each tile in its box, in order: an auto layout again. */
@@ -329,7 +340,7 @@ function place(state: LayoutState, added: Tile): LayoutState {
   const free = area(beside) >= MIN_FREE_AREA ? beside : largest(gaps);
   return area(free) < MIN_FREE_AREA
     ? retiled()
-    : { ...state, tiles: state.tiles.map((t) => (t === added ? fit({ ...t, ...free }, state.cell) : t)) };
+    : { ...state, tiles: state.tiles.map((t) => (t === added ? fit({ ...t, ...free }, state.cell, scaleOf(state)) : t)) };
 }
 
 /** The labels of the group that has gone longest without a new tile, leaving out the main tile and the one being added. */
@@ -425,7 +436,7 @@ export function dropTarget(
   if (!target) return null;
   const { room, split } = target;
   if (!component) return { rect: room, room, split };
-  const { x, y, w, h } = fit({ id: '', component, ...room }, state.cell);
+  const { x, y, w, h } = fit({ id: '', component, ...room }, state.cell, scaleOf(state));
   return { rect: { x, y, w, h }, room, split };
 }
 
@@ -510,6 +521,18 @@ export function swap(state: LayoutState, idA: string, idB: string): LayoutState 
   if (!a || !b || a === b) return state;
   const rectOf = ({ x, y, w, h }: Rect): Rect => ({ x, y, w, h });
   return { ...state, manual: true, tiles: state.tiles.map((t) => (t === a ? { ...t, ...rectOf(b) } : t === b ? { ...t, ...rectOf(a) } : t)) };
+}
+
+/**
+ * Sets the UI scale factor (1 normally, >1 in Remote TV Mode). An auto layout re-tiles so charts keep
+ * their readable `size.min` at the new scale; a manual layout keeps its tiles where the user placed them.
+ */
+export function setScale(state: LayoutState, scale: number): LayoutState {
+  const nextScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
+  if (scaleOf(state) === nextScale) return state;
+  const next = { ...state, scale: nextScale };
+  if (state.manual || state.tiles.length === 0) return next;
+  return autoLayout(next);
 }
 
 /** A mouse edit reported by the grid. */

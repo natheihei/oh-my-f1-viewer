@@ -1,6 +1,6 @@
 // First: it tells esbuild where its binary is, before anything requires esbuild.
 import { COMPONENTS, DECLARATIONS } from './appFiles';
-import { app, BrowserWindow, Menu, protocol, session } from 'electron';
+import { app, BrowserWindow, Menu, powerSaveBlocker, protocol, screen, session, shell } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
 import fs, { promises as fsp } from 'node:fs';
@@ -8,6 +8,8 @@ import { setupIpc } from './ipc';
 import { startUpdates, updateState } from './updates';
 import { QUIT_FLUSH_MS, telemetry, track } from './telemetry';
 import { agent } from './agent/agent';
+import { CompanionServer } from './companion';
+import { DisplayController } from './companion/displays';
 import { appSettings } from './settings';
 import { MOD_SCHEME, Mods } from './mods';
 import { copyOldProfile, OLD_NAME } from './oldProfile';
@@ -95,6 +97,8 @@ if (!gotLock) {
   }
 }
 
+let displayController: DisplayController | null = null;
+
 app
   .whenReady()
   .then(async () => {
@@ -139,10 +143,30 @@ app
       (state) => sendToRenderer('build:changed', state),
     );
     protocol.handle(MOD_SCHEME, (request) => mods.serve(request));
-    app.on('will-quit', () => void mods.stop());
+    const companion = new CompanionServer({
+      settings: appSettings(),
+      staticDir: path.join(__dirname, '..', '..', 'dist-companion'),
+      getModCode: (name) => mods.code(name),
+      sendRpcToRenderer: (req) => sendToRenderer('companion:rpc', req),
+      onStatusChange: (info) => sendToRenderer('companion:status', info),
+    });
+    const displays = new DisplayController({
+      screen,
+      powerSaveBlocker,
+      shell,
+      getWindow: getMainWindow,
+      onStateChange: (state) => sendToRenderer('companion:windowState', state),
+    });
+    displayController = displays;
+    app.on('will-quit', () => {
+      displays.dispose();
+      void companion.stop();
+      void mods.stop();
+    });
     // A change still waiting to be written, such as the volume just set.
     app.on('will-quit', () => appSettings().flush());
-    const data = setupIpc(path.join(app.getPath('userData'), 'timing.sqlite'), mods);
+    const data = setupIpc(path.join(app.getPath('userData'), 'timing.sqlite'), mods, companion, displays);
+    void companion.start().catch((e: Error) => console.warn('[companion] start:', e.message));
     void mods.start().catch((e: Error) => console.warn('[mods] start:', e.message));
 
     try {
@@ -167,18 +191,21 @@ app
     // Before the window, so the renderer's first question has what the last update did.
     startUpdates((state) => sendToRenderer('app:update', state), appSettings(), flushTelemetry);
     if (updateState().updated) track('app_updated');
-    createMainWindow();
+    displays.attachWindow(createMainWindow());
     // The calendar is refreshed on every start. Until it's done, the last one is still there to read.
     void data.refreshSchedule().catch((e: Error) => console.warn('[timingdb] schedule:', e.message));
 
     app.on('activate', () => {
-      if (BrowserWindow.getAllWindows().length === 0) createMainWindow();
+      if (BrowserWindow.getAllWindows().length === 0) displays.attachWindow(createMainWindow());
     });
   })
   .catch((e) => {
     // Never leave a running app with no window: it would also hold the single-instance lock.
     console.error('[main] startup failed:', e?.stack ?? e);
-    if (gotLock && BrowserWindow.getAllWindows().length === 0) createMainWindow();
+    if (gotLock && BrowserWindow.getAllWindows().length === 0) {
+      const win = createMainWindow();
+      displayController?.attachWindow(win);
+    }
   });
 
 // The last events go before quitting, for up to a couple of seconds: the open session's minutes, and what's waiting.
@@ -191,6 +218,7 @@ async function flushTelemetry(): Promise<void> {
     .catch(() => {});
 }
 app.on('before-quit', (event) => {
+  displayController?.dispose();
   if (telemetrySent || !gotLock) return;
   event.preventDefault();
   void flushTelemetry().finally(() => app.quit());

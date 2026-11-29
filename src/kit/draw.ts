@@ -5,6 +5,19 @@ import type { Scale } from './scale';
 
 export type Ctx = CanvasRenderingContext2D;
 
+/** 10-foot TV scale factor applied to Canvas 2D charts when `[data-tv-mode="true"]` is active. */
+export const TV_CANVAS_SCALE = 1.35;
+
+/** Whether Remote TV Mode scaling is active on the current document (10-foot 1080p60 4:2:0 readability). */
+export function isTvCanvasMode(): boolean {
+  return typeof document !== 'undefined' && document.documentElement?.dataset?.tvMode === 'true';
+}
+
+/** Extra stroke multiplier in TV mode so coloured data lines hold up under 4:2:0 chroma subsampling. */
+export const TV_STROKE_BOOST = 1.25;
+/** Extra dot radius multiplier in TV mode so track-map markers and points stay distinct at 10 feet. */
+export const TV_DOT_BOOST = 1.1;
+
 /**
  * The app's monospace font, for canvas text: Menlo on macOS, where it ships with the system, and JetBrains Mono,
  * bundled, elsewhere. The same as --font-mono in src/styles.css.
@@ -21,7 +34,8 @@ export const MONO_ADVANCE = 0.602;
 export const AXIS_SIZE = 10;
 
 export function setFont(ctx: Ctx, size = AXIS_SIZE, weight = 400): void {
-  ctx.font = `${weight} ${size}px ${MONO_FAMILY}`;
+  const effectiveWeight = isTvCanvasMode() && weight < 500 ? 500 : weight;
+  ctx.font = `${effectiveWeight} ${size}px ${MONO_FAMILY}`;
 }
 
 export interface TextStyle {
@@ -90,8 +104,9 @@ export interface LineStyle {
 
 /** A line through the points. A null point breaks it, so a gap in the data shows as one. */
 export function polyline(ctx: Ctx, points: ReadonlyArray<readonly [number, number] | null>, style: LineStyle): void {
+  const boost = isTvCanvasMode() ? TV_STROKE_BOOST : 1;
   ctx.strokeStyle = style.color;
-  ctx.lineWidth = style.width ?? 1.2;
+  ctx.lineWidth = (style.width ?? 1.2) * boost;
   ctx.lineJoin = 'round';
   ctx.setLineDash(style.dashed ? DASH : []);
   ctx.beginPath();
@@ -110,9 +125,10 @@ export function polyline(ctx: Ctx, points: ReadonlyArray<readonly [number, numbe
 }
 
 export function dot(ctx: Ctx, x: number, y: number, radius: number, color: string): void {
+  const r = isTvCanvasMode() ? radius * TV_DOT_BOOST : radius;
   ctx.fillStyle = color;
   ctx.beginPath();
-  ctx.arc(x, y, radius, 0, Math.PI * 2);
+  ctx.arc(x, y, r, 0, Math.PI * 2);
   ctx.fill();
 }
 

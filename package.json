@@ -8,7 +8,8 @@
   "main": "dist-electron/electron/main.js",
   "scripts": {
     "dev": "npm run build:electron && concurrently -k -n vite,tsc,app \"vite\" \"tsc -w --preserveWatchOutput -p tsconfig.electron.json\" \"wait-on http://127.0.0.1:5173 && env -u CHROME_DESKTOP ELECTRON_START_URL=http://127.0.0.1:5173 electron .\"",
-    "build": "npm run build:electron && vite build",
+    "build": "npm run build:electron && vite build && npm run build:companion",
+    "build:companion": "vite build --config vite.companion.config.ts",
     "build:electron": "tsc -p tsconfig.electron.json && npm run build:types",
     "start": "npm run build && env -u CHROME_DESKTOP electron .",
     "dist": "npm run build && electron-builder",

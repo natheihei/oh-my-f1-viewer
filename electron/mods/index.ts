@@ -405,6 +405,11 @@ export class Mods {
     return this.mods.get(name)?.log ?? [];
   }
 
+  /** The latest compiled JavaScript bundle for `name`, or null when none has compiled yet. */
+  code(name: string): string | null {
+    return this.mods.get(name)?.code ?? null;
+  }
+
   /** Serves `omfv-mod://mods/<name>/main.js`: the latest build that compiled. */
   serve(request: Request): Response {
     const url = new URL(request.url);

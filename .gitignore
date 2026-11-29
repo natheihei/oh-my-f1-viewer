@@ -1,5 +1,6 @@
 node_modules/
 dist/
+dist-companion/
 dist-electron/
 dist-refdata/
 dist-types/

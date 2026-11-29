@@ -5,7 +5,7 @@
  * also covers mid-drag and mid-resize. A host sits below its tile's title bar, which the grid draws.
  */
 import { useEffect, useRef, type ComponentType } from 'react';
-import { TITLE_BAR_PX, type ComponentSpec } from './model';
+import { titleBarPx, type ComponentSpec } from './model';
 import { useLayout } from './store';
 
 export type TileComponent = ComponentType<{ spec: ComponentSpec; tileId: string }>;
@@ -35,13 +35,14 @@ export function Stage({
       const root = rootRef.current;
       if (!root) return;
       const origin = root.getBoundingClientRect();
+      const bar = titleBarPx(useLayout.getState().scale);
       for (const [id, host] of hostsRef.current) {
         const placeholder = document.querySelector(`.grid-stack-item[gs-id="${CSS.escape(id)}"]`);
         if (!placeholder) continue;
         const r = placeholder.getBoundingClientRect();
         const left = r.left - origin.left;
-        const top = r.top - origin.top + TITLE_BAR_PX;
-        const height = Math.max(0, r.height - TITLE_BAR_PX);
+        const top = r.top - origin.top + bar;
+        const height = Math.max(0, r.height - bar);
         const style = `${left}|${top}|${r.width}|${height}`;
         if (last.get(id) === style) continue;
         last.set(id, style);

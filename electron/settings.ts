@@ -111,3 +111,15 @@ export function setUiState(key: string, value: unknown, settings: Settings = app
   const { [key]: _old, ...rest } = uiState(settings);
   settings.set('ui', value === undefined ? rest : { ...rest, [key]: value });
 }
+
+/** Companion server settings (such as its secret pairing token), under `companion`. */
+export function companionSettings(settings: Settings = appSettings()): Record<string, unknown> {
+  const value = settings.get('companion');
+  return isObject(value) ? value : {};
+}
+
+/** Keeps one piece of companion settings; undefined removes it. */
+export function setCompanionSettings(key: string, value: unknown, settings: Settings = appSettings()): void {
+  const { [key]: _old, ...rest } = companionSettings(settings);
+  settings.set('companion', value === undefined ? rest : { ...rest, [key]: value });
+}

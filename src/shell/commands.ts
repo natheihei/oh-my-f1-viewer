@@ -95,6 +95,34 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     run: () => goHome(),
   },
   {
+    name: '/tv',
+    description: 'Open Remote TV Mode and Phone Companion pairing',
+    takesText: true,
+    async run(text) {
+      const arg = text.trim().toLowerCase();
+      if (arg === 'on') {
+        host.companion.setMode({ tvMode: true });
+        palette.push('system', 'Remote TV Mode on.');
+      } else if (arg === 'off') {
+        host.companion.setMode({ tvMode: false });
+        palette.push('system', 'Remote TV Mode off.');
+      } else if (arg === 'toggle') {
+        const next = !read().companion.tvMode;
+        host.companion.setMode({ tvMode: next });
+        palette.push('system', `Remote TV Mode ${next ? 'on' : 'off'}.`);
+      } else {
+        palette.openPanel('companion');
+      }
+    },
+  },
+  {
+    name: '/companion',
+    description: 'Pair a phone companion over Wi-Fi and configure TV Mode',
+    async run() {
+      palette.openPanel('companion');
+    },
+  },
+  {
     name: '/settings-background',
     description: 'Choose the background in the gaps between tiles',
     async run() {

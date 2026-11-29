@@ -7,6 +7,7 @@ import type { Channel, SessionInfo } from '../../shared/api';
 import { catalog } from '../data/catalog';
 import { closeSession, openSession } from '../data/session';
 import { layout } from '../layout/store';
+import { applyTvModeEffects } from './companion';
 import { specOf } from './components';
 
 export interface Countdown {
@@ -32,6 +33,7 @@ export function mainChannel(channels: Channel[]): Channel | undefined {
 export async function openViewingSession(session: SessionInfo, options: { fromStart?: boolean } = {}): Promise<Channel[]> {
   stopCountdown();
   layout.clear();
+  applyTvModeEffects();
   const channels = await openSession(session, options);
   const main = mainChannel(channels);
   if (main) {
@@ -45,6 +47,7 @@ export async function openViewingSession(session: SessionInfo, options: { fromSt
 export function closeViewingSession(): void {
   stopCountdown();
   layout.clear();
+  applyTvModeEffects();
   closeSession();
 }
 

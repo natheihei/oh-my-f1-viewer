@@ -124,7 +124,7 @@
 }
 
 .surface {
-  @apply relative min-h-0 flex-1 overflow-hidden;
+  @apply relative z-[1] min-h-0 flex-1 overflow-hidden;
   background: var(--color-ground);
 }
 
@@ -1547,6 +1547,12 @@
   line-height: 20px;
 }
 
+.countdown-hint {
+  @apply text-dim;
+  font-size: var(--text-s);
+  letter-spacing: 0.04em;
+}
+
 /* Suggested tiles: a strip between the transcript and the input. Cards shrink to fit before it scrolls. */
 .strip {
   @apply flex items-end gap-2 overflow-x-auto border-b border-line pt-2 pb-1;
@@ -2684,6 +2690,10 @@
   scroll-margin-block: 34px 8px;
 }
 
+.landing-date {
+  @apply whitespace-nowrap;
+}
+
 /* A race weighs more than qualifying, and qualifying more than practice. */
 .landing-what {
   @apply text-dim;
@@ -2748,4 +2758,393 @@
   box-shadow:
     0 0 0 1px #000,
     0 0 44px 18px rgb(0 0 0 / 0.9);
+}
+
+/* =========================================================================
+ * Remote TV Mode (10-foot readability at 1080p60 4:2:0) & Companion Panel
+ * ========================================================================= */
+
+[data-tv-mode='true'] {
+  --row: 30px;
+  --text-s: 15px;
+  --text-m: 18px;
+  --text-l: 28px;
+  --pad: 14px;
+}
+
+[data-tv-mode='true'] .tile-titlebar {
+  align-items: center;
+  font-weight: 500;
+  letter-spacing: 0.05em;
+  border-bottom-color: var(--color-rule);
+}
+
+[data-tv-mode='true'] .tile-title {
+  padding-left: 12px;
+}
+
+[data-tv-mode='true'] .tile-titlebar-audio .tile-title::before {
+  width: 8px;
+  height: 8px;
+  margin-right: 10px;
+  vertical-align: 1px;
+}
+
+[data-tv-mode='true'] .tile-slot {
+  padding-inline: 6px;
+  line-height: 20px;
+}
+
+[data-tv-mode='true'] .tile-titlebar .tile-close {
+  width: 36px;
+  opacity: 0;
+  transition: opacity 0.15s;
+}
+
+[data-tv-mode='true'] .tile-titlebar:hover .tile-close,
+[data-tv-mode='true'] .tile-titlebar .tile-close:focus-visible {
+  opacity: 1;
+}
+
+[data-tv-mode='true'] .bg-panel-head > .tile-close {
+  width: 36px;
+}
+
+/* Wider team bars and stronger contrast on 4:2:0 chroma subsampling. */
+[data-tv-mode='true'] .driver-code-bar::before {
+  width: 4px;
+  margin-right: 6px;
+}
+
+[data-tv-mode='true'] .overflow-mark-label {
+  font-size: var(--text-s);
+  line-height: 20px;
+  padding: 2px 6px;
+}
+
+[data-tv-mode='true'] .video-sound {
+  line-height: 20px;
+}
+
+[data-tv-mode='true'] .battle-picture-bar {
+  line-height: 22px;
+}
+
+[data-tv-mode='true'] .chase-ahead {
+  line-height: 24px;
+}
+
+[data-tv-mode='true'] .rc {
+  line-height: 22px;
+}
+
+[data-tv-mode='true'] .rc-flag {
+  margin-top: 7px;
+}
+
+/* Landing / standby screen in 10-foot Remote TV Mode. */
+.landing-tv-status {
+  @apply flex min-w-0 items-center gap-3;
+}
+
+.tv-mode-badge {
+  @apply shrink-0 border border-ink bg-ink px-2 font-semibold text-black uppercase;
+  font-size: var(--text-s);
+  line-height: 22px;
+  letter-spacing: 0.08em;
+}
+
+.landing-tv-hint {
+  @apply min-w-0 truncate text-ink;
+  font-size: var(--text-s);
+  line-height: 22px;
+}
+
+.landing-tv-shortcut {
+  @apply flex shrink-0 items-center gap-1.5 whitespace-nowrap text-dim;
+  font-size: var(--text-s);
+  line-height: 22px;
+}
+
+.landing-tv-key {
+  @apply border border-rule bg-raised px-1.5 text-ink;
+  font-size: var(--text-s);
+  line-height: 20px;
+  letter-spacing: 0.02em;
+}
+
+[data-tv-mode='true'] .companion-dot {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+}
+
+[data-tv-mode='true'] .landing {
+  top: 24px;
+  bottom: 24px;
+  width: min(1360px, calc(100% - 72px));
+  border-color: var(--color-rule);
+}
+
+[data-tv-mode='true'] .landing-edge {
+  height: auto;
+  min-height: 44px;
+  padding: 8px var(--pad);
+  border-bottom-color: var(--color-rule);
+}
+
+[data-tv-mode='true'] .landing-tape {
+  padding-bottom: 32px;
+}
+
+[data-tv-mode='true'] .landing-year {
+  padding: 18px var(--pad) 4px;
+  line-height: 36px;
+}
+
+[data-tv-mode='true'] .landing-meeting {
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  gap: 16px;
+  padding: 12px var(--pad) 4px;
+  align-items: baseline;
+}
+
+[data-tv-mode='true'] .landing-row {
+  grid-template-columns: 56px minmax(136px, auto) minmax(0, 1fr) auto;
+  gap: 16px;
+  min-height: 38px;
+  padding-block: 4px;
+  align-items: center;
+  scroll-margin-block: 52px 12px;
+}
+
+[data-tv-mode='true'] .landing-chips {
+  gap: 8px;
+  padding: 6px var(--pad) 10px calc(var(--pad) + 224px);
+}
+
+[data-tv-mode='true'] .landing-chip {
+  padding: 2px 10px;
+  line-height: 24px;
+}
+
+[data-tv-mode='true'] .landing-now {
+  padding: 12px var(--pad);
+  font-weight: 600;
+  letter-spacing: 0.1em;
+}
+
+/* Countdown in 10-foot Remote TV Mode. */
+[data-tv-mode='true'] .countdown {
+  gap: 10px;
+}
+
+[data-tv-mode='true'] .countdown-title {
+  font-size: var(--text-m);
+  letter-spacing: 0.1em;
+}
+
+[data-tv-mode='true'] .countdown-time {
+  font-size: 72px;
+  font-weight: 500;
+  line-height: 1.15;
+}
+
+[data-tv-mode='true'] .countdown-close {
+  margin-top: 14px;
+  padding: 4px 14px;
+  line-height: 28px;
+}
+
+/* CompanionPanel (/tv) & desktop panels when summoned while TV Mode is on. */
+[data-tv-mode='true'] .palette {
+  width: min(920px, calc(100% - 48px));
+}
+
+[data-tv-mode='true'] .companion-panel-body {
+  grid-template-columns: 210px minmax(0, 1fr);
+  gap: 24px;
+  padding: 18px var(--pad);
+}
+
+[data-tv-mode='true'] .companion-row-title {
+  line-height: 1.35;
+}
+
+[data-tv-mode='true'] .companion-row-desc {
+  line-height: 1.35;
+}
+
+[data-tv-mode='true'] .companion-url {
+  line-height: 1.8;
+}
+
+[data-tv-mode='true'] .companion-note {
+  line-height: 1.4;
+}
+
+/*
+ * Off-palette staging container for /build drafts while TV Mode suppresses the palette.
+ * Stays in-viewport at opacity: 1 and z-index: 0 behind the opaque .surface (z-index: 1) so
+ * Chromium Element Capture (takePicture / look_at) captures full-contrast PNGs invisibly.
+ */
+.tv-draft-stage {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  display: flex;
+  gap: 8px;
+  pointer-events: none;
+  opacity: 1;
+}
+
+.tv-draft-stage-item {
+  width: 420px;
+  min-height: 240px;
+  background: #000;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+/* Optional translucent suggestion strip along the bottom of the TV when `showStripOnTv` is on. */
+.tv-strip {
+  position: absolute;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 30;
+  width: min(92vw, 1280px);
+  background: color-mix(in srgb, var(--color-panel) 78%, transparent);
+  backdrop-filter: blur(10px);
+  border: 1px solid var(--color-rule);
+  box-shadow: 0 8px 32px rgb(0 0 0 / 0.65);
+}
+
+/* `/tv` & `/companion` desktop pairing panel. */
+.companion-panel {
+  @apply flex flex-col bg-panel text-ink;
+}
+
+.companion-panel-body {
+  @apply grid gap-5;
+  grid-template-columns: 196px minmax(0, 1fr);
+  padding: 14px var(--pad);
+}
+
+@media (max-width: 640px) {
+  .companion-panel-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+.companion-qr-col {
+  @apply flex flex-col items-center gap-2;
+}
+
+.companion-qr {
+  @apply flex items-center justify-center bg-white text-black;
+  width: 184px;
+  height: 184px;
+  padding: 10px;
+  border: 1px solid var(--color-rule);
+}
+
+.companion-qr svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.companion-qr-empty {
+  @apply bg-raised text-dim;
+  font-size: var(--text-s);
+  text-align: center;
+}
+
+.companion-status {
+  @apply flex items-center gap-2 text-dim;
+  font-size: var(--text-s);
+}
+
+.companion-status[data-connected='true'] {
+  @apply text-ink;
+}
+
+.companion-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  background: var(--color-faint);
+}
+
+.companion-dot-on {
+  background: var(--color-gain);
+}
+
+.companion-controls-col {
+  @apply flex min-w-0 flex-col gap-3;
+}
+
+.companion-section {
+  @apply flex flex-col gap-1;
+}
+
+.companion-label {
+  @apply text-dim uppercase;
+  font-size: var(--text-s);
+  letter-spacing: 0.06em;
+}
+
+.companion-url-row {
+  @apply flex items-center gap-2;
+}
+
+.companion-url {
+  @apply min-w-0 flex-1 truncate border border-line bg-black px-2 text-ink;
+  font-size: var(--text-s);
+  line-height: 24px;
+}
+
+.companion-alt-urls {
+  @apply flex flex-col gap-0.5 text-mute;
+  font-size: var(--text-s);
+}
+
+.companion-alt-url {
+  @apply truncate;
+}
+
+.companion-toggles {
+  @apply flex flex-col gap-2 border-y border-line py-2.5;
+}
+
+.companion-row {
+  @apply flex items-center justify-between gap-4;
+}
+
+.companion-row-title {
+  @apply text-ink;
+  font-size: var(--text-m);
+  line-height: 18px;
+}
+
+.companion-row-desc {
+  @apply text-mute;
+  font-size: var(--text-s);
+  line-height: 16px;
+}
+
+.companion-actions {
+  @apply flex flex-wrap items-center gap-3;
+}
+
+.companion-note {
+  @apply text-mute;
+  font-size: var(--text-s);
+}
+
+.companion-error {
+  @apply text-accent;
+  font-size: var(--text-s);
 }

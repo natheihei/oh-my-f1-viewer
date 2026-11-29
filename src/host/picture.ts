@@ -19,10 +19,18 @@ const FRAME_TIMEOUT_MS = 3000;
 const within = <T>(promise: Promise<T>, ms: number, what: string): Promise<T> =>
   Promise.race([promise, new Promise<never>((_, fail) => setTimeout(() => fail(new Error(`${what} timed out`)), ms))]);
 
-/** The element a component shows in: its tile on the grid, else its draft in the strip. */
-function placeOf(type: string): Element | null {
+/** The element a component shows in: its tile on the grid, else its draft in the strip or TV staging container. */
+export function findCaptureTarget(type: string): Element | null {
   const name = CSS.escape(type);
-  return document.querySelector(`[data-tile-type="${name}"]`) ?? document.querySelector(`[data-draft-type="${name}"]`);
+  const candidates = [
+    ...document.querySelectorAll(`[data-tile-type="${name}"]`),
+    ...document.querySelectorAll(`[data-draft-type="${name}"]`),
+  ];
+  for (const el of candidates) {
+    const box = el.getBoundingClientRect();
+    if (box.width > 0 && box.height > 0) return el;
+  }
+  return candidates[0] ?? null;
 }
 
 /**
@@ -30,7 +38,7 @@ function placeOf(type: string): Element | null {
  * needs the element to be a stacking context: tiles and drafts are isolated in styles.css for it.
  */
 export async function takePicture(type: string): Promise<PictureResult> {
-  const el = placeOf(type);
+  const el = findCaptureTarget(type);
   const box = el?.getBoundingClientRect();
   if (!el || !box || box.width <= 0 || box.height <= 0) return { png: null };
   const stream = await navigator.mediaDevices.getDisplayMedia({ video: true, preferCurrentTab: true, selfBrowserSurface: 'include' } as DisplayMediaStreamOptions);

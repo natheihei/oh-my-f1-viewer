@@ -23,6 +23,8 @@ and [RELEASE.md](RELEASE.md#install-it) how to install a release.
 | Drag a tile's edge | Resize it |
 | `/auto-layout` | Re-tile the grid, undoing moves and resizes |
 | `/close-session` | Close the session, or stop a countdown, and go back to the list of sessions. The × at the right end of the timeline and "stop waiting" under a countdown do the same, and so does asking the agent to "take me home" |
+| `/tv` | Open Remote TV Mode and Phone Companion pairing (QR code, display routing, fullscreen, and TV Mode toggles). `/tv on`, `/tv off`, and `/tv toggle` switch TV Mode directly; see [COMPANION.md](COMPANION.md) |
+| `/companion` | Pair a phone companion over Wi-Fi and configure Remote TV Mode and display routing (alias of `/tv`) |
 
 `/build` and `/auto-layout` work on an open session, so the command list leaves them out until there is one. `/close-session` is left out
 until a session or a countdown is open.
@@ -206,6 +208,12 @@ starts again on the same profile to check the capture is rebuilt with the time c
 
 ```bash
 node scripts/packaged-live-extra.mjs /tmp/packaged-live-extra
+```
+
+This one runs Remote TV Mode and the LAN Phone Companion end to end against an isolated OMFV desktop instance and a mobile Playwright browser: pairing, auth/security, 10-foot TV scaling, Mini-Map and display/fullscreen RPCs, Hybrid Suggestion Strip, spoiler checks, `/build` draft mods with `look_at`, and token rotation. See [COMPANION.md](COMPANION.md):
+
+```bash
+npm run build && node scripts/companion-check.mjs
 ```
 
 See [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits together and [STATUS.md](STATUS.md) for what is

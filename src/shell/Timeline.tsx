@@ -35,6 +35,7 @@ export function Timeline() {
   const audio = useLive((s) => s.audio);
   // While the sync strip is open, the start it's about is marked on the bar.
   const syncStart = useLive((s) => (s.syncStrip.step !== null ? s.syncStrip.startSec : null));
+  const tvMode = useLive((s) => s.companion.tvMode);
   const barRef = useRef<HTMLDivElement | null>(null);
   const [dragTime, setDragTime] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -72,7 +73,7 @@ export function Timeline() {
     return () => window.removeEventListener('keydown', onKey);
   }, [session]);
 
-  if (!session) return null;
+  if (!session || tvMode) return null;
 
   const timeAt = (clientX: number): number => {
     const rect = barRef.current?.getBoundingClientRect();
