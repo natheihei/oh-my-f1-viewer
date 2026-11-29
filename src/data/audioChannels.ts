@@ -11,7 +11,7 @@ import { normalizeVolume } from './volume';
 
 export const STREAM_CHANNEL = 'stream';
 export const TEAM_RADIO_CHANNEL = 'team_radio';
-/** How much `'stream'` video audio ducks when another unmuted channel holds an active lease. */
+/** What a channel turns `'stream'` down to while it plays, unless it was set: its `duck`. */
 export const STREAM_DUCK_FACTOR = 0.35;
 
 export interface AudioChannelLease {
@@ -36,7 +36,11 @@ export interface AudioChannelLease {
 
 export interface AudioChannelView {
   name: string;
+  /** What the viewer reads for it: "Team radio". The name itself for a channel the host doesn't know. */
+  label: string;
   volume: number;
+  /** What `'stream'` is turned down to while this plays, 0..1: 1 leaves it alone. `'stream'` itself has 1. */
+  duck: number;
   muted: boolean;
   active: AudioChannelLease | null;
   queue: AudioChannelLease[];
@@ -46,16 +50,15 @@ interface AudioChannelsState {
   channels: Record<string, AudioChannelView>;
 }
 
-const DEFAULT_STREAM_CHANNEL: AudioChannelView = {
-  name: STREAM_CHANNEL,
-  volume: 1,
-  muted: false,
-  active: null,
-  queue: [],
-};
+/** The channels the host has itself, by name, with what the viewer reads for each. They are there from the start. */
+const BUILT_IN: Record<string, string> = { [STREAM_CHANNEL]: 'Main', [TEAM_RADIO_CHANNEL]: 'Team radio' };
+
+function newChannel(name: string): AudioChannelView {
+  return { name, label: BUILT_IN[name] ?? name, volume: 1, duck: name === STREAM_CHANNEL ? 1 : STREAM_DUCK_FACTOR, muted: false, active: null, queue: [] };
+}
 
 function initialChannels(): Record<string, AudioChannelView> {
-  return { [STREAM_CHANNEL]: { ...DEFAULT_STREAM_CHANNEL } };
+  return Object.fromEntries(Object.keys(BUILT_IN).map((name) => [name, newChannel(name)]));
 }
 
 export const useAudioChannels = create<AudioChannelsState>(() => ({
@@ -65,7 +68,7 @@ export const useAudioChannels = create<AudioChannelsState>(() => ({
 let nextLeaseId = 0;
 
 function ensureChannel(channels: Record<string, AudioChannelView>, name: string): AudioChannelView {
-  return channels[name] ?? { name, volume: 1, muted: false, active: null, queue: [] };
+  return channels[name] ?? newChannel(name);
 }
 
 function reindexQueue(queue: AudioChannelLease[]): AudioChannelLease[] {
@@ -183,36 +186,31 @@ export function releaseChannel(leaseId: string): boolean {
   return released;
 }
 
-/** Sets a named channel's volume (0..1), normalized to whole percents. */
-export function setChannelVolume(channel: string, volume: number): void {
-  const name = channel.trim();
-  if (!name) throw new Error('Audio channel name cannot be empty.');
-  const normalized = normalizeVolume(volume);
-  useAudioChannels.setState((state) => {
-    const existing = ensureChannel(state.channels, name);
-    if (existing.volume === normalized && name in state.channels) return state;
-    return {
-      channels: {
-        ...state.channels,
-        [name]: { ...existing, volume: normalized },
-      },
-    };
-  });
+/** What can be set on a channel: any of its volume, whether it is muted, and how far it turns `'stream'` down. */
+export interface ChannelSettings {
+  volume?: number;
+  muted?: boolean;
+  duck?: number;
 }
 
-/** Sets a named channel's muted flag. */
-export function setChannelMuted(channel: string, muted: boolean): void {
+/**
+ * Sets a named channel's volume, mute or duck, each 0..1 and kept to whole percents. A name not seen before is
+ * registered by this. `'stream'` has none of its own: its volume is the master volume.
+ */
+export function setChannel(channel: string, settings: ChannelSettings): void {
   const name = channel.trim();
   if (!name) throw new Error('Audio channel name cannot be empty.');
+  if (name === STREAM_CHANNEL) throw new Error("The 'stream' channel has no volume of its own: its volume is the master volume, host.audio.setVolume.");
   useAudioChannels.setState((state) => {
     const existing = ensureChannel(state.channels, name);
-    if (existing.muted === muted && name in state.channels) return state;
-    return {
-      channels: {
-        ...state.channels,
-        [name]: { ...existing, muted },
-      },
+    const next: AudioChannelView = {
+      ...existing,
+      ...(settings.volume != null ? { volume: normalizeVolume(settings.volume) } : {}),
+      ...(settings.muted != null ? { muted: settings.muted } : {}),
+      ...(settings.duck != null ? { duck: normalizeVolume(settings.duck) } : {}),
     };
+    if (name in state.channels && next.volume === existing.volume && next.muted === existing.muted && next.duck === existing.duck) return state;
+    return { channels: { ...state.channels, [name]: next } };
   });
 }
 
@@ -281,9 +279,13 @@ export function isStreamDucked(channels: Record<string, AudioChannelView> = useA
   return false;
 }
 
-/** Multiplicative ducking factor for `'stream'` video audio: `0.35` while another channel is active & audible, else `1`. */
+/** What `'stream'` is turned down to now: the lowest `duck` of the channels playing and audible, else `1`. */
 export function streamDuckFactor(channels: Record<string, AudioChannelView> = useAudioChannels.getState().channels): number {
-  return isStreamDucked(channels) ? STREAM_DUCK_FACTOR : 1;
+  let factor = 1;
+  for (const ch of Object.values(channels)) {
+    if (ch.name !== STREAM_CHANNEL && ch.active != null && !ch.muted && ch.volume > 0) factor = Math.min(factor, ch.duck);
+  }
+  return factor;
 }
 
 /** Effective linear output gain (0..1) for a channel given master volume. */
@@ -325,8 +327,7 @@ export function findLease(
 export const audioChannelControl = {
   acquireChannel,
   releaseChannel,
-  setChannelVolume,
-  setChannelMuted,
+  setChannel,
   syncStreamChannel,
   clearChannelLeases,
   isStreamDucked,

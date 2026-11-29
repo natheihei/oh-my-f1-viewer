@@ -10,24 +10,17 @@ import { write } from './op';
 export { STREAM_CHANNEL, STREAM_DUCK_FACTOR, TEAM_RADIO_CHANNEL, type AudioChannelLease, type AudioChannelView };
 
 export const audioChannelOps = {
-  setChannelVolume: write(
+  setChannel: write(
     {
-      description: 'Set the relative volume (0 to 1) of a named audio output channel, multiplied by master volume.',
+      description:
+        "Set a named audio output channel's volume, whether it is muted, or how far it turns the heard video down while it plays. Each given is set and the rest are left. A name not seen before is registered. Not for 'stream': its volume is the master volume.",
       args: Type.Object({
-        channel: Type.String(),
-        volume: Type.Number({ minimum: 0, maximum: 1 }),
+        channel: Type.String({ description: "The channel's name, such as 'team_radio'" }),
+        volume: Type.Optional(Type.Number({ minimum: 0, maximum: 1, description: 'Its volume, 0 to 1, multiplied by the master volume' })),
+        muted: Type.Optional(Type.Boolean()),
+        duck: Type.Optional(Type.Number({ minimum: 0, maximum: 1, description: 'What the heard video is turned down to while this plays, 0 to 1. 1 leaves it alone' })),
       }),
     },
-    ({ channel, volume }) => audioChannelControl.setChannelVolume(channel, volume),
-  ),
-  setChannelMuted: write(
-    {
-      description: 'Mute or unmute a named audio output channel.',
-      args: Type.Object({
-        channel: Type.String(),
-        muted: Type.Boolean(),
-      }),
-    },
-    ({ channel, muted }) => audioChannelControl.setChannelMuted(channel, muted),
+    ({ channel, ...settings }) => audioChannelControl.setChannel(channel, settings),
   ),
 };

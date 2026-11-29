@@ -8,8 +8,7 @@ import {
   isStreamDucked,
   releaseChannel,
   resetAudioChannels,
-  setChannelMuted,
-  setChannelVolume,
+  setChannel,
   STREAM_CHANNEL,
   STREAM_DUCK_FACTOR,
   streamDuckFactor,
@@ -24,10 +23,41 @@ afterEach(() => resetAudioChannels());
 const channel = (name: string) => useAudioChannels.getState().channels[name];
 
 describe('audioChannels', () => {
+  it('has the built-in channels from the start, and names any other by its name', () => {
+    expect(Object.keys(useAudioChannels.getState().channels)).toEqual([STREAM_CHANNEL, TEAM_RADIO_CHANNEL]);
+    expect(channel(TEAM_RADIO_CHANNEL)).toEqual({ name: TEAM_RADIO_CHANNEL, label: 'Team radio', volume: 1, duck: STREAM_DUCK_FACTOR, muted: false, active: null, queue: [] });
+    setChannel('alerts', { volume: 0.5 });
+    expect(channel('alerts')).toMatchObject({ label: 'alerts', volume: 0.5, duck: STREAM_DUCK_FACTOR });
+  });
+
+  it("turns the stream down to the playing channel's duck, the lowest when several play", () => {
+    setChannel(TEAM_RADIO_CHANNEL, { duck: 0.6 });
+    setChannel('alerts', { duck: 0.2 });
+    expect(streamDuckFactor()).toBe(1);
+    const radio = acquireChannel({ channel: TEAM_RADIO_CHANNEL, owner: 'tile-1' });
+    expect(streamDuckFactor()).toBe(0.6);
+    expect(effectiveChannelGain(STREAM_CHANNEL, 0.5)).toBeCloseTo(0.3);
+    const alert = acquireChannel({ channel: 'alerts', owner: 'tile-2' });
+    expect(streamDuckFactor()).toBe(0.2);
+    releaseChannel(alert.id);
+    setChannel(TEAM_RADIO_CHANNEL, { duck: 1 });
+    expect(streamDuckFactor()).toBe(1);
+    releaseChannel(radio.id);
+  });
+
+  it('sets only what is given, and refuses the stream channel', () => {
+    setChannel(TEAM_RADIO_CHANNEL, { volume: 0.4, muted: true });
+    setChannel(TEAM_RADIO_CHANNEL, { duck: 0.726 });
+    expect(channel(TEAM_RADIO_CHANNEL)).toMatchObject({ volume: 0.4, muted: true, duck: 0.73 });
+    expect(() => setChannel(STREAM_CHANNEL, { volume: 0.5 })).toThrow(/master volume/);
+  });
+
   it('initializes with the built-in stream channel and syncs it with live.audio', () => {
     expect(channel(STREAM_CHANNEL)).toEqual({
       name: STREAM_CHANNEL,
+      label: 'Main',
       volume: 1,
+      duck: 1,
       muted: false,
       active: null,
       queue: [],
@@ -126,20 +156,20 @@ describe('audioChannels', () => {
     expect(effectiveChannelGain(TEAM_RADIO_CHANNEL, 0.8)).toBeCloseTo(0.8);
 
     // Muting team_radio lifts ducking on stream
-    setChannelMuted(TEAM_RADIO_CHANNEL, true);
+    setChannel(TEAM_RADIO_CHANNEL, { muted: true });
     expect(isStreamDucked()).toBe(false);
     expect(effectiveChannelGain(STREAM_CHANNEL, 0.8)).toBeCloseTo(0.8);
     expect(effectiveChannelGain(TEAM_RADIO_CHANNEL, 0.8)).toBe(0);
 
     // Unmuting restores ducking; setting volume to 0 lifts it again
-    setChannelMuted(TEAM_RADIO_CHANNEL, false);
+    setChannel(TEAM_RADIO_CHANNEL, { muted: false });
     expect(isStreamDucked()).toBe(true);
-    setChannelVolume(TEAM_RADIO_CHANNEL, 0);
+    setChannel(TEAM_RADIO_CHANNEL, { volume: 0 });
     expect(isStreamDucked()).toBe(false);
     expect(effectiveChannelGain(TEAM_RADIO_CHANNEL, 0.8)).toBe(0);
 
     // Restoring volume re-ducks; releasing lease lifts ducking
-    setChannelVolume(TEAM_RADIO_CHANNEL, 0.5);
+    setChannel(TEAM_RADIO_CHANNEL, { volume: 0.5 });
     expect(isStreamDucked()).toBe(true);
     expect(effectiveChannelGain(TEAM_RADIO_CHANNEL, 0.8)).toBeCloseTo(0.4);
     releaseChannel(lease.id);
@@ -148,13 +178,13 @@ describe('audioChannels', () => {
   });
 
   it('normalizes channel volume and preserves preferences when clearing leases', () => {
-    setChannelVolume(TEAM_RADIO_CHANNEL, 1.4);
+    setChannel(TEAM_RADIO_CHANNEL, { volume: 1.4 });
     expect(channel(TEAM_RADIO_CHANNEL).volume).toBe(1);
-    setChannelVolume(TEAM_RADIO_CHANNEL, -0.5);
+    setChannel(TEAM_RADIO_CHANNEL, { volume: -0.5 });
     expect(channel(TEAM_RADIO_CHANNEL).volume).toBe(0);
-    setChannelVolume(TEAM_RADIO_CHANNEL, 0.726);
+    setChannel(TEAM_RADIO_CHANNEL, { volume: 0.726 });
     expect(channel(TEAM_RADIO_CHANNEL).volume).toBe(0.73);
-    setChannelMuted(TEAM_RADIO_CHANNEL, true);
+    setChannel(TEAM_RADIO_CHANNEL, { muted: true });
 
     acquireChannel({ channel: TEAM_RADIO_CHANNEL, owner: 'tile-1' });
     acquireChannel({ channel: TEAM_RADIO_CHANNEL, owner: 'tile-2' });
@@ -162,7 +192,9 @@ describe('audioChannels', () => {
 
     expect(channel(TEAM_RADIO_CHANNEL)).toEqual({
       name: TEAM_RADIO_CHANNEL,
+      label: 'Team radio',
       volume: 0.73,
+      duck: STREAM_DUCK_FACTOR,
       muted: true,
       active: null,
       queue: [],

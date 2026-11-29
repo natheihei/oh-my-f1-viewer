@@ -2,9 +2,9 @@
 import type { AgentHandoff, AgentMode, AgentScope, AgentToolCall, AgentToolDefinition, AgentToolResult, SessionInfo } from '../../shared/api';
 import { describePlace, notDrawing } from '../../shared/health';
 import { rosterOf, type SessionDataView } from '../../shared/sessionData';
-import { FIRST_SEASON, host, labelText, misfit, read, tilesOf, type ComponentInfo, type EventIndex, type Live, type Tile } from '../host';
+import { FIRST_SEASON, host, labelText, misfit, read, STREAM_CHANNEL, tilesOf, type ComponentInfo, type EventIndex, type Live, type Tile } from '../host';
 import { beginTurn } from './dataWait';
-import { formatClock, offeredComponents, propsText, readsPastPlayhead, runTool, toolDefinitions } from './tools';
+import { describeChannel, formatClock, offeredComponents, propsText, readsPastPlayhead, runTool, toolDefinitions } from './tools';
 
 /**
  * A tile by its id, then what its title bar says, which its component may set itself, then its
@@ -74,6 +74,9 @@ export function describeAppState(note: string | null = null, build: string | nul
     `playback: ${describePlayback(live)} at ${formatClock(clock.timeSec)}`,
     `on screen: ${describeLayout(live)}`,
     `audio: ${describeAudio(heardLabel(live), volume)}`,
+    ...Object.values(live.audioChannels)
+      .filter((ch) => ch.name !== STREAM_CHANNEL)
+      .map((ch) => `audio channel ${ch.name} (${ch.label}): ${describeChannel(ch)}`),
   );
   const roster = rosterOf(sessionData)
     .filter((d) => d.name_acronym)

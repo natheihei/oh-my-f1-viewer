@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { AudioChannelView, DriverRadio, RadioUtterance } from 'omfv';
-import { byDriver, cellNote, cellState, channelDots, channelMuted, describeMessage, dotAction, dotsOf, formatAgo, formatLength, formatProgressPct, headerSlots, isOn, litSegments, liveBrightness, pushLevel, queueLine, slotKey, summaryText, toggleDriver, toggleEvery, type DotsInput } from './model';
+import { byDriver, cellNote, cellState, channelDots, channelMuted, describeMessage, dotAction, dotsOf, duckText, nudgeDuck, formatAgo, formatLength, formatProgressPct, headerSlots, isOn, litSegments, liveBrightness, pushLevel, queueLine, slotKey, summaryText, toggleDriver, toggleEvery, type DotsInput } from './model';
 
 const radio = (over: Partial<DriverRadio> = {}): DriverRadio => ({
   driver: 44,
@@ -27,7 +27,7 @@ const message = (over: Partial<RadioUtterance> = {}): RadioUtterance => ({
 
 const dots = (over: Partial<DotsInput> = {}) => dotsOf({ utterances: [], speaking: false, liveId: null, playingId: null, queuedIds: new Set(), nowMs: null, ...over });
 
-const channel = (over: Partial<AudioChannelView> = {}): AudioChannelView => ({ name: 'team_radio', volume: 1, muted: false, active: null, queue: [], ...over });
+const channel = (over: Partial<AudioChannelView> = {}): AudioChannelView => ({ name: 'team_radio', label: 'Team radio', volume: 1, duck: 0.35, muted: false, active: null, queue: [], ...over });
 const lease = (owner: string, over: Record<string, unknown> = {}) => ({ id: owner, channel: 'team_radio', owner, state: 'active', position: 0, ...over }) as unknown as NonNullable<AudioChannelView['active']>;
 
 describe('team_radio model', () => {
@@ -70,6 +70,15 @@ describe('team_radio model', () => {
     expect(queueLine(waiting, 16)).toEqual({ air: 1, airBehindSec: 3, next: [{ driver: 44, behindSec: 6 }, { driver: 16, behindSec: 3 }, { driver: 4, behindSec: null }] });
     expect(queueLine(waiting, null).next[0]).toEqual({ driver: 44, behindSec: null });
     expect(queueLine(undefined, 16)).toEqual({ air: null, airBehindSec: null, next: [] });
+  });
+
+  it('moves what the main sound is turned down to by whole percents, within 0 to 1', () => {
+    expect(nudgeDuck(0.35, 0.05)).toBe(0.4);
+    expect(nudgeDuck(0.35, -0.01)).toBe(0.34);
+    expect(nudgeDuck(0.98, 0.05)).toBe(1);
+    expect(nudgeDuck(0.02, -0.05)).toBe(0);
+    expect(duckText(0.35)).toBe('MAIN 35%');
+    expect(duckText(1)).toBe('MAIN 100%');
   });
 
   it('keeps the last five voice levels for the bars', () => {
