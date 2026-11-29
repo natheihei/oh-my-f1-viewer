@@ -3,7 +3,7 @@
  * so one that was missed is a click away. Every driver is listened to; the switch only says whether they
  * are played. The cells take turns on the `'team_radio'` channel, so nobody talks over anybody.
  */
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Type from 'typebox';
 import {
   defineComponent,
@@ -12,6 +12,7 @@ import {
   host,
   keyPart,
   read,
+  STREAM_DUCK_FACTOR,
   TEAM_RADIO_CHANNEL,
   useDriverPlaces,
   useDriverRadio,
@@ -26,7 +27,7 @@ import {
   type RadioLevel,
   type RadioUtterance,
 } from 'omfv';
-import { byDriver, cellNote, cellState, channelDots, channelMuted, dotAction, dotsOf, headerSlots, isOn, LEVEL_BARS, liveBrightness, MAX_DELAY_SEC, pushLevel, queueLine, slotKey, summaryText, toggleDriver, toggleEvery, type Dot, type Switches } from './model';
+import { byDriver, cellNote, cellState, channelDots, channelMuted, dotAction, dotsOf, duckText, headerSlots, isOn, LEVEL_BARS, liveBrightness, MAX_DELAY_SEC, nudgeDuck, pushLevel, queueLine, slotKey, summaryText, toggleDriver, toggleEvery, type Dot, type Switches } from './model';
 
 const ROW = 22;
 /** A cell's least width: the grid draws as many columns of at least this as fit. */
@@ -257,12 +258,100 @@ function RadioCell({ driver, place, placeColumn, on, denoise, utterances, channe
   );
 }
 
+const setDuck = (duck: number) => void host.audio.setChannel({ channel: TEAM_RADIO_CHANNEL, duck });
+
+/**
+ * The top line while the main sound's level under team radio is being set: a slider the width of the line. It is
+ * drawn here, not a range input, so it is square like the rest. A click away, Esc or Enter closes it.
+ */
+function DuckSlider({ duck, onDone }: { duck: number; onDone: () => void }) {
+  const track = useRef<HTMLDivElement>(null);
+  useEffect(() => track.current?.focus(), []);
+  const at = (clientX: number) => {
+    const box = track.current?.getBoundingClientRect();
+    if (box && box.width > 0) setDuck(nudgeDuck((clientX - box.left) / box.width, 0));
+  };
+  const pct = `${Math.round(duck * 100)}%`;
+  return (
+    <>
+      <span style={{ color: 'var(--color-mute)', letterSpacing: '0.06em', flexShrink: 0 }}>MAIN UNDER RADIO</span>
+      <div
+        ref={track}
+        role="slider"
+        tabIndex={0}
+        aria-label="What the main sound is turned down to while team radio plays"
+        aria-valuemin={0}
+        aria-valuemax={100}
+        aria-valuenow={Math.round(duck * 100)}
+        data-testid="team-radio-duck-slider"
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          at(e.clientX);
+        }}
+        onPointerMove={(e) => {
+          if (e.buttons & 1) at(e.clientX);
+        }}
+        onKeyDown={(e) => {
+          const step = e.key === 'ArrowRight' || e.key === 'ArrowUp' ? 1 : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? -1 : 0;
+          if (step === 0 && e.key !== 'Escape' && e.key !== 'Enter') return;
+          // The app's own keys for these, seeking and the volume, are not meant while this is open.
+          e.preventDefault();
+          e.stopPropagation();
+          if (step === 0) onDone();
+          else setDuck(nudgeDuck(duck, step * (e.shiftKey ? 0.1 : 0.01)));
+        }}
+        onBlur={onDone}
+        style={{ flex: 1, minWidth: 0, height: 14, position: 'relative', cursor: 'pointer', outline: 'none' }}
+      >
+        <span style={{ position: 'absolute', left: 0, right: 0, top: 5, height: 4, background: 'var(--color-line)' }} />
+        <span style={{ position: 'absolute', left: 0, top: 5, height: 4, width: pct, background: 'var(--color-ink)' }} />
+        <span style={{ position: 'absolute', left: `calc(${pct} - 1.5px)`, top: 0, width: 3, height: 14, background: 'var(--color-ink)' }} />
+      </div>
+      <span style={{ width: 30, textAlign: 'right', color: 'var(--color-ink)', flexShrink: 0 }}>{pct}</span>
+      <button type="button" aria-label="Done" title="Done" onClick={onDone} style={{ ...chipStyle(false), flexShrink: 0 }}>
+        ×
+      </button>
+    </>
+  );
+}
+
+/** The chip that says the level, and opens the slider. The wheel over it moves the level five at a time. */
+function DuckChip({ duck, onOpen }: { duck: number; onOpen: () => void }) {
+  const chip = useRef<HTMLButtonElement>(null);
+  const now = useRef(duck);
+  now.current = duck;
+  // Listened to directly: React's wheel listener can't stop the cells behind from scrolling.
+  useEffect(() => {
+    const el = chip.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      setDuck(nudgeDuck(now.current, e.deltaY < 0 ? 0.05 : -0.05));
+    };
+    el.addEventListener('wheel', onWheel, { passive: false });
+    return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+  return (
+    <button
+      ref={chip}
+      type="button"
+      onClick={onOpen}
+      title="What the main sound is turned down to while team radio plays. 100% leaves it alone. Click to change it, or turn the wheel here"
+      style={{ ...chipStyle(false), flexShrink: 0 }}
+      data-testid="team-radio-duck"
+    >
+      {duckText(duck)}
+    </button>
+  );
+}
+
 function TeamRadio({ props }: { props: { drivers: number[] } }) {
   const drivers = useMemo(() => [...new Set(props.drivers)], [props.drivers]);
   const places = useDriverPlaces();
   const scope = useTilePlace()?.scope ?? null;
   const [switches, setSwitches] = useTileState<Switches>('switches', { off: [], allOff: false });
   const [denoise, setDenoise] = useTileState('denoise', true);
+  const [settingDuck, setSettingDuck] = useState(false);
 
   const channel = useLive((s) => s.audioChannels[TEAM_RADIO_CHANNEL]);
   const masterVolume = useLive((s) => s.volume);
@@ -274,6 +363,7 @@ function TeamRadio({ props }: { props: { drivers: number[] } }) {
   const clockSec = useLive((s) => ((s.audioChannels[TEAM_RADIO_CHANNEL]?.queue.length ?? 0) > 0 ? Math.floor(s.clock.timeSec * 10) / 10 : null));
   const line = useMemo(() => queueLine(channel, clockSec), [channel, clockSec]);
 
+  const duck = channel?.duck ?? STREAM_DUCK_FACTOR;
   const muted = channelMuted(masterVolume, channel);
   useTileHeader(headerSlots(scope, drivers, channel, listened, muted));
 
@@ -287,31 +377,38 @@ function TeamRadio({ props }: { props: { drivers: number[] } }) {
   return (
     <div style={ROOT} data-testid="team-radio">
       <div style={TOP}>
-        <button
-          type="button"
-          onClick={toggleAll}
-          title={onCount > 0 ? 'Mute every driver. A second click brings back the ones that were on' : switches.allOff && onAfter > 0 ? 'Unmute the drivers that were on' : 'Play every driver'}
-          style={{ ...BARE_BUTTON, height: ROW - 1, color: 'var(--color-dim)', letterSpacing: '0.06em' }}
-          data-testid="team-radio-summary"
-        >
-          <span style={boxStyle(onCount === 0 ? 'none' : onCount === drivers.length ? 'all' : 'some')} />
-          <span>{summaryText(onCount, drivers.length, channel?.queue.filter((lease) => lease.owner === scope).length ?? 0)}</span>
-        </button>
-        <span style={{ flex: 1 }} />
-        <button
-          type="button"
-          aria-pressed={denoise}
-          onClick={() => setDenoise((v) => !v)}
-          title={
-            denoise
-              ? 'The engine and wind are taken out of the onboard sound, on this computer, so only the voice is left. Click to hear it as broadcast.'
-              : 'The onboard sound as broadcast, engine and all. Click to take the engine out and leave the voice.'
-          }
-          style={{ ...chipStyle(denoise), flexShrink: 0 }}
-          data-testid="team-radio-denoise"
-        >
-          DE-NOISE
-        </button>
+        {settingDuck ? (
+          <DuckSlider duck={duck} onDone={() => setSettingDuck(false)} />
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={toggleAll}
+              title={onCount > 0 ? 'Mute every driver. A second click brings back the ones that were on' : switches.allOff && onAfter > 0 ? 'Unmute the drivers that were on' : 'Play every driver'}
+              style={{ ...BARE_BUTTON, height: ROW - 1, color: 'var(--color-dim)', letterSpacing: '0.06em' }}
+              data-testid="team-radio-summary"
+            >
+              <span style={boxStyle(onCount === 0 ? 'none' : onCount === drivers.length ? 'all' : 'some')} />
+              <span>{summaryText(onCount, drivers.length, channel?.queue.filter((lease) => lease.owner === scope).length ?? 0)}</span>
+            </button>
+            <span style={{ flex: 1 }} />
+            <DuckChip duck={duck} onOpen={() => setSettingDuck(true)} />
+            <button
+              type="button"
+              aria-pressed={denoise}
+              onClick={() => setDenoise((v) => !v)}
+              title={
+                denoise
+                  ? 'The engine and wind are taken out of the onboard sound, on this computer, so only the voice is left. Click to hear it as broadcast.'
+                  : 'The onboard sound as broadcast, engine and all. Click to take the engine out and leave the voice.'
+              }
+              style={{ ...chipStyle(denoise), flexShrink: 0 }}
+              data-testid="team-radio-denoise"
+            >
+              DE-NOISE
+            </button>
+          </>
+        )}
       </div>
       <div style={{ ...TOP, gap: 6, borderBottom: '1px solid var(--color-line)', color: 'var(--color-mute)', letterSpacing: '0.06em', overflow: 'hidden' }} data-testid="team-radio-queue">
         <span title="The driver heard now">ON AIR</span>

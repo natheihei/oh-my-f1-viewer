@@ -15,7 +15,7 @@
  */
 import Type, { type Static, type TObject } from 'typebox';
 import type { AgentMode, AgentToolDefinition, Channel } from '../../shared/api';
-import { FIRST_SEASON, fitting, host, isDriverList, isDriverProp, MAX_PLACE, misfit, read, specOf, tilesOf, type ComponentInfo, type Op, type Place } from '../host';
+import { FIRST_SEASON, fitting, host, isDriverList, isDriverProp, MAX_PLACE, misfit, read, specOf, tilesOf, type AudioChannelView, type ComponentInfo, type Op, type Place } from '../host';
 import { driversOf, normalize, resolveChannel, resolveDriver, resolvePlace } from './matching';
 import { OPEN_WAIT_MS, requireData, settleData } from './dataWait';
 import { spoilerGate, type SpoilerRequest } from './spoilerGate';
@@ -71,6 +71,12 @@ function expose<A, R, S extends TObject = TObject>(op: Op<A, R>, options: Exposu
       }
     },
   };
+}
+
+/** A channel's own settings, as the agent reads them. */
+export function describeChannel(ch: AudioChannelView): string {
+  const level = ch.muted ? 'muted' : `${Math.round(ch.volume * 100)}% of the master volume`;
+  return `${level}, main sound at ${Math.round(ch.duck * 100)}% while it plays`;
 }
 
 // Gates
@@ -705,6 +711,30 @@ export const AGENT_TOOLS: AgentTool[] = [
       const { audio, volume } = read();
       const level = `Volume is now ${Math.round(volume * 100)}%.`;
       return audio == null ? `${level} No stream is audible; choose one with set_audio.` : level;
+    },
+  }),
+  expose(host.audio.setChannel, {
+    name: 'set_channel_volume',
+    description:
+      "Set an audio channel's own volume, mute it, or set how far the main sound is turned down while it plays, as percentages. Team radio plays on 'team_radio'. Give only what should change. The master volume is set_volume.",
+    args: Type.Object(
+      {
+        channel: Type.String({ description: "The channel's name, from app_state. 'team_radio' for team radio." }),
+        volume: Type.Optional(Type.Number({ minimum: 0, maximum: 100, description: "Percent of the master volume, from 0 to 100." })),
+        muted: Type.Optional(Type.Boolean()),
+        main_under_it: Type.Optional(Type.Number({ minimum: 0, maximum: 100, description: 'What the main sound is turned down to while this channel plays, as a percent. 100 leaves it alone.' })),
+      },
+      { additionalProperties: false },
+    ),
+    adapt: ({ channel, volume, muted, main_under_it }) => ({
+      channel,
+      ...(volume != null ? { volume: volume / 100 } : {}),
+      ...(muted != null ? { muted } : {}),
+      ...(main_under_it != null ? { duck: main_under_it / 100 } : {}),
+    }),
+    result: (_out, { channel }) => {
+      const now = read().audioChannels[channel.trim()];
+      return now ? `${now.label}: ${describeChannel(now)}.` : 'Done.';
     },
   }),
   expose(host.playback.play, {

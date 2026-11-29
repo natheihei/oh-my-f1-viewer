@@ -328,13 +328,19 @@ Rebuilt 2026-11-25, from a design drawn first. The tile before it was one driver
 - **The line on top** has a box that mutes every driver, "4 OF 6 ON · 1 WAITING" counting this tile's own waiting messages,
   and `DE-NOISE`. The box keeps who was on, so a second click brings those back, not everyone: full when all are on, a
   square inside a border when some are, empty when none. A driver clicked while all are muted comes on alone. With every
-  driver turned off one by one, the box turns them all on. The tile has no control for the app's or the channel's volume:
-  the title bar's sound mark already says when nothing can be heard.
+  driver turned off one by one, the box turns them all on.
+- **`MAIN 35%` is the one sound setting: what the main sound is turned down to while team radio plays.** Team radio itself
+  plays at the master volume, like the main stream, so there is no radio volume to set, and the title bar's sound mark already
+  says when nothing can be heard. The chip always shows the level, so the drop is known to exist. A click turns the top line
+  into a slider the width of the tile, until a click away, Esc or Enter; the wheel over the chip moves it five at a time. It is
+  the channel's `duck` (`host.audio.setChannel`), so it is saved and is the same in every team radio tile. A chip, not a row:
+  it is set once and left, and it is the only slider that fits at 300 wide. A settings panel for every channel's volume, mute
+  and duck was built and dropped for it. (2026-11-28, chosen from five drawn options.)
 - **`DE-NOISE` is one toggle for the tile,** lit by default: the denoised voice, or the onboard sound as broadcast. Its hover
   note says what is taken out and that it is done on this computer. A pair, `CLEAN` and `RAW`, and `NO ENGINE` were tried
   and dropped for it.
 - **Taking turns.** Cells share the `'team_radio'` channel (`TEAM_RADIO_CHANNEL`). A message that would start more than 20 s
-  behind the picture is dropped. While any plays unmuted, the heard video is turned down (`STREAM_DUCK_FACTOR`).
+  behind the picture is dropped. While any plays unmuted, the heard video is turned down to the channel's `duck`, the tile's `MAIN` chip.
 - **Size.** Least 300 by 150, fit 560 by 220, shape 2.6. In one column six drivers take 176; below that the cells scroll.
 
 ## Charts

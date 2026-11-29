@@ -1,5 +1,5 @@
 // Checks team radio in the real app over a real replay race, with the volume at 0: a team_radio tile listening
-// to the front of the field, the limit on listened drivers, its switches, a message being detected and stored in
+// to the front of the field, the limit on listened drivers, its switches, the chip and slider for the main sound under radio, a message being detected and stored in
 // radio_utterances, playing it again, the same message keeping its row when the stretch is played a second
 // time, and the row staying hidden before its time. Prints what it finds and saves a screenshot of each step.
 // Runs its own isolated OMFV: see scripts/isolated.mjs. It waits for someone to speak, which can take minutes.
@@ -104,6 +104,33 @@ try {
   check('and brings back the ones that were on', backText.startsWith(`${setup.drivers.length - 1} OF ${setup.drivers.length} ON`), backText);
   await cells.first().locator('button').first().click();
   await shoot('1-listening');
+
+  // The chip that says what the main sound is turned down to under team radio, and its slider.
+  const duckNow = () => page.evaluate(async () => (await import('/src/host/index.ts')).read().audioChannels.team_radio.duck);
+  const chip = page.locator('[data-testid="team-radio-duck"]');
+  check('the chip says what the main sound is turned down to', (await chip.innerText()) === 'MAIN 35%', await chip.innerText());
+  const clockBefore = await page.evaluate(async () => (await import('/src/host/index.ts')).read().clock.timeSec);
+  await chip.click();
+  const slider = page.locator('[data-testid="team-radio-duck-slider"]');
+  await slider.waitFor({ timeout: 5000 });
+  await shoot('1b-duck-slider');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Shift+ArrowLeft');
+  check('the arrow keys move it, by one and by ten', (await duckNow()) === 0.27, String(await duckNow()));
+  const box = await slider.boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  check('a click on the slider sets it there', Math.abs((await duckNow()) - 0.5) <= 0.01, String(await duckNow()));
+  await page.keyboard.press('Escape');
+  const chipAfter = await chip.innerText();
+  check('Esc closes it, and the chip says the new level', /^MAIN (49|50|51)%$/.test(chipAfter), chipAfter);
+  const clockAfter = await page.evaluate(async () => (await import('/src/host/index.ts')).read().clock.timeSec);
+  check('its arrow keys did not seek the session', Math.abs(clockAfter - clockBefore) < 8, `${clockBefore} -> ${clockAfter}`);
+  await chip.hover();
+  await page.mouse.wheel(0, -100);
+  await page.waitForTimeout(200);
+  check('the wheel over the chip moves it by five', Math.abs((await duckNow()) - 0.55) <= 0.011, String(await duckNow()));
+  await page.evaluate(async () => void (await import('/src/host/index.ts')).host.audio.setChannel({ channel: 'team_radio', duck: 0.35 }));
 
   // Someone speaks, and it's seen in live.radio and on the channel while it happens.
   let onAir = null;

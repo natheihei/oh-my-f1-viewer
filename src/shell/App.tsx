@@ -11,6 +11,7 @@ import { Onboarding } from './Onboarding';
 import { onboarding, useOnboarding } from './onboardingState';
 import { palette } from './palette';
 import { usePersistBackground } from './persistBackground';
+import { usePersistChannels } from './persistChannels';
 import { usePersistVolume } from './persistVolume';
 import { Timeline } from './Timeline';
 import { watchUpdates } from './updates';
@@ -54,6 +55,7 @@ export function App() {
   const onboardingActive = useOnboarding((s) => s.active);
   const landingShown = useLandingShown();
   usePersistVolume();
+  usePersistChannels();
   usePersistBackground();
 
   // A session opened from the palette while onboarding shows ends it too, as does a countdown starting.

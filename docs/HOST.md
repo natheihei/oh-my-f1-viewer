@@ -35,7 +35,7 @@ A selector must return a value or an existing reference. Building a new object o
 | `feeds` | `Channel[]` | The feeds the open session offers: `id` (`${contentId}:${channelId ?? 0}`), `kind` (`main`, `onboard`, `data`, `tracker`, `other`), `label` (a driver code like HAM, or the channel name), `title`, and for onboards `driverName`, `driverCode`, `team`, `number` |
 | `streams` | `Record<videoId, StreamView>` | Every video playing: `id`, `feed`, `tile` (the tile it's in, or null in a preview), `quiet` (a preview's, never heard), `status` and `error`. A feed shown in two places is two videos, each its own stream, in the order they started |
 | `audio` | `string \| null` | The one video heard, by its id, or null if none is |
-| `audioChannels` | `Record<string, AudioChannelView>` | Named audio output channels: `name`, `volume` (0 to 1), `muted`, `active` and `queue`. Each plays one thing at a time. What's playing and each one waiting says `owner`, `label`, `drivers` (car numbers) `utterance` (the team radio message's id, when it has one) and `sinceClockSec` (the session time a waiting team radio message was said at, for how far behind it is) and `delaySec` (how far behind the picture what plays began), so a tile can mark the row on air without holding anything. Built-in `'stream'` (`STREAM_CHANNEL`) mirrors `live.audio`; `'team_radio'` (`TEAM_RADIO_CHANNEL`) and any other name carry team radio, and turn `'stream'` down (`STREAM_DUCK_FACTOR`) while they play |
+| `audioChannels` | `Record<string, AudioChannelView>` | Named audio output channels: `name`, `label` (what the viewer reads: "Team radio", or the name for a channel the host doesn't know), `volume` (0 to 1), `muted`, `duck` (what it turns the heard video down to while it plays, 0 to 1), `active` and `queue`. Each plays one thing at a time. What's playing and each one waiting says `owner`, `label`, `drivers` (car numbers) `utterance` (the team radio message's id, when it has one) and `sinceClockSec` (the session time a waiting team radio message was said at, for how far behind it is) and `delaySec` (how far behind the picture what plays began), so a tile can mark the row on air without holding anything. Built-in `'stream'` (`STREAM_CHANNEL`) mirrors `live.audio`; `'team_radio'` (`TEAM_RADIO_CHANNEL`) and any other name carry team radio, and turn `'stream'` down to their `duck` while they play |
 | `radio` | `Record<number, RadioDriverView>` | The drivers whose team radio something is listening to, by car number: `status` (`no_onboard`, `no_resources`, `loading`, `listening`, `error`), `speaking`, `utterance` (the message in progress, by its id) and `error`. A driver nobody listens to isn't in it |
 | `volume` | `number` | Master volume from 0 to 1. It carries over from one session to the next, and the shell saves it across restarts |
 | `clock` | `ClockState` | `timeSec`, `playing`, `buffering`, `live`, `start`/`end` (the range you can seek in), `atLiveEdge`, `wallClockMs` |
@@ -209,13 +209,14 @@ All of these act on every stream at once.
 | `setVolume` | `volume: number` (0 to 1) | Sets the master volume. The heard video stays the same |
 | `changeVolumeBy` | `amount: number` | Raises the master volume, or lowers it with a negative number |
 | `toggleMute` | none | Mutes the master volume or restores it. If no video is heard, makes the default one heard: the main feed's oldest, else the oldest |
-| `setChannelVolume` | `channel: string`, `volume: number` (0 to 1) | Sets the relative volume of a named audio channel, multiplied by master volume |
-| `setChannelMuted` | `channel: string`, `muted: boolean` | Mutes or unmutes a named audio channel |
+| `setChannel` | `channel: string`, and any of `volume: number` (0 to 1), `muted: boolean`, `duck: number` (0 to 1) | Sets a named audio channel's volume (multiplied by the master volume), its mute, or what it turns the heard video down to while it plays. What isn't given is left. A name not seen before is registered. It refuses `'stream'`, whose volume is the master volume |
 
 When the heard video stops, the sound moves to the first of: the video that takes it over (a preview becoming its tile, or a
 component drawn again, keeps its video and id); another video of the same feed; a video its tile started in the same moment, the same
 `slot` first, so a tile switching pictures keeps the sound; the main feed's oldest video; none. While any other channel is playing,
-unmuted and above zero, the `'stream'` video is turned down by `STREAM_DUCK_FACTOR` (`0.35`) so team radio reads clearly over commentary.
+unmuted and above zero, the `'stream'` video is turned down to that channel's `duck`, the lowest when several play, so team radio reads clearly over commentary. `duck` starts at `STREAM_DUCK_FACTOR` (`0.35`).
+
+The built-in channels, `'stream'` and `'team_radio'`, are there from the start, so they can be listed and set before anything plays on them. Any other name is registered the first time it is played on or set. The shell saves each channel's volume, mute and duck by name (`src/shell/persistChannels.ts`), so a channel a mod named is there again at the next start. The viewer has one of these to set, in the team radio tile: how far team radio turns the heard video down. Team radio itself plays at the master volume.
 
 Nothing here takes a channel. What plays on one comes from `useRadioPlayback` and `host.radio.replay`, which take the turn and give it
 back themselves, so a component that throws or is drawn again can't leave a channel held.
@@ -500,6 +501,7 @@ refusal only ever depends on the session type, missing data, an unknown name or 
 | `offer_build` | `host.build.offer`, with `error_tiles` for `tiles`. The viewing agent's only: for a tile whose fix is in its component's code, or something the viewer wants to follow, or a tile to keep doing, that no component does |
 | `set_audio` | `host.audio.set`. It takes a stream name, and picks the video: the one already heard if it shows that feed, else the one in the main tile, else the oldest. It refuses a feed no tile shows |
 | `set_volume` | `host.audio.setVolume`, as a percentage |
+| `set_channel_volume` | `host.audio.setChannel`, with `volume` and `main_under_it` (the channel's `duck`) as percentages. `app_state` lists each channel but `'stream'` with its settings |
 | `play`, `pause`, `seek_to_start` | `host.playback.play`, `.pause`, `.seekToStart` |
 | `go_live` | `host.playback.goLive`, on a live session only. Asks the spoiler gate first, as a forward seek, unless playback is at the live edge |
 | `seek_to` | `host.playback.seekToDate`, with `delta` seconds as its `offsetSec`. With no `date` it's `host.playback.seekBy` from the frame on screen, which needs no session data. Asks the spoiler gate first when where it lands is later than the playhead |

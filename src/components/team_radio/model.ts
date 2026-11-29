@@ -233,6 +233,16 @@ export function queueLine(channel: AudioChannelView | undefined, clockSec: numbe
   return { air: channel?.active?.drivers?.[0] ?? null, airBehindSec: delay != null ? Math.floor(delay) : null, next };
 }
 
+/** What the main sound is turned down to, moved by `delta` and kept to a whole percent from 0 to 1. */
+export function nudgeDuck(duck: number, delta: number): number {
+  return Math.max(0, Math.min(1, Math.round((duck + delta) * 100) / 100));
+}
+
+/** The chip that says what the main sound is turned down to while team radio plays: "MAIN 35%". */
+export function duckText(duck: number): string {
+  return `MAIN ${Math.round(duck * 100)}%`;
+}
+
 /** The line on top: how many drivers are on, and how many messages wait. */
 export function summaryText(on: number, total: number, waiting: number): string {
   return `${on} OF ${total} ON${waiting > 0 ? ` · ${waiting} WAITING` : ''}`;

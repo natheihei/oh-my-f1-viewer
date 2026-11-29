@@ -179,7 +179,7 @@ During same-tick video release → re-adopt (`letGo` grace window in `SessionRun
 Prior to this change, OMFV had only a single heard video (`live.audio`). `src/data/audioChannels.ts` generalizes audio output into named channels:
 
 - **`'stream'` (`STREAM_CHANNEL`)**: Mirrors the single heard video (`live.audio`), preserving full compatibility with `<Video>` clicks, `host.audio.set`, and agent tools.
-- **Named channels (`'team_radio'` / `TEAM_RADIO_CHANNEL`, or any custom mod channel)**: Enforce strict exclusive FIFO leasing. While any non-`'stream'` channel holds an active, unmuted lease with positive volume, `'stream'` automatically ducks to **35%** (`STREAM_DUCK_FACTOR = 0.35`) and restores to 100% once idle. Master volume and mute in `src/shell/Timeline.tsx` scale all channels together.
+- **Named channels (`'team_radio'` / `TEAM_RADIO_CHANNEL`, or any custom mod channel)**: Enforce strict exclusive FIFO leasing. While any non-`'stream'` channel holds an active, unmuted lease with positive volume, `'stream'` automatically ducks to that channel's `duck` (**35%** unless set, `STREAM_DUCK_FACTOR = 0.35`) and restores to 100% once idle. Master volume and mute in `src/shell/Timeline.tsx` scale all channels together. A channel's volume, mute and duck are set with `host.audio.setChannel` and saved (`src/shell/persistChannels.ts`). `'team_radio'` is registered from the start, so its duck can be read and set before any radio has played.
 
 When `speechStart` fires, playback begins immediately without waiting for `speechEnd`:
 
@@ -271,7 +271,7 @@ Listening, reading and playing are separate, so a tile takes only what it shows:
 - **Listening.** `useDriverRadio(driver)` holds the driver's monitor and returns `status`, `speaking` and the message in progress. `useRadioLevel(driver)` is the meter. `live.radio` has every listened driver, for the agent and for a view about whoever is talking.
 - **Reading.** `useRadioUtterances({ drivers?, limit? })` and `host.radio.utterances` are the stored messages as of the playhead, and `radio_utterances` is the same rows in SQL.
 - **Playing.** `useRadioPlayback(driver, { channel?, denoise?, policy?, maxDelaySec? })` plays a driver's radio as it happens. `host.radio.replay({ utterance })` plays a stored one again, and `host.radio.skip()` ends what's playing.
-- **Channels.** `live.audioChannels` says who is on each channel and who waits, with `drivers` and `utterance` on each. `host.audio.setChannelVolume` and `setChannelMuted` change one. Nothing public takes a channel: the two ways of playing do, and give it back themselves, so a mod that throws can't leave one held and the video turned down.
+- **Channels.** `live.audioChannels` says who is on each channel and who waits, with `drivers` and `utterance` on each. `host.audio.setChannel` changes one's volume, mute or duck. Nothing public takes a channel: the two ways of playing do, and give it back themselves, so a mod that throws can't leave one held and the video turned down.
 - **`audioChannelSlots(radio, playback)`** maps what the hooks return into `useTileHeader` slots (`AUD`, `WAIT`, `MUTE`, `LOAD`, `ERR`).
 
 A list of one driver's messages, each playable:

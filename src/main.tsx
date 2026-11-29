@@ -14,6 +14,7 @@ import { App } from './shell/App';
 import { restoreBackground } from './shell/persistBackground';
 import { restorePaletteKey } from './shell/paletteKey';
 import { restorePaletteHeight } from './shell/persistPaletteHeight';
+import { restoreChannels } from './shell/persistChannels';
 import { restoreVolume } from './shell/persistVolume';
 
 // Before the first render: the grid and the agent read components from the host. The app's own are installed: read-only, and forked to change.
@@ -29,6 +30,7 @@ async function start(): Promise<void> {
   await host.savedState.load();
   // Before the first render too, so the volume slider starts at the saved level rather than jumping from 100%.
   restoreVolume();
+  restoreChannels();
   // And the background, so the gaps don't flash black first. With nothing saved, the default shows.
   host.appearance.setBackground({ style: DEFAULT_BACKGROUND });
   restoreBackground();
