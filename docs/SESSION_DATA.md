@@ -13,7 +13,7 @@ Everything about a session from 2023 onward, in a local SQLite database, read th
 | Meetings, sessions | `useLive((s) => s.schedule)` | On every app start and sign-in. The last copy stays readable until then, or if that fails |
 | Drivers | `useLive((s) => s.sessionData)` | When a session opens |
 | Lap count | `useLive((s) => s.sessionData.lapCount)` | When a session opens |
-| Circuit: outline, corners, pit loss | `useLive((s) => s.circuit)` | Each time a session opens, from MultiViewer. The last copy stays readable, with a `reason`, if that fails |
+| Circuit: outline, corners, pit loss | `useLive((s) => s.circuit)` | Each time a session opens, from our `omfv-refdata` R2 bucket (with ETag cache). If unhosted or missing an outline, derived on the fly from `location` |
 | `car_data`, `championship_drivers`, `championship_teams`, `drivers`, `intervals`, `lap_summary`, `laps`, `location`, `overtakes`, `pit`, `pit_lane`, `position`, `race_control`, `session_result`, `starting_grid`, `stints`, `track_status`, `weather` | `host.data.sql({ sql, params })`, `useSql(sql, params)` | When a session opens. A live session gets whatever is captured. `drivers` is also in `sessionData` |
 
 Names match OpenF1, except that all times are UTC milliseconds, and two tables OpenF1 doesn't have: `track_status` is the first that
@@ -25,10 +25,9 @@ until they've happened.
 
 ## The circuit
 
-The circuit comes from MultiViewer's public API (`api.multiviewer.app/api/v1/circuits/{circuitKey}/{year}`), which needs no
-sign-in. The main process fetches it, sending nothing but the circuit's key and the year, and checks the answer's shape before
-keeping it: the outline must be there, and a corner or pit loss that doesn't read is left out or null. It's stored in `t_kv` under
-`circuit:<key>`. When a session opens, the cached copy is published at once, then the fresh one.
+The circuit comes from our static `omfv-refdata` R2 bucket (`https://refdata.oh-my-f1-viewer.yueyao.run/v1/circuits/{circuitKey}.json`, overridable via `OMFV_REFDATA_URL`), generated from Formula 1's own `livetiming.formula1.com` archives plus optional curated overlays in [refdata/](../refdata/README.md). The main process fetches it with `If-None-Match` (ETag), validates its `v1` schema (`shared/circuitRefdata.ts`), and stores it in `t_kv` under `circuit:<key>`. When a session opens, the cached copy is published at once, then refreshed.
+
+If no hosted file exists yet (404 / offline) or the hosted file omits `outline`, the client still publishes a `ready` circuit with empty optional fields (`corners: []`, `rotation: 0`, `pitLoss` nulls, `marshalSectors: null`) so non-outline charts degrade gracefully, and derives `outline` on the fly from the session's `location` telemetry (`shared/circuitDerive.ts`) once available.
 
 The key is F1's own. The schedule's meeting has it once the meeting has happened; before that, it comes from the live feed's
 `SessionInfo` (`Meeting.Circuit.Key`). Until it's known, the circuit is `loading`.
@@ -294,9 +293,10 @@ That race took about 7 seconds to ingest in full, with 1.5 million telemetry row
 - **No query timeout.** The agent now has SQL (`query_session`), and a runaway query would still block the worker, which runs SQLite
   synchronously. The timeout is still missing.
 - **A session with no keys could get another session's data.** The lookup then searches by name and type from the newest meeting back. How often F1 TV omits keys wasn't measured.
-- **The circuit is third-party and unofficial.** MultiViewer returns data dated 2021 whatever year is asked for, so a rebuilt
-  pit lane or a circuit added since may be wrong or missing. An archive session whose meeting isn't in the schedule never learns
-  its key, so its circuit stays `loading`.
+- **Curated circuit metadata is optional.** Outlines, pit loss, and marshal sector counts are derived from F1's own archives by `refdata:build`
+  (and outlines fall back to on-the-fly derivation from `location` when unhosted). Corners and display rotation require curated JSON overlays in
+  `refdata/curated/circuits/`, so until seeded for a circuit, charts omit turn numbers and use `rotation: 0`. An archive session whose meeting
+  isn't in the schedule never learns its key, so its circuit stays `loading`.
 - **Telemetry is coarse.** `car_data` comes about 3.7 times a second and `location` 3.9, at irregular intervals (median 0.26 s, up to
   1.4 s apart). All cars share each sample's `date`. The feed sends them 0 to 1.9 s after their `date` (median 0.4 s), in a batch about once a second,
   and they're shown at their `date` (see `visible_from`, above). At

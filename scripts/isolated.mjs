@@ -130,7 +130,7 @@ export function syncAgentLogin(dir, log = console.log) {
  *
  * `agent` copies in the agent's login and settings, for runs with the real model, and `onboarding` keeps onboarding: see prepareProfile.
  */
-export async function startIsolatedApp(outDir, { name = 'isolated', scale = 1.5, agent = false, onboarding = false, userData: given = null, inspect = false } = {}) {
+export async function startIsolatedApp(outDir, { name = 'isolated', scale = 1.5, agent = false, onboarding = false, userData: given = null, inspect = false, env = {} } = {}) {
   const log = (...a) => console.log(`[${name}]`, ...a);
   // A user data dir of its own, so the single-instance lock, window state, mods and timing.sqlite are apart.
   const userData = given ?? prepareProfile(mkdtempSync(path.join(outDir, 'user-data-')), { agent, onboarding });
@@ -158,7 +158,7 @@ export async function startIsolatedApp(outDir, { name = 'isolated', scale = 1.5,
   ];
   // The main process's own output: why a renderer went, what the agent and mods did.
   const mainLog = path.join(outDir, 'main.log');
-  const child = startElectron(electronArgs, { env: { ELECTRON_START_URL: `http://127.0.0.1:${vitePort}` }, width, height, log: mainLog });
+  const child = startElectron(electronArgs, { env: { ...env, ELECTRON_START_URL: `http://127.0.0.1:${vitePort}` }, width, height, log: mainLog });
 
   /** This instance's electron pids, found by its user data dir. */
   const ownPids = () => {

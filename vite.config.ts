@@ -48,7 +48,7 @@ export default defineConfig({
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
   build: { outDir: 'dist', chunkSizeWarningLimit: 2000 },
   test: {
-    include: ['src/**/*.test.ts', 'electron/**/*.test.js', 'electron/**/*.test.ts', 'tests/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'shared/**/*.test.ts', 'electron/**/*.test.js', 'electron/**/*.test.ts', 'refdata/**/*.test.ts', 'tests/**/*.test.ts'],
     environment: 'node',
   },
 } as never);

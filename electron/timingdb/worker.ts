@@ -62,6 +62,9 @@ const operations = {
   schedule: () => store.schedule(),
   saveCircuit: (circuit: Parameters<TimingStore['saveCircuit']>[0]) => store.saveCircuit(circuit),
   circuit: (circuitKey: number) => store.circuit(circuitKey),
+  saveCircuitEtag: (circuitKey: number, etag: string | null) => store.saveCircuitEtag(circuitKey, etag),
+  circuitEtag: (circuitKey: number) => store.circuitEtag(circuitKey),
+  deriveOutline: (sessionKey: number) => store.deriveOutline(sessionKey),
 };
 
 export type WorkerOperations = typeof operations;

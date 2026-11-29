@@ -1,59 +1,48 @@
 /**
- * A session's circuit, from MultiViewer's public API: its outline, corners and pit loss. It's a third-party
- * service, so its answer is checked before it's kept, and the last good copy stays readable if it fails.
+ * A session's circuit, loaded from our `omfv-refdata` R2 bucket (`v1/circuits/{circuitKey}.json`).
+ * Cached in SQLite with its ETag so reopening is instant and offline sessions keep their last copy.
+ * If no hosted copy exists (or it omits `outline`), the client still publishes a `ready` circuit
+ * with empty optional fields so charts degrade gracefully and `TimingDb` can derive the outline on
+ * the fly from `location` telemetry.
  */
-import type { Circuit, CircuitCorner, CircuitView } from '../../shared/sessionData';
+import {
+  circuitRefdataUrl,
+  DEFAULT_REFDATA_BASE_URL,
+  hasOutline,
+  parseCircuitRefdata,
+} from '../../shared/circuitRefdata';
+import type { Circuit, CircuitView } from '../../shared/sessionData';
 
-/** Only the circuit key and year go in the request. */
-export const circuitUrl = (circuitKey: number, year: number): string => `https://api.multiviewer.app/api/v1/circuits/${circuitKey}/${year}`;
+export const refdataBaseUrl = (): string => process.env.OMFV_REFDATA_URL?.trim() || DEFAULT_REFDATA_BASE_URL;
 
-const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+/** Only the circuit key goes in the request; schema versioning lives in the `v1/` prefix. */
+export const circuitUrl = (circuitKey: number, baseUrl = refdataBaseUrl()): string => circuitRefdataUrl(circuitKey, baseUrl);
 
-/** Seconds from a string such as "20.81", or a number. Null for anything else, or a loss that can't be. */
-function seconds(value: unknown): number | null {
-  const n = typeof value === 'string' && value.trim() !== '' ? Number(value) : value;
-  return finite(n) && n > 0 ? n : null;
-}
+export type CircuitFetchResult =
+  | { status: 'ok'; data: unknown; etag: string | null }
+  | { status: 'not-modified' }
+  | { status: 'not-found' };
 
-function corner(raw: unknown): CircuitCorner | null {
-  const c = raw as { number?: unknown; angle?: unknown; length?: unknown; trackPosition?: { x?: unknown; y?: unknown } } | null;
-  if (!c || typeof c !== 'object') return null;
-  const { number, angle, length } = c;
-  const x = c.trackPosition?.x;
-  const y = c.trackPosition?.y;
-  if (!finite(number) || !finite(x) || !finite(y)) return null;
-  return { number, x, y, angle: finite(angle) ? angle : 0, distance: finite(length) ? length : 0 };
-}
-
-/**
- * MultiViewer's answer as a `Circuit`, or null when it isn't one: the outline is the part that can't be
- * missing. A corner that doesn't read is left out, and a pit loss that doesn't is null.
- */
-export function parseCircuit(raw: unknown, circuitKey: number, now: number): Circuit | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const r = raw as Record<string, unknown>;
-  if (r.circuitKey != null && Number(r.circuitKey) !== circuitKey) return null;
-  const { x, y } = r;
-  if (!Array.isArray(x) || !Array.isArray(y) || x.length !== y.length || x.length < 2) return null;
-  if (!x.every(finite) || !y.every(finite)) return null;
-  const loss = (r.pitLoss && typeof r.pitLoss === 'object' ? r.pitLoss : {}) as Record<string, unknown>;
+export function emptyCircuit(circuitKey: number, now: number, name?: string): Circuit {
   return {
     circuitKey,
-    name: typeof r.circuitName === 'string' && r.circuitName.trim() ? r.circuitName.trim() : `Circuit ${circuitKey}`,
+    name: name?.trim() || `Circuit ${circuitKey}`,
     refreshedAt: now,
-    outline: { x: [...x], y: [...y] },
-    corners: (Array.isArray(r.corners) ? r.corners : []).map(corner).filter((c): c is CircuitCorner => c !== null),
-    rotation: finite(r.rotation) ? r.rotation : 0,
-    pitLoss: { normal: seconds(loss.normal), safetyCar: seconds(loss.sc), virtualSafetyCar: seconds(loss.vsc) },
-    marshalSectors: Array.isArray(r.marshalSectors) && r.marshalSectors.length ? r.marshalSectors.length : null,
+    outline: { x: [], y: [] },
+    corners: [],
+    rotation: 0,
+    pitLoss: { normal: null, safetyCar: null, virtualSafetyCar: null },
+    marshalSectors: null,
   };
 }
 
 export interface CircuitRefresh {
   load(circuitKey: number): Promise<Circuit | null>;
   save(circuit: Circuit): Promise<void>;
-  /** MultiViewer's answer as JSON. Throws if it couldn't be fetched. */
-  fetch(circuitKey: number, year: number): Promise<unknown>;
+  loadEtag?(circuitKey: number): Promise<string | null>;
+  saveEtag?(circuitKey: number, etag: string | null): Promise<void>;
+  /** Fetches `v1/circuits/{circuitKey}.json` from `omfv-refdata`. Throws on network or 5xx errors. */
+  fetch(circuitKey: number, etag: string | null): Promise<CircuitFetchResult>;
   publish(view: CircuitView): void;
   /** True once the session this is for has closed: nothing more is published. */
   stale(): boolean;
@@ -61,25 +50,51 @@ export interface CircuitRefresh {
 }
 
 /**
- * Publishes the cached copy at once if there is one, then fetches and publishes a fresh one. If that
- * fails, the cached copy stays with the `reason`, and without one the circuit has `failed`.
+ * Publishes the cached copy at once if there is one, then refreshes from `omfv-refdata`.
+ * Returns the latest `Circuit` (which may have an empty `outline` if none is hosted yet so the
+ * caller can trigger on-the-fly derivation from `location`), or null if the session closed first.
  */
-export async function refreshCircuit(circuitKey: number, year: number, deps: CircuitRefresh): Promise<void> {
+export async function refreshCircuit(circuitKey: number, year: number, deps: CircuitRefresh): Promise<Circuit | null> {
   const cached = await deps.load(circuitKey).catch(() => null);
-  if (deps.stale()) return;
+  const etag = cached?.outlineSource === 'hosted' ? await deps.loadEtag?.(circuitKey).catch(() => null) ?? null : null;
+  if (deps.stale()) return null;
   if (cached) deps.publish({ state: 'ready', reason: null, ...cached });
-  let reason: string;
+
+  let reason: string | null = null;
   try {
-    const fresh = parseCircuit(await deps.fetch(circuitKey, year), circuitKey, deps.now());
-    if (fresh) {
-      await deps.save(fresh).catch((e: Error) => console.warn('[timingdb] circuit not saved:', e.message));
-      if (!deps.stale()) deps.publish({ state: 'ready', reason: null, ...fresh });
-      return;
+    const res = await deps.fetch(circuitKey, etag);
+    if (res.status === 'not-modified' && cached) {
+      if (!deps.stale()) deps.publish({ state: 'ready', reason: null, ...cached });
+      return cached;
     }
-    reason = "MultiViewer's circuit data wasn't in the expected shape.";
+    if (res.status === 'not-found') {
+      const fallback = cached ?? emptyCircuit(circuitKey, deps.now());
+      if (!deps.stale()) deps.publish({ state: 'ready', reason: null, ...fallback });
+      return fallback;
+    }
+    if (res.status === 'ok') {
+      const parsed = parseCircuitRefdata(res.data, circuitKey, year, deps.now());
+      if (parsed) {
+        // Keep a previously derived outline if the hosted record has metadata without an outline yet.
+        const fresh: Circuit =
+          !hasOutline(parsed) && cached && hasOutline(cached) && cached.outlineSource === 'derived'
+            ? { ...parsed, outline: cached.outline, outlineSource: 'derived' }
+            : parsed;
+        await deps.save(fresh).catch((e: Error) => console.warn('[timingdb] circuit not saved:', e.message));
+        await deps.saveEtag?.(circuitKey, res.etag).catch(() => {});
+        if (!deps.stale()) deps.publish({ state: 'ready', reason: null, ...fresh });
+        return fresh;
+      }
+      reason = "The circuit data from omfv-refdata wasn't in the expected shape.";
+    } else {
+      reason = 'Unexpected circuit response.';
+    }
   } catch (e) {
-    reason = `The circuit couldn't be fetched from MultiViewer: ${(e as Error).message}`;
+    reason = `The circuit couldn't be fetched from omfv-refdata: ${(e as Error).message}`;
   }
-  if (deps.stale()) return;
-  deps.publish(cached ? { state: 'ready', ...cached, reason } : { state: 'failed', reason });
+
+  if (deps.stale()) return null;
+  const fallback = cached ?? emptyCircuit(circuitKey, deps.now());
+  deps.publish({ state: 'ready', ...fallback, reason });
+  return fallback;
 }

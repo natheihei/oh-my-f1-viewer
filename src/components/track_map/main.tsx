@@ -1,4 +1,4 @@
-/** Every running car as a dot on the circuit, where it is now, from `location` and MultiViewer's outline. Retired cars are left off. */
+/** Every running car as a dot on the circuit, where it is now, from `location` and the circuit outline. Retired cars are left off. */
 import { useMemo, useRef, useState } from 'react';
 import Type from 'typebox';
 import { defineComponent, useLive, useSql, type CircuitView, type CodeLook, type Part } from 'omfv';
@@ -469,7 +469,7 @@ function TrackMap({ props }: { props: { drivers?: number[] } }) {
   const stop = stopView.state === 'ready' ? stopView.rows[0] : undefined;
   const stopParams = [num(stop?.driver_number) ?? NO_CAR, num(stop?.date) ?? 0, (num(stop?.lane_duration) ?? 0) * 1000];
   const laneView = useSql(LANE_SQL, stopParams);
-  const outline = circuit.state === 'ready' ? circuit.outline : null;
+  const outline = circuit.state === 'ready' && circuit.outline.x.length >= 2 ? circuit.outline : null;
   const pitLane = useMemo(
     () => (laneView.state === 'ready' && outline ? lanePath(laneView.rows.map((r) => ({ x: num(r.x) ?? 0, y: num(r.y) ?? 0 })), outline) : []),
     [laneView, outline],
@@ -478,7 +478,7 @@ function TrackMap({ props }: { props: { drivers?: number[] } }) {
   const [pointer, setPointer] = useState<Pointer>(null);
   const dots = useRef<ReadonlyArray<{ driver: number; x: number; y: number }>>([]);
   const model = useMemo(() => {
-    if (view.state !== 'ready' || circuit.state !== 'ready') return null;
+    if (view.state !== 'ready' || circuit.state !== 'ready' || !outline) return null;
     const retired = out.state === 'ready' ? out.rows : [];
     const cars = trackModel(view.rows, retired);
     const positions = new Map<number, number>();

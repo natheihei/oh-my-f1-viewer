@@ -89,17 +89,21 @@ export interface CircuitCorner {
 }
 
 /**
- * A circuit, from MultiViewer's public API. It doesn't depend on the playhead: a circuit can't spoil a
- * race. Its data is dated 2021 whatever year is asked for.
+ * A circuit: its outline, corners, rotation, pit loss and marshal sector count. Loaded from
+ * `omfv-refdata` when hosted; if the hosted copy is missing or has no outline, the outline is
+ * derived on the fly from `location` telemetry and any missing optional fields stay null/empty.
+ * It doesn't depend on the playhead: a circuit can't spoil a race.
  */
 export interface Circuit {
   /** F1's own circuit key, as the schedule's `circuit_key`. */
   circuitKey: number;
   name: string;
-  /** When it was last fetched, in UTC milliseconds. */
+  /** When it was last fetched or derived, in UTC milliseconds. */
   refreshedAt: number;
-  /** The track as one closed line, in the same units as `location`'s x and y. */
+  /** The track as one closed line, in the same units as `location`'s x and y. Empty until available. */
   outline: { x: number[]; y: number[] };
+  /** Where `outline` came from, so a hosted copy replaces a locally derived fallback. */
+  outlineSource?: 'hosted' | 'derived';
   corners: CircuitCorner[];
   /** Degrees to turn the outline by so it reads the usual way up. */
   rotation: number;
@@ -107,7 +111,7 @@ export interface Circuit {
   pitLoss: { normal: number | null; safetyCar: number | null; virtualSafetyCar: number | null };
   /**
    * How many marshal sectors the track is cut into, numbered from 1 as race control's sector flags are.
-   * Null where MultiViewer doesn't list them, or in a copy cached before this was read.
+   * Null when not known.
    */
   marshalSectors?: number | null;
 }

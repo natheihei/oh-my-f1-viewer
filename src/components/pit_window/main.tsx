@@ -313,7 +313,7 @@ function PitWindow({ props }: { props: { driver: number } }) {
   const { driver } = props;
   const view = useSql(PIT_WINDOW_SQL);
   const styles = useDriverStyles();
-  const circuit = useLive((s) => circuitMessage(s.circuit));
+  const circuit = useLive((s) => circuitMessage(s.circuit, { needsOutline: false }));
   const loss = useLive((s) => (s.circuit.state === 'ready' ? s.circuit.pitLoss : null));
   const [pointer, setPointer] = useState<Pointer>(null);
   const model = useMemo(

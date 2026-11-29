@@ -40,16 +40,22 @@ export function viewMessage(views: readonly SqlView[]): string | null {
   return null;
 }
 
-/** Why the circuit can't be used yet, or null when it can. A stale copy still serves. */
-export function circuitMessage(circuit: CircuitView): string | null {
+/**
+ * Why the circuit can't be used yet, or null when it can. A stale copy still serves.
+ * By default (`needsOutline: true`), waits while the track outline is still being derived from
+ * `location`; charts that only use `pitLoss` or `marshalSectors` pass `{ needsOutline: false }` so
+ * they can render gracefully even when hosted circuit data is missing.
+ */
+export function circuitMessage(circuit: CircuitView, { needsOutline = true }: { needsOutline?: boolean } = {}): string | null {
   switch (circuit.state) {
     case 'idle':
       return 'No session open';
     case 'loading':
       return 'Loading the circuit…';
     case 'failed':
-      return `No circuit data. ${circuit.reason}`;
+      return needsOutline ? `No circuit data. ${circuit.reason}` : null;
     case 'ready':
+      if (needsOutline && circuit.outline.x.length < 2) return 'Deriving the track outline…';
       return null;
   }
 }

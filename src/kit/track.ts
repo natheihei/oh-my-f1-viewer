@@ -2,7 +2,7 @@
  * Circuit geometry for the telemetry charts: turning and fitting the outline to a tile, its length, and
  * distance along it. Pure, so it's tested on its own.
  *
- * MultiViewer's outline and corners are in the same units as `location`, tenths of a metre: on Austin,
+ * The outline and corners are in the same units as `location`, tenths of a metre: on Austin,
  * `location` points sit a median 0.5 units off the outline, and a corner's `distance` is how far along the
  * outline it is from the outline's first point, which is at the timing line.
  */
@@ -15,7 +15,7 @@ export interface Outline {
   y: readonly number[];
 }
 
-/** `(x, y)` turned `degrees` anticlockwise, with y up, as MultiViewer's `rotation` is meant. */
+/** `(x, y)` turned `degrees` anticlockwise, with y up. */
 export function rotate(x: number, y: number, degrees: number): [number, number] {
   const a = (degrees * Math.PI) / 180;
   const [c, s] = [Math.cos(a), Math.sin(a)];
@@ -34,6 +34,9 @@ export interface Fit {
  * this way up, as the track does.
  */
 export function fitOutline(outline: Outline, rotation: number, box: { left: number; top: number; width: number; height: number }): Fit {
+  if (outline.x.length < 2) {
+    return Object.assign((_x: number, _y: number): [number, number] => [box.left + box.width / 2, box.top + box.height / 2], { scale: 0 });
+  }
   let [x0, x1, y0, y1] = [Infinity, -Infinity, Infinity, -Infinity];
   for (let i = 0; i < outline.x.length; i++) {
     const [x, y] = rotate(outline.x[i], outline.y[i], rotation);
@@ -55,6 +58,7 @@ export function fitOutline(outline: Outline, rotation: number, box: { left: numb
 /** The outline's length as a closed line, in its own units. */
 export function outlineLength(outline: Outline): number {
   const n = outline.x.length;
+  if (n < 2) return 0;
   let total = 0;
   for (let i = 0; i < n; i++) {
     const j = (i + 1) % n;
@@ -70,6 +74,7 @@ export function outlineLength(outline: Outline): number {
  */
 export function projector(outline: Outline): (x: number, y: number) => { s: number; off: number; fx: number; fy: number } {
   const n = outline.x.length;
+  if (n < 2) return (x, y) => ({ s: 0, off: Infinity, fx: x, fy: y });
   const along = [0];
   for (let i = 0; i < n; i++) along.push(along[i] + Math.hypot(outline.x[(i + 1) % n] - outline.x[i], outline.y[(i + 1) % n] - outline.y[i]));
   let last = -1;
