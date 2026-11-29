@@ -28,9 +28,9 @@ describe('R2 SigV4 & XML helpers', () => {
     expect(signed.headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AKID\/20261128\/auto\/s3\/aws4_request, SignedHeaders=/);
   });
 
-  it('parses ListObjectsV2 XML keys and continuation tokens', () => {
-    const xml = `<ListBucketResult><Contents><Key>v1/circuits/9.json</Key></Contents><Contents><Key>v1/circuits/14.json</Key></Contents><NextContinuationToken>tok123</NextContinuationToken></ListBucketResult>`;
-    expect(parseListXml(xml)).toEqual({ keys: ['v1/circuits/9.json', 'v1/circuits/14.json'], nextToken: 'tok123' });
+  it('parses ListObjectsV2 XML keys and continuation tokens without double-unescaping entities', () => {
+    const xml = `<ListBucketResult><Contents><Key>v1/circuits/9.json</Key></Contents><Contents><Key>v1/a&amp;lt;b.json</Key></Contents><NextContinuationToken>tok&amp;123</NextContinuationToken></ListBucketResult>`;
+    expect(parseListXml(xml)).toEqual({ keys: ['v1/circuits/9.json', 'v1/a&lt;b.json'], nextToken: 'tok&123' });
   });
 
   it('formats UTC snapshot ids cleanly', () => {

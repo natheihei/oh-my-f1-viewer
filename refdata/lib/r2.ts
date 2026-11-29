@@ -107,14 +107,20 @@ export function signR2Request(params: {
   return { url, headers: outHeaders };
 }
 
+const XML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+function unescapeXml(text: string): string {
+  return text.replace(/&(amp|lt|gt|quot|apos);/g, (match, name: string) => XML_ENTITIES[name] ?? match);
+}
+
 /** Parses `<Key>...</Key>` and `<NextContinuationToken>...</NextContinuationToken>` from ListObjectsV2 XML. */
 export function parseListXml(xml: string): { keys: string[]; nextToken: string | null } {
   const keys: string[] = [];
   for (const m of xml.matchAll(/<Key>([^<]+)<\/Key>/g)) {
-    keys.push(m[1].replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>'));
+    keys.push(unescapeXml(m[1]));
   }
-  const token = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/)?.[1] ?? null;
-  return { keys, nextToken: token };
+  const rawToken = xml.match(/<NextContinuationToken>([^<]+)<\/NextContinuationToken>/)?.[1] ?? null;
+  return { keys, nextToken: rawToken ? unescapeXml(rawToken) : null };
 }
 
 export interface R2Client {
