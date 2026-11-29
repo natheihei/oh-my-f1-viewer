@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { host, useLive } from '../host';
 import { goHome } from './home';
+import { SyncSlot } from './SyncStrip';
 
 function formatTime(sec: number): string {
   if (!Number.isFinite(sec)) return '--:--:--';
@@ -32,6 +33,8 @@ export function Timeline() {
   const clock = useLive((s) => s.clock);
   const volume = useLive((s) => s.volume);
   const audio = useLive((s) => s.audio);
+  // While the sync strip is open, the start it's about is marked on the bar.
+  const syncStart = useLive((s) => (s.syncStrip.step !== null ? s.syncStrip.startSec : null));
   const barRef = useRef<HTMLDivElement | null>(null);
   const [dragTime, setDragTime] = useState<number | null>(null);
   const [hoverTime, setHoverTime] = useState<number | null>(null);
@@ -124,6 +127,11 @@ export function Timeline() {
         <div className="timeline-fill" style={{ width: `${progress * 100}%` }} />
         {hoverFraction != null ? <div className="timeline-hover-mark" style={{ left: `${hoverFraction * 100}%` }} /> : null}
         <div className="timeline-head" style={{ left: `${progress * 100}%` }} />
+        {syncStart !== null && span > 0 && syncStart >= start && syncStart <= end ? (
+          <div className="timeline-start" data-testid="timeline-start" style={{ left: `${((syncStart - start) / span) * 100}%` }}>
+            <span className="timeline-start-label">start</span>
+          </div>
+        ) : null}
         {hoverFraction != null && hoverTime != null ? (
           <div className="timeline-hover" style={{ left: `${hoverFraction * 100}%`, transform: `translateX(${tipShift}%)` }}>
             {clock.live ? `-${formatTime(end - hoverTime)}` : formatTime(hoverTime - start)}
@@ -144,6 +152,7 @@ export function Timeline() {
           live
         </button>
       ) : null}
+      <SyncSlot />
       <div className="timeline-volume">
         <button
           type="button"

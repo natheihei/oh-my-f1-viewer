@@ -18,7 +18,9 @@ import type {
   SessionObjects,
   SqlRows,
   SqlTableInfo,
+  SyncMark,
 } from '../../shared/sessionData';
+import type { FeedClock } from '../../shared/feedTime';
 import { buildTimeMap, playheadOf, videoTimeOf, type TimeMap, type Unplaced } from './timeMap';
 
 /** A playhead past anything a session could hold. */
@@ -39,6 +41,46 @@ function deepFreeze<T>(value: T): T {
 export const useSessionData = create<SessionDataView>(() => ({ state: 'idle' }));
 /** The open session's circuit, which the main process fetches when the session opens. */
 export const useCircuit = create<CircuitView>(() => ({ state: 'idle' }));
+/**
+ * Lining the open session's data up with its video by hand: whether the viewer can mark the start now, and the
+ * mark they made. A mark wins over anything fetched, and is kept per video in the session database.
+ */
+export interface SyncState {
+  /** A session's data is open with a feed clock, so a mark could place its frames. */
+  open: boolean;
+  /** Which kind of mark places this video: `live` for a stream that says what time each frame shows. */
+  kind: SyncMark['kind'];
+  /** Why the start can't be marked at the frame on screen, or null when it can. */
+  blocked: string | null;
+  /** Only the start is missing to place the frame: what a mark fixes. */
+  needed: boolean;
+  /** The viewer's mark of that kind, or null without one. */
+  mark: SyncMark | null;
+  /** OMFV has a placing of its own to fall back on if the mark is removed: a stream's frame time, or a fetched start. */
+  fallback: boolean;
+}
+
+const NO_SYNC: SyncState = { open: false, kind: 'replay', blocked: null, needed: false, mark: null, fallback: false };
+
+export const useSync = create<SyncState>(() => NO_SYNC);
+
+/** What the sync controls do to the open session. Null with none open. */
+interface SyncControl {
+  /** The mark for the frame on screen. Throws when it can't be made, with why. */
+  markHere(): SyncMark;
+  /** Applies a mark of the kind in use, or removes it with null, and saves it. */
+  setMark(ms: number | null): Promise<void>;
+  /** The video second of the start as the frame is placed now, or null when it can't be placed. */
+  startVideoSec(): number | null;
+}
+
+let syncControl: SyncControl | null = null;
+
+/** The sync controls for the open session's data, or null with none open. */
+export function sessionSync(): SyncControl | null {
+  return syncControl;
+}
+
 export const useSchedule = create<ScheduleView>(() => ({ state: 'loading', reason: null, meetings: [], sessions: [], refreshedAt: null }));
 
 function applySchedule(schedule: Schedule | null, reason: string | null, state: ScheduleView['state']): void {
@@ -112,8 +154,8 @@ export function waitingFor(kind: WaitingFor, aheadMs = 0): Waiting {
         kind,
         reason: 'Not lined up with the video yet',
         detail:
-          "MultiViewer hasn't published where this session starts on the video. It usually does within a few hours of the session " +
-          'ending, and the data appears by itself once it has. Until then it could be a minute out, so it stays hidden rather than show anything early.',
+          'Mark the start of the session on the video, lights out or the green light, with SYNC ± beside the timeline, and the data ' +
+          'draws from there. Until then it stays hidden rather than show anything early.',
       };
     case 'no-feed-clock':
       return {
@@ -156,7 +198,16 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
   let sessionKey: number | null = null;
   let datasets: Record<Dataset, DatasetState> | null = null;
   let map: TimeMap | null = null;
+  let clock: FeedClock | null = null;
+  /** Replay: MultiViewer's video second of the start, once it's published. */
+  let fetchedStartSec: number | null = null;
   /** Live: MultiViewer's lead of the stream's frame time over the feed, once it's published. */
+  let fetchedLeadMs: number | null = null;
+  /** The viewer's marks of the start on this video, one of each kind at most, which win over both. */
+  let marks: SyncMark[] = [];
+  /** Marks applied here that the main process hasn't confirmed: statuses sent before they were saved don't undo them. */
+  let pendingMarks: { marks: SyncMark[] } | null = null;
+  /** Live: the lead in use, the viewer's or MultiViewer's. Null leaves the default. */
   let liveLeadMs: number | null = null;
   /** Live/replay capture: when the capture began. Nothing before it can be shown. */
   let capturedFrom: number | null = null;
@@ -260,8 +311,11 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
     }
     sessionKey = status.sessionKey;
     datasets = status.coverage?.datasets ?? null;
-    map = status.clock ? buildTimeMap(status.clock, status.sessionStartSec) : null;
-    liveLeadMs = status.liveLeadMs ?? null;
+    clock = status.clock;
+    fetchedStartSec = status.sessionStartSec;
+    fetchedLeadMs = status.liveLeadMs ?? null;
+    if (!pendingMarks) marks = status.marks ?? [];
+    applyAnchor();
     capturedFrom = status.coverage?.capturedFrom ?? null;
     backfill = status.backfill ?? null;
     const sentTables = JSON.stringify(status.tables);
@@ -276,19 +330,98 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
     if (sessionKey === null || !datasets) return;
     ready = true;
     place();
+    publishSync();
     current = { sessionKey, playhead: () => playhead, waiting: () => waiting };
     // Results and telemetry arrive after the first `ready`: what can be seen may have changed.
     void read();
   };
 
+  const markOf = (kind: SyncMark['kind']): SyncMark | null => marks.find((m) => m.kind === kind) ?? null;
+
+  /** The start in use: the viewer's marks first, then what was fetched. Which applies depends on the video. */
+  const applyAnchor = () => {
+    const replay = markOf('replay');
+    map = clock ? buildTimeMap(clock, replay ? replay.ms / 1000 : fetchedStartSec) : null;
+    liveLeadMs = markOf('live')?.ms ?? fetchedLeadMs;
+  };
+
+  /** A video that says what time each frame shows is placed by that, and so by a live mark. Before it loads, as opened. */
+  const kindNow = (): SyncMark['kind'] => (videoWallClockMs !== null || (live && !videoHasMedia) ? 'live' : 'replay');
+
+  /** Feed UTC of the moment the session's clock started, which a mark lines up with. Null when the feed doesn't say. */
+  const clockStartUtc = (): number | null =>
+    clock?.feedBaseUtc != null && clock.clockStartOffsetMs != null ? clock.feedBaseUtc + clock.clockStartOffsetMs : null;
+
+  const blocked = (): string | null => {
+    if (clockStartUtc() === null) {
+      return live ? "The session's clock hasn't started in the data yet." : "This session's data doesn't say when its clock started, so a mark can't be lined up with it.";
+    }
+    if (kindNow() === 'live' && videoWallClockMs === null) return "The video hasn't said what time it shows yet.";
+    return null;
+  };
+
+  let lastSync = '';
+  const publishSync = () => {
+    if (destroyed) return;
+    const kind = kindNow();
+    const next: SyncState = ready
+      ? {
+          open: clock !== null,
+          kind,
+          blocked: blocked(),
+          needed: waiting?.kind === 'no-anchor',
+          mark: markOf(kind),
+          fallback: kind === 'live' || fetchedStartSec !== null,
+        }
+      : NO_SYNC;
+    const serialized = JSON.stringify(next);
+    if (serialized === lastSync) return;
+    lastSync = serialized;
+    useSync.setState(next, true);
+  };
+
+  const control: SyncControl = {
+    markHere() {
+      const why = blocked();
+      const start = clockStartUtc();
+      if (why || start === null) throw new Error(why ?? 'The start cannot be marked yet.');
+      if (kindNow() === 'live') return { kind: 'live', ms: (videoWallClockMs as number) - start };
+      return { kind: 'replay', ms: videoSec * 1000 };
+    },
+    async setMark(given) {
+      if (destroyed || sessionKey === null) return;
+      const kind = kindNow();
+      // To the millisecond: a frame is 20 ms, and a video second times 1000 carries float noise.
+      const ms = given === null ? null : Math.round(given);
+      const ask = { marks: [...marks.filter((m) => m.kind !== kind), ...(ms === null ? [] : [{ kind, ms }])] };
+      pendingMarks = ask;
+      marks = ask.marks;
+      applyAnchor();
+      if (place()) publish();
+      publishSync();
+      void read();
+      try {
+        await window.omfv.data.mark(sessionKey, kind, ms);
+      } finally {
+        if (pendingMarks === ask) pendingMarks = null;
+      }
+    },
+    startVideoSec() {
+      const start = clockStartUtc();
+      return start === null ? null : videoTimeOf(map, start, videoSec, videoWallClockMs, liveLeadMs, live && !videoHasMedia);
+    },
+  };
+  syncControl = control;
+
   useSessionData.setState({ state: 'loading', sessionKey: null, datasets: null }, true);
   useCircuit.setState({ state: 'loading' }, true);
+  useSync.setState(NO_SYNC, true);
   const asked = JSON.stringify(query);
   const stopCircuit = window.omfv.data.onCircuit(({ query: sent, circuit }) => {
     if (!destroyed && JSON.stringify(sent) === asked) useCircuit.setState(deepFreeze(circuit), true);
   });
   const unsubscribe = window.omfv.data.onStatus(onStatus);
-  void window.omfv.data.open(query, live).catch((e: Error) => {
+  void window.omfv.data.open(query, live, session.contentId).catch((e: Error) => {
     if (!destroyed) useSessionData.setState({ state: 'failed', reason: e.message }, true);
   });
 
@@ -298,6 +431,7 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
       videoWallClockMs = wallClockMs;
       videoHasMedia = hasMedia;
       const moved = place();
+      if (ready) publishSync();
       // A new second reads the objects again and publishes a revision. In between, only the playhead is
       // published, ten times a second: telemetry shows each sample at its own date, about four a second, and
       // charts that pass the playhead to their query read again as it moves. Others still read once a second.
@@ -314,6 +448,8 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
     destroy() {
       destroyed = true;
       current = null;
+      if (syncControl === control) syncControl = null;
+      useSync.setState(NO_SYNC, true);
       unsubscribe();
       stopCircuit();
       void window.omfv.data.close().catch(() => {});

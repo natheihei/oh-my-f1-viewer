@@ -278,7 +278,8 @@ export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule():
 
   // --- Session database ---
   handle('data:schedule', () => timingDb.schedule());
-  handle('data:open', (_e, query, live) => timingDb.open(query ?? {}, live === true));
+  handle('data:open', (_e, query, live, contentId) => timingDb.open(query ?? {}, live === true, Number.isFinite(Number(contentId)) ? Number(contentId) : null));
+  handle('data:mark', (_e, sessionKey, kind, ms) => timingDb.setMark(Number(sessionKey), kind, ms == null ? null : Number(ms)));
   handle('data:close', () => timingDb.close());
   handle('data:objects', (_e, sessionKey, playheadMs) => timingDb.objects(Number(sessionKey), Number(playheadMs)));
   handle('data:sql', (_e, sessionKey, playheadMs, sql, params) => timingDb.sql(Number(sessionKey), Number(playheadMs), String(sql), Array.isArray(params) ? params : []));

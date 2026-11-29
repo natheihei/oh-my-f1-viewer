@@ -189,6 +189,12 @@ The SQLite session data ([SESSION_DATA.md](SESSION_DATA.md)), on the real archiv
 - Opening through the host: results hidden at the start of a replay, reads following the playhead, and direct table reads refused.
 - Retired cars on the 2026 United States race (session 11396), with `scripts/charts-check.mjs` (2026-11-09): at laps 20, 30 and 53 the timing
   tower marked the same cars `OUT` as the broadcast's tower, and the track map, pace and pit window left them out.
+- Marking the start by hand on the 2026 Las Vegas race (session 11420), in an isolated instance (2026-11-28). With no fetched start, the data
+  waited and each chart offered "Mark the start", with SYNC ± lit. From a chart's button the video paused, ←→ stepped a second and ⇧←→ a
+  frame (20 ms each), and the lights went out between 533.60 and 533.62 on the video. Enter on 533.62 drew every chart at once and showed
+  the START tick, ⇧→ nudged the mark +0.1 s twice and back, and the row was in `video_marks`. Reopened, the data was ready in 1.4 s from
+  the mark, and at 25:03 the timing tower matched the broadcast's gaps (VER, RUS +0.3, HAD +1.0, GAS +1.3). "Mark the start manually"
+  opened at 533.62, and Esc went back to 25:03. "Remove manual mark" was hidden, as nothing else places a replay now.
 
 Live capture ran on a live practice and a live race: see "Verified on a live practice" and "Verified on a live race".
 
@@ -491,7 +497,9 @@ Not verified: an AppImage updating itself from GitHub.
 
 - The archive replacing a live capture once it's published, and the tables compared with OpenF1 after it (`scripts/openf1-compare.mjs`).
 
-- **A replay waiting for MultiViewer's anchor.** Unit-tested only: no replay without one was at hand. The live waiting is verified.
+- **A replay waiting for the viewer's mark.** The waiting is unit-tested. Marking, nudging and removing a mark are unit-tested, and the strip
+  was driven on a real replay (see "Verified for session data"). A live or DVR mark is unit-tested only. A race started behind the safety car hasn't been tried:
+  it isn't known where the feed's clock starts then.
 - **The countdown starting a session by itself.** The display is verified, and a unit test covers firing only for its own session and not
   another in the same event. A real run hasn't reached its start time yet. `scripts/countdown-check.mjs` does this on a session due soon.
 

@@ -4,7 +4,7 @@ import type { TimingQuery } from '../../shared/api';
 import type { CircuitView, DataStatus, SessionCoverage } from '../../shared/sessionData';
 import { LIVE_FRAME_LEAD_MS } from './timeMap';
 import { rosterOf } from '../../shared/sessionData';
-import { archiveQuery, openSessionData, sessionSql, useCircuit, useSessionData } from './sessionData';
+import { archiveQuery, openSessionData, sessionSql, sessionSync, useCircuit, useSessionData, useSync } from './sessionData';
 
 const session = { contentId: 1, title: '2026 Race', type: 'race', year: 2026, meetingKey: '10', sessionKey: '20', status: 'replay' } as SessionInfo;
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -13,7 +13,7 @@ const coverage = { source: 'archive', datasets: {}, missingFeeds: [], gaps: [], 
 const BASE = Date.UTC(2026, 0, 1);
 const clock = { feedBaseUtc: BASE, clockStartOffsetMs: 2_000_000, scheduledStartOffsetMs: 1_900_000, durationMs: 9_000_000 };
 const tables = [{ name: 'laps', columns: ['session_key', 'meeting_key', 'lap_number', 'visible_from'] }];
-const ready: DataStatus = { sessionKey: 20, state: 'ready', reason: null, coverage, clock, sessionStartSec: 500, liveLeadMs: null, tables };
+const ready: DataStatus = { sessionKey: 20, state: 'ready', reason: null, coverage, clock, sessionStartSec: 500, liveLeadMs: null, marks: [], tables };
 const noObjects = { drivers: [] };
 
 describe('session data', () => {
@@ -32,6 +32,7 @@ describe('session data', () => {
     }),
     objects: vi.fn(async (_key: number, _playhead: number) => noObjects),
     sql: vi.fn(async () => ({ columns: [], rows: [] })),
+    mark: vi.fn(async (_key: number, _kind: string, _ms: number | null) => {}),
   };
 
   beforeEach(() => {
@@ -48,7 +49,7 @@ describe('session data', () => {
 
   it('asks for the session to be ingested when opened, and closes it after', () => {
     const handle = openSessionData(session, false);
-    expect(data.open).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: '20' }), false);
+    expect(data.open).toHaveBeenCalledWith(expect.objectContaining({ sessionKey: '20' }), false, 1);
     expect(useSessionData.getState().state).toBe('loading');
     handle.destroy();
     expect(data.close).toHaveBeenCalled();
@@ -57,7 +58,7 @@ describe('session data', () => {
 
   it('says why when there is no data', () => {
     const handle = openSessionData(session, false);
-    emit({ sessionKey: null, state: 'unsupported', reason: 'Session data covers 2023 onwards.', coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, tables: null });
+    emit({ sessionKey: null, state: 'unsupported', reason: 'Session data covers 2023 onwards.', coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, marks: [], tables: null });
     expect(useSessionData.getState()).toEqual({ state: 'unsupported', reason: 'Session data covers 2023 onwards.' });
     handle.destroy();
   });
@@ -134,13 +135,89 @@ describe('session data', () => {
     await flush();
     const waiting = useSessionData.getState();
     expect(waiting).toMatchObject({ state: 'waiting', reason: 'Not lined up with the video yet' });
-    expect(waiting.state === 'waiting' && waiting.detail).toMatch(/MultiViewer/);
+    expect(waiting.state === 'waiting' && waiting.detail).toMatch(/SYNC ±/);
     await expect(sessionSql('SELECT 1')).rejects.toThrow('Not lined up with the video yet');
     // The whole session doesn't depend on the frame.
     await expect(sessionSql('SELECT 1', [], 'session')).resolves.toBeTruthy();
     emit(ready);
     await flush();
     expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 });
+    handle.destroy();
+  });
+
+  it("offers a mark on a replay that waits for its start, and places the frame by it once it's marked", async () => {
+    const handle = openSessionData(session, false);
+    emit({ ...ready, sessionStartSec: null });
+    handle.update(512.9, null);
+    await flush();
+    expect(useSessionData.getState()).toMatchObject({ state: 'waiting' });
+    expect(useSync.getState()).toMatchObject({ open: true, kind: 'replay', blocked: null, needed: true, mark: null, fallback: false });
+    const sync = sessionSync()!;
+    const mark = sync.markHere();
+    expect(mark).toEqual({ kind: 'replay', ms: 512_900 });
+    await sync.setMark(mark.ms);
+    expect(data.mark).toHaveBeenCalledWith(20, 'replay', 512_900);
+    // The frame on screen is the start: where the feed's session clock started.
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 });
+    expect(useSync.getState()).toMatchObject({ needed: false, mark: { kind: 'replay', ms: 512_900 } });
+    expect(sync.startVideoSec()).toBeCloseTo(512.9);
+    handle.destroy();
+    expect(sessionSync()).toBeNull();
+    expect(useSync.getState()).toMatchObject({ open: false });
+  });
+
+  it("lets the viewer's mark win over a fetched start, and falls back to it once removed", async () => {
+    const handle = openSessionData(session, false);
+    emit({ ...ready, marks: [{ kind: 'replay', ms: 510_000 }] });
+    handle.update(510, null);
+    await flush();
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 });
+    expect(useSync.getState()).toMatchObject({ mark: { kind: 'replay', ms: 510_000 }, fallback: true });
+    await sessionSync()!.setMark(null);
+    expect(data.mark).toHaveBeenLastCalledWith(20, 'replay', null);
+    // MultiViewer's start, video second 500, is ten seconds before the frame on screen.
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_010_000 });
+    handle.destroy();
+  });
+
+  it('marks a live stream by its frame time: the lead over when the feed\'s clock started', async () => {
+    const handle = openSessionData({ ...session, status: 'live' }, true);
+    emit({ ...ready, sessionStartSec: null });
+    const frameTime = BASE + 2_000_000 + 7_900;
+    handle.update(100, frameTime);
+    await flush();
+    expect(useSync.getState()).toMatchObject({ kind: 'live', blocked: null, needed: false, fallback: true });
+    const sync = sessionSync()!;
+    const mark = sync.markHere();
+    expect(mark).toEqual({ kind: 'live', ms: 7_900 });
+    await sync.setMark(mark.ms + 100);
+    expect(data.mark).toHaveBeenLastCalledWith(20, 'live', 8_000);
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 - 100 });
+    handle.destroy();
+  });
+
+  it("can't mark the start while the data doesn't say when the session's clock started", async () => {
+    const handle = openSessionData(session, false);
+    emit({ ...ready, sessionStartSec: null, clock: { ...clock, clockStartOffsetMs: null } });
+    handle.update(500, null);
+    await flush();
+    expect(useSync.getState().blocked).toMatch(/doesn't say when its clock started/);
+    expect(() => sessionSync()!.markHere()).toThrow(/clock started/);
+    handle.destroy();
+  });
+
+  it("keeps a mark it applied while statuses sent before it was saved arrive", async () => {
+    const handle = openSessionData(session, false);
+    emit({ ...ready, sessionStartSec: null });
+    handle.update(512.9, null);
+    await flush();
+    let saved: () => void = () => {};
+    data.mark.mockImplementationOnce(() => new Promise<void>((resolve) => (saved = resolve)));
+    const setting = sessionSync()!.setMark(512_900);
+    emit({ ...ready, sessionStartSec: null });
+    expect(useSync.getState().mark).toEqual({ kind: 'replay', ms: 512_900 });
+    saved();
+    await setting;
     handle.destroy();
   });
 

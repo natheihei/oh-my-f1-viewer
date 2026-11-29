@@ -15,7 +15,7 @@ There are three kinds of things:
 | --- | --- | --- |
 | Live state | `useLive(select)`, `read()` | No |
 | Queries | `host.catalog.*`, `host.session.feeds`, `host.health.settled`, `host.health.errors`, `host.data.sql`, `useSql`, `useSqlWindow` | No |
-| Writes | `host.session.*`, `host.playback.*`, `host.audio.*`, `host.layout.*`, `host.suggestions.*`, `host.build.*`, `host.health.attach`, `host.health.detach`, `host.health.takeAttached`, `host.components.*`, `host.backgrounds.*`, `host.appearance.*`, `host.catalog.loadIndex` | Yes |
+| Writes | `host.session.*`, `host.playback.*`, `host.audio.*`, `host.layout.*`, `host.suggestions.*`, `host.sync.*`, `host.build.*`, `host.health.attach`, `host.health.detach`, `host.health.takeAttached`, `host.components.*`, `host.backgrounds.*`, `host.appearance.*`, `host.catalog.loadIndex` | Yes |
 
 The host has no gates. Nothing checks who is calling or whether they should, so `host.playback.seek` goes anywhere, forward
 included. Rules like spoiler protection belong to the caller. The agent's are in `src/agent/tools.ts`.
@@ -46,6 +46,8 @@ A selector must return a value or an existing reference. Building a new object o
 | `schedule` | `ScheduleView` | Every meeting and session from 2023 on, refreshed each time the app starts, plus `state` and `reason` |
 | `sessionData` | `SessionDataView` | Whether there's session data and, if not, why (see below) |
 | `circuit` | `CircuitView` | The open session's circuit: outline, corners and pit loss (see below) |
+| `sync` | `SyncState` | Lining the data up with the video by hand: `open` (a session's data with a feed clock is open), `kind` (`live` for a video with a frame time, else `replay`), `blocked` (why the start can't be marked now, or null), `needed` (the data waits only for a mark), `mark` (the viewer's mark of that kind, `{ kind, ms }`, or null) and `fallback` (there's a placing of OMFV's own to go back to without it) |
+| `syncStrip` | `SyncStrip` | The sync strip over the timeline: `step` (`find`, `adjust` or null when closed), `returnTo` (where the video was when it opened), `startSec` (the video second of the start it's about) and `nudgedSec` (how far the mark has moved since it was made) |
 | `components` | `ComponentInfo[]` | Every component a tile can show, including those from mods that loaded, without its code: `name`, `origin` (`installed`, the app's own, read-only and forked to change, or `local`, a mod), `title`, `description`, `args` (its props' schema, as plain JSON), `sessions` (the session types it applies to, or `null` for any), `needs` (the datasets it reads) and `size` (its shape and its least room in pixels, or `null`). It only changes when something registers or unregisters |
 | `mods` | `ModStatus[]` | Every mod in the mods folder: `name`, `state` (`loading`, `ready` or `failed`), `version`, `url` and `error`. See [MODS.md](MODS.md) |
 | `build` | `BuildView` | Build mode: `active`, `changes` (each mod that differs from how the folder stood on entry, as `{ name, change }` with `added`, `edited` or `deleted`) `enteredAtSec` (the session clock on entry, or null with no session) and `offer` (build mode offered to the viewer from view mode and not yet answered: the offering agent's `reason`, for the viewer, and `note`, for the build agent, and `tiles` whose errors go along, maybe none; or null). See [BUILD_MODE.md](BUILD_MODE.md) |
@@ -73,7 +75,7 @@ names a tile. `live.health` and look-ahead approvals name tiles by id too.
 - `loading`, with a `sessionKey` and `datasets` (null until known).
 - `failed`, with a `reason`.
 - `waiting`: there's data, but nothing at the frame on screen can be shown yet. The frame can't be placed on the data to within a second or
-  so, as on a replay MultiViewer hasn't published an anchor for, or the live video hasn't reached when the capture began. It holds `sessionKey`,
+  so, as on a replay whose start the viewer hasn't marked, or the live video hasn't reached when the capture began. It holds `sessionKey`,
   `datasets`, `tables`, a short `reason` and a longer `detail`, and `brief`, true when it should clear by itself within seconds, as a live
   video that hasn't said what time it shows does. SQL at the playhead fails with both, and `asOf: 'session'` still reads. It
   also holds `drivers`, the roster as the data last has it, so codes, team colours and `@` mentions work while waiting. `rosterOf(sessionData)` in
@@ -291,6 +293,21 @@ feed id.
 | `highlight` | `key: string \| null` | Puts the on-screen tile the suggestion duplicates in the spotlight, as `host.layout.point` does, or ends it |
 | `dismiss` | none | Clears the strip. Nothing joins it again until the user's next message |
 | `newTurn` | none | Clears the strip for a new turn. Returns a sentence saying what the user did with the last suggestions, or `null` |
+
+### `host.sync`
+
+Lining the session's data up with its video by hand: the sync strip, opened from SYNC ± beside the timeline or a chart waiting on it. A mark
+wins over anything fetched and is kept per video in the session database. None of these is an agent tool: the agent can't see the picture.
+
+| Function | Arguments | Effect |
+| --- | --- | --- |
+| `begin` | none | Opens the strip at `find`: pauses the video, at the start in use if there is one, and remembers where it was. Fails with no session data open |
+| `step` | `seconds: number` | While finding the start, steps the paused video: negative goes back |
+| `mark` | none | Marks the frame on screen as the start, saves it, moves to `adjust` and plays on. Fails with `sync.blocked` when it can't be made |
+| `nudge` | `seconds: number` | Moves the mark later in the video, or earlier when negative, and saves it |
+| `done` | none | Closes the strip, keeping the mark |
+| `cancel` | none | Closes the strip. Before a mark, the video goes back to where it was and plays if it did |
+| `remove` | none | Removes the viewer's mark of the kind in use. Fails without `sync.fallback` |
 
 ## Outside the protocol
 

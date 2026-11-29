@@ -15,6 +15,7 @@ import {
   type SessionObjects,
   type SqlRows,
   type SqlTableInfo,
+  type SyncMark,
 } from '../../shared/sessionData';
 import type { Emission } from './processors';
 import {
@@ -90,6 +91,10 @@ export class TimingStore {
     this.db.close();
   }
 
+  /**
+   * Every table but `video_marks` is a cache of what F1 publishes, named `t_…` and dropped when the schema
+   * changes. The viewer's marks of a session's start are their own work, so they're kept apart and never dropped.
+   */
   private migrate(): void {
     const { user_version: version } = this.db.prepare('PRAGMA user_version').get() as { user_version: number };
     if (version !== SCHEMA_VERSION) {
@@ -126,6 +131,14 @@ export class TimingStore {
         PRIMARY KEY (session_key, seq)
       );
       CREATE TABLE IF NOT EXISTS t_kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS video_marks (
+        session_key INTEGER NOT NULL,
+        content_id INTEGER NOT NULL,
+        kind TEXT NOT NULL,
+        ms REAL NOT NULL,
+        marked_at INTEGER NOT NULL,
+        PRIMARY KEY (session_key, content_id, kind)
+      );
     `);
     this.db.exec(`PRAGMA user_version = ${SCHEMA_VERSION}`);
   }
@@ -389,6 +402,24 @@ export class TimingStore {
   }
 
   // --- Circuits, from MultiViewer ---
+
+  /** The viewer's marks of the start on one video of a session: at most one of each kind. */
+  marks(sessionKey: number, contentId: number): SyncMark[] {
+    const rows = this.statement('SELECT kind, ms FROM video_marks WHERE session_key = ? AND content_id = ? ORDER BY kind').all(sessionKey, contentId) as Array<{
+      kind: string;
+      ms: number;
+    }>;
+    return rows.filter((r): r is SyncMark => r.kind === 'replay' || r.kind === 'live').map(({ kind, ms }) => ({ kind, ms }));
+  }
+
+  /** Saves the viewer's mark, or removes it for `kind` with null. */
+  saveMark(sessionKey: number, contentId: number, kind: SyncMark['kind'], ms: number | null, now: number): void {
+    if (ms === null) {
+      this.statement('DELETE FROM video_marks WHERE session_key = ? AND content_id = ? AND kind = ?').run(sessionKey, contentId, kind);
+      return;
+    }
+    this.statement('INSERT OR REPLACE INTO video_marks (session_key, content_id, kind, ms, marked_at) VALUES (?, ?, ?, ?, ?)').run(sessionKey, contentId, kind, ms, now);
+  }
 
   saveCircuit(circuit: Circuit): void {
     this.statement('INSERT OR REPLACE INTO t_kv (key, value) VALUES (?, ?)').run(`circuit:${circuit.circuitKey}`, JSON.stringify(circuit));

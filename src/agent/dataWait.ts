@@ -4,7 +4,7 @@
  *
  * What's worth waiting for is what clears by itself in seconds: the data still loading, or a live video that
  * hasn't said what time it shows. Everything else is told to the agent at once, since no wait in this turn
- * changes it: data that failed or isn't supported, a replay MultiViewer hasn't lined up, a live video still
+ * changes it: data that failed or isn't supported, a replay waiting for the viewer to mark its start, a live video still
  * behind where the capture began.
  *
  * The wait says so in the palette, through whoever the shell registers, and ends with the agent's turn.

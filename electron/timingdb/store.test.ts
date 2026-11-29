@@ -799,6 +799,27 @@ describe('session database', () => {
     expect(store.schedule()).toEqual({ meetings: [], sessions: [], refreshedAt: 5 });
   });
 
+  it("keeps the viewer's marks of the start per video and kind, across restarts and schema changes", () => {
+    store.saveMark(200, 7, 'replay', 512_900, 1);
+    store.saveMark(200, 7, 'live', 7_900, 1);
+    store.saveMark(200, 8, 'replay', 600_000, 1);
+    store.saveMark(200, 7, 'replay', 513_000, 2);
+    expect(store.marks(200, 7)).toEqual([
+      { kind: 'live', ms: 7_900 },
+      { kind: 'replay', ms: 513_000 },
+    ]);
+    store.saveMark(200, 7, 'live', null, 3);
+    store.close();
+    // A schema change drops every cached table, but a mark is the viewer's own work.
+    const old = new DatabaseSync(path.join(dir, 'test.sqlite'));
+    old.exec('PRAGMA user_version = 1');
+    old.close();
+    store = new TimingStore(path.join(dir, 'test.sqlite'));
+    expect(store.marks(200, 7)).toEqual([{ kind: 'replay', ms: 513_000 }]);
+    expect(store.marks(200, 8)).toEqual([{ kind: 'replay', ms: 600_000 }]);
+    expect(store.marks(201, 7)).toEqual([]);
+  });
+
   it('keeps each circuit under its own key', () => {
     const circuit = { circuitKey: 9, name: 'Austin', refreshedAt: 5, outline: { x: [0, 1], y: [0, 1] }, corners: [], rotation: 0, pitLoss: { normal: 20.81, safetyCar: null, virtualSafetyCar: null } };
     store.saveCircuit(circuit);

@@ -51,6 +51,8 @@ it. What two components share goes in the kit: the running order and fights (`ki
 - **`kit/ChartFrame`** wraps every chart. It shows a short message instead of the chart while session data isn't ready, a dataset in
   `needs` is absent or failed, something else in `waits` isn't there (such as the circuit, through `circuitMessage`), the query
   failed, or there are no rows yet, and it holds the chart's error boundary. Messages say what's missing, never anything about the race.
+  While the data waits only for the viewer to mark the start (`sync.needed`), the message offers "Mark the start", which opens the sync
+  strip (see "Aligning data to video").
 - **`kit/ChartCanvas`** sizes a canvas to its tile at the screen's pixel ratio and calls the chart's `draw(ctx, model, box)` only when the
   model or size changes. Below 300 × 150 the box is `compact`, and charts drop axes and labels, so the suggestion strip's preview reads as
   a thumbnail. `extent` lets a chart draw past its tile, and `onPointer` hands it the pointer, to name what's under it.
@@ -114,14 +116,26 @@ Neither timeline starts at the race start: replay video has a lead-in (lights ou
 feed starts 13-60 minutes before lights out. The video always plays. The data is only shown once the frame on screen can be placed on it to
 within a second or so (`timeMap.ts`):
 
-- **A replay** needs MultiViewer's curated `session_start`, the video second of lights out or green, anchored to where the feed's session clock
-  starts running. MultiViewer publishes it some time after the session, and the main process asks again every 5 minutes until it has.
+- **A replay** needs the video second of lights out or green, anchored to where the feed's session clock starts running. The viewer marks it
+  (below). MultiViewer's curated `session_start` was the other source, and the main process still asks for it every 5 minutes, but its API now
+  refuses anonymous requests, so in practice a replay waits for the viewer's mark.
 - **Live**, the stream's wall clock says what time each frame shows, but it runs ahead of the picture: 7.6-8.0s at Las Vegas FP2 2026, by the
-  countdown on screen. The playhead is the wall clock less MultiViewer's lead for the session, `session_start_pdt` less the feed's start, or
-  7.6s until that's published.
+  countdown on screen. The playhead is the wall clock less the session's lead: the viewer's mark, then MultiViewer's `session_start_pdt` less
+  the feed's start, then 7.6s.
 
 Until then, `sessionData` is `waiting`, with a short `reason` and a longer `detail`: charts show the reason, with the detail on hover, and the
-agent's reads at the playhead fail with both. The scheduled start, good to about a minute, and a replay's wall clock, which F1 OpenViewer puts first
+agent's reads at the playhead fail with both.
+
+**Marking the start by hand.** SYNC ± beside the timeline opens a menu: "Mark the start manually", and "Remove manual mark" when there's
+a placing of OMFV's own to go back to (a stream's frame time with the default lead, or a fetched start). A chart waiting only for the mark offers
+it too. The sync strip then docks over the timeline, hiding the palette: the video pauses (at the start in use, if there is one), ←/→ step it a
+second, ⇧←/→ a frame, Enter marks the frame on screen, and Esc goes back to where the viewer was. Once marked, the video plays on and the
+same keys nudge the mark, a second or ⇧ a tenth, until Done. The start's name follows the session: lights out for a race or sprint, the green
+light otherwise. The mark's kind follows how the video is placed: a `replay` mark is the video millisecond of the start, and a `live` mark,
+for a stream with a frame time, is that time at the mark less when the feed's clock started. The main process keeps both in the session
+database's `video_marks` table, per session, F1 TV content id and kind, and sends them with every status. A mark wins over anything fetched.
+The ops are `host.sync` (`src/host/sync.ts`), and the state is `live.sync` and `live.syncStrip`. The agent gets no tool for it, since it
+can't see the picture: the waiting `detail` tells it to point the viewer at SYNC ±. The scheduled start, good to about a minute, and a replay's wall clock, which F1 OpenViewer puts first
 and which ran about 15s ahead of curated lights-out, aren't used.
 
 Live data is held until the video reaches it, because F1 TV's live video runs tens of seconds behind the feed (about 45s

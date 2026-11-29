@@ -15,6 +15,7 @@ import { usePersistVolume } from './persistVolume';
 import { Timeline } from './Timeline';
 import { watchUpdates } from './updates';
 import { showTelemetryNotice } from './telemetry';
+import { SyncStrip } from './SyncStrip';
 
 function formatRemaining(ms: number): string {
   const s = Math.max(0, Math.floor(ms / 1000));
@@ -49,6 +50,7 @@ function Countdown() {
 export function App() {
   const session = useLive((s) => s.session);
   const hasSession = session != null;
+  const syncing = useLive((s) => s.syncStrip.step !== null);
   const onboardingActive = useOnboarding((s) => s.active);
   const landingShown = useLandingShown();
   usePersistVolume();
@@ -84,7 +86,7 @@ export function App() {
   }, []);
 
   return (
-    <div className="app" data-has-session={hasSession}>
+    <div className="app" data-has-session={hasSession} data-syncing={syncing || undefined}>
       <div className="surface">
         <Backdrop />
         <Grid />
@@ -92,6 +94,7 @@ export function App() {
         {landingShown ? <Landing /> : null}
         <Countdown />
         <CommandPalette />
+        <SyncStrip />
       </div>
       <Timeline />
     </div>

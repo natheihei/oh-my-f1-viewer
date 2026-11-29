@@ -275,8 +275,24 @@ export interface DataStatus {
    * session's start. Null until it's published, which is usually after the session: a default stands in.
    */
   liveLeadMs: number | null;
+  /**
+   * The viewer's own marks of the start on this video, at most one of each kind, which win over anything fetched.
+   * Kept in the session database, so they outlive the app and a fresh ingest.
+   */
+  marks: SyncMark[];
   /** The tables SQL can read, as the database reports them. Null when there's no session to read. */
   tables: SqlTableInfo[] | null;
   /** Optional background live backfill status (omitted/null when backfill is not configured or not live). */
   backfill?: BackfillStatus | null;
+}
+
+/**
+ * Where the viewer marked the start of a session, lights out or green, on one video. Its kind follows how the
+ * video is placed. A `replay` mark, for a video with no frame time, is the video millisecond of the start, as
+ * MultiViewer's `session_start` was. A `live` mark, for a stream that says what time each frame shows, is the lead
+ * of that time over the feed, as `liveLeadMs`: the frame time at the mark less when the feed's session clock started.
+ */
+export interface SyncMark {
+  kind: 'replay' | 'live';
+  ms: number;
 }
