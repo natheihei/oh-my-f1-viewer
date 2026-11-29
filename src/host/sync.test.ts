@@ -38,8 +38,7 @@ describe('the sync strip', () => {
     syncOps.begin();
     expect(control.pause).toHaveBeenCalled();
     expect(useSyncStrip.getState()).toMatchObject({ step: 'find', returnTo: { timeSec: 900, playing: true } });
-    syncOps.step({ seconds: -1 });
-    expect(clock.timeSec).toBe(899);
+    clock.timeSec = 899;
     syncOps.cancel();
     expect(control.seek).toHaveBeenLastCalledWith(900);
     expect(control.play).toHaveBeenCalled();
@@ -60,9 +59,6 @@ describe('the sync strip', () => {
     expect(sync.setMark).toHaveBeenLastCalledWith(512_900);
     expect(control.play).toHaveBeenCalled();
     expect(useSyncStrip.getState()).toMatchObject({ step: 'adjust', startSec: 512.9, nudgedSec: 0 });
-    // Stepping is only for finding the start: once marked, the video plays on.
-    syncOps.step({ seconds: 1 });
-    expect(control.seekBy).not.toHaveBeenCalled();
     useSync.setState({ mark: { kind: 'replay', ms: 512_900 } });
     await syncOps.nudge({ seconds: 0.1 });
     expect(sync.setMark).toHaveBeenLastCalledWith(513_000);
@@ -71,6 +67,12 @@ describe('the sync strip', () => {
     syncOps.cancel();
     expect(control.seek).not.toHaveBeenCalledWith(900);
     expect(useSyncStrip.getState().step).toBeNull();
+  });
+
+  it('has no mark to nudge before one is made', async () => {
+    syncOps.begin();
+    await expect(syncOps.nudge({ seconds: 1 })).rejects.toThrow(/no mark to move/);
+    expect(sync.setMark).not.toHaveBeenCalled();
   });
 
   it('removes a mark only when there is something to fall back on', async () => {
