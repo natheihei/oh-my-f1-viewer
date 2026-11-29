@@ -37,8 +37,10 @@ Protection comes in layers, from the data up. Each one assumes the layer above i
   looks ahead of where you are." and an Allow button in place of the tile until the viewer allows it. See [BUILD_MODE.md](BUILD_MODE.md).
 - **A live session waits for the video.** Rows are compared with the stream's wall clock, since F1 TV's video runs tens of seconds behind the feed,
   less the 7.6-8.0s that clock runs ahead of the picture.
-- **Nothing shows until the video can be placed on the data.** A replay without MultiViewer's anchor, or a live stream without a wall clock, is
-  `waiting`: nothing at the playhead is visible, rather than an estimate that could be a minute early.
+- **Nothing shows until the video can be placed on the data.** A replay without the viewer's mark of the start (or MultiViewer's anchor), or a
+  live stream without a wall clock, is `waiting`: nothing at the playhead is visible, rather than an estimate that could be a minute early.
+  Marking the start reveals only what the feed had at that moment. A mark made early shows the data early by as much, so the strip says to
+  mark late when unsure, and a nudge corrects it.
 
 Reading the whole session takes `host.data.sql({ asOf: 'session' })`, asked for by name. The host doesn't check who's calling: policy belongs to the caller.
 

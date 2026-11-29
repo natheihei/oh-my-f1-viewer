@@ -248,8 +248,10 @@ export interface OmfvApi {
   data: {
     schedule(): Promise<import('./sessionData').Schedule | null>;
     onSchedule(cb: (update: { schedule: import('./sessionData').Schedule; reason: string | null }) => void): () => void;
-    /** Ingests what isn't there yet. Progress comes through `onStatus`. */
-    open(query: TimingQuery, live: boolean): Promise<void>;
+    /** Ingests what isn't there yet. Progress comes through `onStatus`. `contentId` is the video, which a mark of the start belongs to. */
+    open(query: TimingQuery, live: boolean, contentId: number): Promise<void>;
+    /** Saves the viewer's mark of the start on the open session's video, or removes that kind of mark with null. Sends the status again. */
+    mark(sessionKey: number, kind: import('./sessionData').SyncMark['kind'], ms: number | null): Promise<void>;
     close(): Promise<void>;
     onStatus(cb: (status: import('./sessionData').DataStatus) => void): () => void;
     /**

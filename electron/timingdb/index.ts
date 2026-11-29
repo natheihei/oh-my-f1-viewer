@@ -19,6 +19,7 @@ import {
   type Schedule,
   type SessionObjects,
   type SqlRows,
+  type SyncMark,
 } from '../../shared/sessionData';
 import { refreshCircuit } from './circuit';
 import { archiveMissing } from './archive';
@@ -154,6 +155,8 @@ export class TimingDb {
   /** The session the last `ready` status was for: a newly published anchor is only sent after it. */
   private readyKey: number | null = null;
   private live: LiveSessionState | null = null;
+  /** The open session's video, which the viewer's marks of the start belong to. Null without one. */
+  private contentId: number | null = null;
   /** The open session's circuit: fetched once its key is known. */
   private circuit: { generation: number; query: TimingQuery; year: number; started: boolean } | null = null;
 
@@ -235,7 +238,7 @@ export class TimingDb {
   // --- A session ---
 
   private async status(sessionKey: number, state: DataStatus['state'], reason: string | null = null): Promise<void> {
-    const { coverage, clock, tables } = await this.call('status', sessionKey);
+    const { coverage, clock, tables, marks } = await this.call('status', sessionKey, this.contentId);
     if (state === 'ready') this.readyKey = sessionKey;
     const sessionStartSec = this.anchor?.sessionStartSec ?? null;
     const lead = this.liveStartedUtc !== null ? liveLeadMs(this.anchor?.sessionStartPdtMs ?? null, this.liveStartedUtc) : null;
@@ -248,18 +251,20 @@ export class TimingDb {
       clock,
       sessionStartSec,
       liveLeadMs: lead,
+      marks,
       tables,
       ...(backfill ? { backfill } : {}),
     } satisfies DataStatus);
   }
 
   private refuse(state: 'unsupported' | 'failed', reason: string): void {
-    this.deps.send('data:status', { sessionKey: null, state, reason, coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, tables: null } satisfies DataStatus);
+    this.deps.send('data:status', { sessionKey: null, state, reason, coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, marks: [], tables: null } satisfies DataStatus);
   }
 
   /** Called when a session opens. Replies at once, and reports progress through `data:status`. */
-  open(query: TimingQuery, live: boolean): void {
+  open(query: TimingQuery, live: boolean, contentId: number | null = null): void {
     const generation = ++this.generation;
+    this.contentId = contentId;
     this.fallbackGeneration++;
     this.endLive();
     this.resetAnchor();
@@ -279,6 +284,7 @@ export class TimingDb {
 
   close(): void {
     this.generation++;
+    this.contentId = null;
     this.fallbackGeneration++;
     this.circuit = null;
     this.endLive();
@@ -313,6 +319,19 @@ export class TimingDb {
     if (generation === this.generation && !anchorComplete(this.anchor, live)) {
       this.anchorTimer = setTimeout(() => void this.fetchAnchor(meta, generation, live), ANCHOR_RETRY_MS);
     }
+  }
+
+  /**
+   * Saves the viewer's mark of the start on the open session's video, or removes that kind of mark with null, then
+   * sends the status again so the renderer places the frame by it. Nothing is saved with no video open.
+   */
+  async setMark(sessionKey: number, kind: SyncMark['kind'], ms: number | null): Promise<void> {
+    const { contentId, generation } = this;
+    if (contentId === null || !Number.isFinite(sessionKey)) return;
+    if (kind !== 'replay' && kind !== 'live') throw new Error(`There's no ${String(kind)} kind of mark.`);
+    if (ms !== null && !Number.isFinite(ms)) throw new Error('A mark needs a time.');
+    await this.call('saveMark', sessionKey, contentId, kind, ms);
+    if (this.readyKey === sessionKey && this.generation === generation) await this.status(sessionKey, 'ready');
   }
 
   // --- The circuit ---
@@ -564,7 +583,7 @@ export class TimingDb {
     };
     this.live = session;
     session.timer = setInterval(() => void this.flushLive(), LIVE_FLUSH_MS);
-    this.deps.send('data:status', { sessionKey: null, state: 'loading', reason: null, coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, tables: null } satisfies DataStatus);
+    this.deps.send('data:status', { sessionKey: null, state: 'loading', reason: null, coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, marks: [], tables: null } satisfies DataStatus);
     this.deps.connectLive(LIVE_FEEDS, (record) => this.liveRecord(record), (status) => this.liveConnection(status));
     const found = await this.deps.resolveSession(year, query).catch(() => null);
     if (this.live !== session) return;

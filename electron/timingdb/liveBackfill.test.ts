@@ -208,7 +208,13 @@ function createInProcessWorker(store: TimingStore): {
   let liveGeneration = 0;
   const ops: Partial<WorkerOperations> = {
     isComplete: (sessionKey, dataset) => store.isComplete(sessionKey, dataset),
-    status: (sessionKey) => ({ coverage: store.coverage(sessionKey), clock: store.detail(sessionKey, 'timing').clock ?? null, tables: store.tables }),
+    status: (sessionKey, contentId = null) => ({
+      coverage: store.coverage(sessionKey),
+      clock: store.detail(sessionKey, 'timing').clock ?? null,
+      tables: store.tables,
+      marks: contentId !== null ? store.marks(sessionKey, contentId) : [],
+    }),
+    saveMark: (sessionKey, contentId, kind, ms) => store.saveMark(sessionKey, contentId, kind, ms, Date.now()),
     sql: (sessionKey, playheadMs, sql, params) => store.sql(sessionKey, playheadMs, sql, params),
     objects: (sessionKey, playheadMs) => store.sessionObjects(sessionKey, playheadMs),
     liveLastVisibleFrom: (sessionKey, stream) => store.liveLastVisibleFrom(sessionKey, stream),
@@ -624,6 +630,29 @@ describe('TimingDb optional non-blocking continuous backfill integration', () =>
       warn.mockRestore();
       await server404.close();
     }
+  });
+
+  it("sends the viewer's marks for the open video with every status, and again when one changes", async () => {
+    const store = makeStore('marks.sqlite');
+    const h = createHarness(store, { backfillBaseUrl: null });
+    dbs.push(h.db);
+    store.saveMark(SESSION_KEY, 7, 'live', 7_900, 1);
+    store.saveMark(SESSION_KEY, 8, 'live', 9_000, 1);
+    h.db.open({ year: 2026, sessionKey: SESSION_KEY, meetingKey: MEETING_KEY, sessionType: 'race' }, true, 7);
+    h.pushDirect([{ topic: 'TimingData', data: { Lines: { '1': { NumberOfLaps: 10, Line: 2 } } }, snapshot: true, receivedAt: BASE + 500_000 }]);
+    expect((await h.waitForReady()).marks).toEqual([{ kind: 'live', ms: 7_900 }]);
+    const sent = h.statuses.length;
+    await h.db.setMark(SESSION_KEY, 'replay', 512_900);
+    expect(h.statuses.length).toBeGreaterThan(sent);
+    expect(h.statuses.at(-1)?.marks).toEqual([
+      { kind: 'live', ms: 7_900 },
+      { kind: 'replay', ms: 512_900 },
+    ]);
+    await h.db.setMark(SESSION_KEY, 'live', null);
+    expect(h.statuses.at(-1)?.marks).toEqual([{ kind: 'replay', ms: 512_900 }]);
+    // Another video of the session keeps its own.
+    expect(store.marks(SESSION_KEY, 8)).toEqual([{ kind: 'live', ms: 9_000 }]);
+    await expect(h.db.setMark(SESSION_KEY, 'other' as never, 1)).rejects.toThrow(/no other kind/);
   });
 
   it('starts live immediately without blocking on a hung manifest, then continuously catches up until chunks cover >= T1', async () => {

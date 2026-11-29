@@ -5,7 +5,7 @@
  */
 import { parentPort, workerData } from 'node:worker_threads';
 import { setImmediate as yieldNow } from 'node:timers/promises';
-import type { SessionResultEntry, StartingGridEntry } from '../../shared/sessionData';
+import type { SessionResultEntry, StartingGridEntry, SyncMark } from '../../shared/sessionData';
 import { ingestResults, ingestTelemetry, ingestTiming, LiveCapture, type FeedFiles, type LiveBackfillData, type LiveRecord } from './ingest';
 import type { SessionMeta } from './processors';
 import { TimingStore } from './store';
@@ -16,7 +16,13 @@ let liveGeneration = 0;
 
 const operations = {
   isComplete: (sessionKey: number, dataset: 'timing' | 'telemetry' | 'results') => store.isComplete(sessionKey, dataset),
-  status: (sessionKey: number) => ({ coverage: store.coverage(sessionKey), clock: store.detail(sessionKey, 'timing').clock ?? null, tables: store.tables }),
+  status: (sessionKey: number, contentId: number | null = null) => ({
+    coverage: store.coverage(sessionKey),
+    clock: store.detail(sessionKey, 'timing').clock ?? null,
+    tables: store.tables,
+    marks: contentId !== null ? store.marks(sessionKey, contentId) : [],
+  }),
+  saveMark: (sessionKey: number, contentId: number, kind: SyncMark['kind'], ms: number | null) => store.saveMark(sessionKey, contentId, kind, ms, Date.now()),
   ingestTiming: (meta: SessionMeta, feeds: FeedFiles, scheduledEndMs: number | null) => ingestTiming(store, meta, feeds, scheduledEndMs, Date.now()),
   ingestTelemetry: (meta: SessionMeta, feeds: FeedFiles, scheduledEndMs: number | null) =>
     ingestTelemetry(store, meta, feeds, scheduledEndMs, Date.now(), () => yieldNow()),

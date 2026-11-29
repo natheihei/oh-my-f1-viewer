@@ -1,6 +1,6 @@
 /** The shell every chart shares: it says what's missing instead of drawing, and keeps a broken chart in its tile. */
 import { Component, type ReactNode } from 'react';
-import { useLive, type Dataset, type SqlView } from '../host';
+import { host, useLive, type Dataset, type SqlView } from '../host';
 import { dataDetail, dataMessage, viewMessage } from './status';
 
 interface BoundaryProps {
@@ -48,9 +48,24 @@ export function ChartFrame({
   const data = useLive((s) => dataMessage(s.sessionData, needs));
   const detail = useLive((s) => (data !== null ? dataDetail(s.sessionData) : null));
   const message = data ?? waits.find((w) => w !== null) ?? viewMessage(views);
+  // Waiting only for the start to be marked: the message offers the mark, which is what draws the chart.
+  const sync = useLive((s) => (data !== null && s.sessionData.state === 'waiting' && s.sync.needed ? (s.syncStrip.step !== null ? 'marking' : 'offer') : null));
+  const race = useLive((s) => s.session?.type === 'race' || s.session?.type === 'sprint');
   return (
     <div className="tile">
-      {message !== null ? (
+      {message !== null && sync !== null ? (
+        <div className="chart-message chart-message-sync" data-testid="chart-sync">
+          <div className="chart-sync-title">{sync === 'marking' ? 'Waiting for your mark' : message}</div>
+          {sync === 'offer' ? (
+            <>
+              <div className="chart-sync-hint">Mark the start of the {race ? 'race' : 'session'} on the video, and every chart draws from there.</div>
+              <button type="button" className="chart-sync-action" onClick={() => host.sync.begin()}>
+                Mark the start
+              </button>
+            </>
+          ) : null}
+        </div>
+      ) : message !== null ? (
         message ? (
           <div className={`chart-message${detail ? ' chart-message-detail' : ''}`} title={detail ?? undefined}>
             {message}

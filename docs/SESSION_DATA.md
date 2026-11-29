@@ -155,19 +155,20 @@ The database knows nothing about video. Three things connect them:
 | **Which driver** | An onboard feed's `Channel.number` is `driver_number` | No code needed yet: any consumer can join on it |
 
 The moment is the hard one, because neither timeline starts at the race start. The video always plays, and the data waits until the frame
-can be placed to within a second or so. MultiViewer's sync API (`api.multiviewer.app/api/v1/meetings/{meeting}/sessions/{session}`) gives two
-anchors, some time after the session ends; the main process asks again every 5 minutes while a session is open without them:
+can be placed to within a second or so. The viewer can mark the start themselves (see "The viewer's mark" below), and that wins over anything
+fetched. MultiViewer's sync API (`api.multiviewer.app/api/v1/meetings/{meeting}/sessions/{session}`) gave two anchors, some time after the
+session ends, but it now refuses anonymous requests. The main process still asks every 5 minutes while a session is open without them:
 
 - `session_start`: the replay's video second of lights out (or green).
 - `session_start_pdt`: the live stream's frame time, its program date time, at that moment.
 
-**A replay** is placed by `session_start`. The feed's `ExtrapolatedClock` shows the offset where the session clock starts, so
+**A replay** is placed by the viewer's mark, or `session_start`. The feed's `ExtrapolatedClock` shows the offset where the session clock starts, so
 `feed offset = video seconds * 1000 + (clock start offset - session_start * 1000)`. Without it, `sessionData` is `waiting`. A replay's video has no
 wall clock, and the scheduled start is only good to about a minute, so neither is used.
 
 **Live**, rows are compared by `visible_from`, their arrival time, with the stream's wall clock less how far that runs ahead of the picture.
-F1 TV's live video runs tens of seconds behind the feed, so rows wait for it. The lead is `session_start_pdt` less when the feed's `SessionData`
-says the session started, or 7.6s (`LIVE_FRAME_LEAD_MS`) until MultiViewer publishes that. A lead outside 3-15s is refused: a race's
+F1 TV's live video runs tens of seconds behind the feed, so rows wait for it. The lead is the viewer's mark, else `session_start_pdt` less when the
+feed's `SessionData` says the session started, else 7.6s (`LIVE_FRAME_LEAD_MS`). A lead outside 3-15s is refused: a race's
 `session_start` is lights out, which isn't when its session status says it started.
 
 | Session | Feed start | Frame time at the start | Lead | Source |
@@ -182,6 +183,19 @@ before the video reaches when the capture began, `sessionData` is `waiting` too.
 
 While it waits, nothing is visible and SQL at the playhead fails with the reason. `asOf: 'session'` still reads. Charts show `reason`, with
 `detail` on hover.
+
+### The viewer's mark
+
+The viewer marks the start from SYNC ± beside the timeline (see ARCHITECTURE.md). The mark lines the frame on screen up with where the feed's
+`ExtrapolatedClock` starts running, `clockStartOffsetMs`, so it can't be made while the feed doesn't say: before a live session's clock starts,
+or on a session whose feed never has. Its kind follows the video, not the catalog: a video with a frame time takes a `live` mark, the frame
+time at the mark less `feedBaseUtc + clockStartOffsetMs`, which is the lead. One without takes a `replay` mark, the video millisecond of the
+mark, which is `session_start`. A nudge adds to either: later in the video is positive.
+
+Marks are kept in `video_marks`, keyed by session, F1 TV content id and kind, since a re-uploaded replay can have a different lead-in. The table
+isn't named `t_…`, so a schema change, which drops every cached table, keeps it: a mark is the viewer's own work, not a copy of F1's. Each
+`data:status` carries the open video's `marks`, and `data:mark` saves or removes one and sends the status again. The renderer applies a mark
+at once and keeps it while statuses sent before it was saved arrive.
 
 All streams share one clock, kept in step by the sync engine, so one playhead serves every tile. The sync API's per-channel offsets (`channelDiffs`) aren't used. The link also runs the other way: `host.playback.seekToDate` turns a row's time into a video position, through
 `videoTimeOf` in `timeMap.ts`. A curated replay inverts the map exactly. A live session moves by the difference from the frame on screen. The
@@ -253,8 +267,10 @@ That race took about 7 seconds to ingest in full, with 1.5 million telemetry row
 - **Live data is placed by a measured lead until MultiViewer publishes the session's own.** The video's wall clock (`getPlayheadTimeAsDate`) runs
   7.6-8.0s ahead of the picture (see "Linking to the video"), and the playhead takes 7.6s off it. MultiViewer's exact lead hadn't been published
   5 minutes into FP2, and FP1's was there an hour after it ended, so live it's usually the default.
-- **A replay waits for MultiViewer.** Its data stays hidden until MultiViewer publishes `session_start`, about an hour after FP1 ended at Las Vegas.
-  FP2's still wasn't there an hour after it ended. A session it never publishes for has no data on screen, only through `asOf: 'session'`.
+- **A replay waits for the viewer's mark.** MultiViewer published `session_start` about an hour after FP1 ended at Las Vegas, and FP2's still wasn't
+  there an hour after it ended. Its API now refuses anonymous requests, so a replay's data stays hidden until the viewer marks the start.
+- **A race started behind the safety car has no lights out.** The mark is meant for the moment the feed's clock starts, and it isn't yet known
+  when that is on such a start. The strip still says lights out for every race.
 - **A replay waits for F1's archive too.** F1 lists a session in its season index before it publishes the files, with no `Path`: FP2 was listed
   that way an hour after it ended. The data is then `failed` with "F1 hasn't published this session's timing yet. It's checked again every 5
   minutes.", and the main process looks again every 5 minutes while the session is open (`archiveMissing` in `electron/timingdb/archive.ts`).

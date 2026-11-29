@@ -20,6 +20,7 @@ import { healthOps } from './health';
 import { layoutOps } from './layoutOps';
 import { query, write } from './op';
 import { suggestionOps } from './suggestions';
+import { syncOps } from './sync';
 import { closeViewingSession, openViewingSession, startCountdown } from './viewing';
 import { telemetryOps } from './telemetry';
 
@@ -71,6 +72,8 @@ export type { Op } from './op';
 export { PreviewScope, streamSlots, useStream, Video, type Stream } from './Video';
 export { useTileHeader, useTilePlace, useTileState, type TileHeader, type TilePlace } from './tile';
 export type { SuggestionsView } from './suggestions';
+export { FRAME_SEC, type SyncStrip } from './sync';
+export type { SyncState } from '../data/sessionData';
 export type { Countdown } from './viewing';
 export type { Service } from '../data/account';
 export { FIRST_SEASON, type EventIndex } from '../data/catalog';
@@ -206,6 +209,8 @@ export const host = {
   appearance: appearanceOps,
   /** Tiles the agent suggests, which the user adds or dismisses. */
   suggestions: suggestionOps,
+  /** Lining the data up with the video by hand: the sync strip and the viewer's mark of the start. Not an agent tool. */
+  sync: syncOps,
   /** Build mode's snapshot: begin, then save or undo. */
   build: buildOps,
   /** Whether what's on screen is drawing, and attaching what isn't to the viewer's next message. The report itself is `live.health`. */

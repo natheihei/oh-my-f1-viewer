@@ -439,6 +439,48 @@
 }
 
 /*
+ * Waiting only for the viewer to mark the start: what's missing, how to fix it, and the button that does. Its
+ * frame is the size query, so a small tile keeps just the button.
+ */
+.chart-message-sync {
+  @apply flex-col gap-2.5;
+  container-type: size;
+}
+
+.chart-sync-title {
+  @apply text-ink;
+  font-size: var(--text-m);
+}
+
+.chart-sync-hint {
+  max-width: 34ch;
+  line-height: 17px;
+}
+
+.chart-sync-action {
+  @apply cursor-pointer border border-ink bg-ink text-black;
+  height: 24px;
+  padding-inline: 10px;
+  letter-spacing: 0.04em;
+}
+
+.chart-sync-action:hover {
+  @apply bg-white;
+}
+
+@container (max-height: 130px) {
+  .chart-sync-hint {
+    display: none;
+  }
+}
+
+@container (max-height: 70px) {
+  .chart-sync-title {
+    display: none;
+  }
+}
+
+/*
  * Battle: two onboards stacked on the left, the fights on the right. In a tile taller than wide, the
  * pictures stack at their own shape and the fights go below. Each picture names its driver in a bar
  * over its top left, with a switch to turn it off; the picked fight is set in ink.
@@ -1280,6 +1322,169 @@
 
 .timeline-live-on {
   @apply border-accent text-accent;
+}
+
+/* While the sync strip is open, the start it's about, on the bar: a hairline in ink with its name above. */
+.timeline-start {
+  @apply pointer-events-none absolute w-px bg-ink;
+  top: 6px;
+  height: 20px;
+}
+
+.timeline-start-label {
+  @apply absolute left-1 text-ink uppercase;
+  top: -3px;
+  font-size: 9px;
+  line-height: 9px;
+  letter-spacing: 0.06em;
+}
+
+/*
+ * SYNC ± beside the timeline: the one control for lining the data up with the video. Lit in ink while the data
+ * waits for a mark, since that's what the charts are waiting on. Its menu opens upward, framed like the palette.
+ */
+.sync-slot {
+  @apply relative flex shrink-0 items-center;
+}
+
+.sync-slot-button {
+  @apply cursor-pointer;
+}
+
+.sync-slot-button:hover,
+.sync-slot-on {
+  @apply text-ink;
+  background: var(--color-select);
+}
+
+.sync-slot-needed {
+  @apply border-ink bg-ink text-black;
+}
+
+.sync-slot-needed:hover {
+  @apply bg-white text-black;
+}
+
+.sync-menu {
+  @apply absolute right-0 z-50 flex flex-col bg-panel py-1 text-ink normal-case;
+  bottom: calc(100% + 8px);
+  width: 30ch;
+  border: 1px solid var(--color-rule);
+  box-shadow: 0 0 0 1px #000;
+  letter-spacing: normal;
+}
+
+.sync-menu-item {
+  @apply cursor-pointer text-left text-ink;
+  padding-inline: var(--pad);
+  line-height: var(--row);
+}
+
+.sync-menu-item:hover:not(:disabled) {
+  background: #2b2b2b;
+}
+
+.sync-menu-item:disabled {
+  @apply cursor-default text-mute;
+}
+
+.sync-menu-note {
+  @apply text-dim;
+  padding: 2px var(--pad) 4px;
+  line-height: 16px;
+}
+
+/*
+ * The sync strip: docked over the timeline while the start is found and marked. It covers the palette, which is
+ * hidden meanwhile, since its keys are the strip's.
+ */
+.sync-strip {
+  @apply absolute inset-x-0 bottom-0 z-40 flex flex-col gap-2 bg-panel text-ink;
+  padding: 8px var(--pad);
+  border-top: 1px solid var(--color-rule);
+  font-size: var(--text-s);
+  letter-spacing: 0.04em;
+}
+
+.app[data-syncing] .palette {
+  visibility: hidden;
+}
+
+.sync-strip-line {
+  @apply flex min-w-0 items-center gap-1;
+}
+
+.sync-strip-label {
+  @apply mr-2 shrink-0 text-dim uppercase;
+  letter-spacing: 0.06em;
+}
+
+.sync-strip-text {
+  @apply min-w-0 flex-1 truncate;
+}
+
+.sync-strip-time {
+  @apply shrink-0 text-dim tabular-nums;
+}
+
+.sync-strip-keys {
+  @apply ml-3 min-w-0 truncate text-dim;
+}
+
+.sync-strip-gap {
+  @apply flex-1;
+}
+
+.sync-strip-nudged {
+  @apply text-center tabular-nums;
+  min-width: 8ch;
+}
+
+.sync-step {
+  @apply shrink-0 cursor-pointer text-ink tabular-nums;
+  min-width: 44px;
+  height: 24px;
+  padding-inline: 6px;
+  border: 1px solid #333;
+  background: #222;
+}
+
+.sync-step:hover {
+  background: #2b2b2b;
+}
+
+.sync-action {
+  @apply flex shrink-0 cursor-pointer items-center gap-2 border border-rule bg-black text-ink;
+  height: 24px;
+  padding-inline: 10px;
+}
+
+.sync-action:hover {
+  background: var(--color-select);
+}
+
+.sync-action-main {
+  @apply border-ink bg-ink text-black;
+}
+
+.sync-action-main:hover {
+  @apply bg-white;
+}
+
+.sync-action:disabled {
+  @apply cursor-default border-line bg-transparent text-mute;
+}
+
+.sync-action kbd {
+  @apply border border-rule px-1 text-dim;
+  font: inherit;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.sync-action-main kbd {
+  border-color: var(--color-dim);
+  color: #2c2c2c;
 }
 
 .timeline-volume {

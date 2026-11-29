@@ -35,7 +35,8 @@ const api: OmfvApi = {
   data: {
     schedule: () => invoke('data:schedule'),
     onSchedule: (cb) => subscribe('data:schedule', cb),
-    open: (query, live) => invoke('data:open', query, live),
+    open: (query, live, contentId) => invoke('data:open', query, live, contentId),
+    mark: (sessionKey, kind, ms) => invoke('data:mark', sessionKey, kind, ms),
     close: () => invoke('data:close'),
     onStatus: (cb) => subscribe('data:status', cb),
     onCircuit: (cb) => subscribe('data:circuit', cb),

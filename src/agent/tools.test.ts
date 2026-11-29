@@ -399,7 +399,7 @@ describe('upcoming sessions', () => {
     expect(useSession.getState().session).toMatchObject({ contentId: 5 });
     expect(returned).toBe(false);
     const datasets = { timing: { state: 'complete', reason: null }, telemetry: { state: 'loading', reason: null }, results: { state: 'loading', reason: null } };
-    sendStatus({ sessionKey: 5, state: 'ready', reason: null, coverage: { datasets } as never, clock: null, sessionStartSec: null, liveLeadMs: null, tables: [] });
+    sendStatus({ sessionKey: 5, state: 'ready', reason: null, coverage: { datasets } as never, clock: null, sessionStartSec: null, liveLeadMs: null, marks: [], tables: [] });
     await vi.advanceTimersByTimeAsync(500);
     expect(JSON.parse(await run)).toMatchObject({ opened: 'Race' });
   });

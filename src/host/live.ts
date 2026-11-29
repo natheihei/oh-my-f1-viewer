@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 import type { Channel, CircuitView, ScheduleView, SessionDataView, SessionInfo } from '../../shared/api';
 import { useEventIndex, type EventIndex } from '../data/catalog';
 import { useSession, type ClockState, type StreamView } from '../data/session';
-import { useCircuit, useSchedule, useSessionData } from '../data/sessionData';
+import { useCircuit, useSchedule, useSessionData, useSync, type SyncState } from '../data/sessionData';
 import { specFor, type Spec } from '../data/spec';
 import type { LayoutState } from '../layout/model';
 import { useLayout } from '../layout/store';
@@ -16,6 +16,7 @@ import { useHealth, type Attachment, type PlaceHealth } from './health';
 import { useMods } from './mods';
 import type { ModStatus } from '../../shared/mods';
 import { useSuggestions, type SuggestionsView } from './suggestions';
+import { useSyncStrip, type SyncStrip } from './sync';
 import { useTileHeaders, type TileHeader } from './tile';
 import { useCountdown, type Countdown } from './viewing';
 
@@ -45,6 +46,10 @@ export interface Live {
   sessionData: SessionDataView;
   /** The open session's circuit: outline, corners and pit loss. It doesn't depend on the playhead. */
   circuit: CircuitView;
+  /** Whether the viewer can mark the start to line the data up with the video, and the mark they made. */
+  sync: SyncState;
+  /** The sync strip over the timeline: closed, finding the start, or adjusting the mark. */
+  syncStrip: SyncStrip;
   /** Every component a tile can show, without its code: what the agent picks from. */
   components: ComponentInfo[];
   /** What differs by season, Grand Prix or session, for the open one. The defaults when none is open. */
@@ -83,6 +88,8 @@ export function read(): Live {
     schedule: useSchedule.getState(),
     sessionData: useSessionData.getState(),
     circuit: useCircuit.getState(),
+    sync: useSync.getState(),
+    syncStrip: useSyncStrip.getState(),
     components: useComponents.getState().list,
     spec: specFor(session),
     background: useBackground.getState(),
@@ -107,6 +114,8 @@ function subscribe(onChange: () => void): () => void {
     useSchedule.subscribe(onChange),
     useSessionData.subscribe(onChange),
     useCircuit.subscribe(onChange),
+    useSync.subscribe(onChange),
+    useSyncStrip.subscribe(onChange),
     useComponents.subscribe(onChange),
     useBackground.subscribe(onChange),
     useBackgrounds.subscribe(onChange),
