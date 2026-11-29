@@ -11,9 +11,11 @@
 import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import type { TimingQuery } from '../../shared/api';
+import { hasOutline } from '../../shared/circuitRefdata';
 import {
   FIRST_SUPPORTED_YEAR,
   type BackfillStatus,
+  type Circuit,
   type CircuitView,
   type DataStatus,
   type Schedule,
@@ -21,7 +23,7 @@ import {
   type SqlRows,
   type SyncMark,
 } from '../../shared/sessionData';
-import { refreshCircuit } from './circuit';
+import { emptyCircuit, refreshCircuit, type CircuitFetchResult } from './circuit';
 import { archiveMissing } from './archive';
 import type { FeedFiles, LiveBackfillData, LiveRecord } from './ingest';
 import {
@@ -65,14 +67,16 @@ export interface TimingDbDeps {
   fetchPage(url: string): Promise<string | null>;
   resolveSession(year: number, query: TimingQuery): Promise<{ path: string; meetingKey: number; sessionKey: number; type: string | null; name: string | null; endMs: number | null } | null>;
   listUpcoming(): Promise<{ upcoming: Parameters<typeof fromUpcoming>[0]; events: Parameters<typeof fromUpcoming>[1] }>;
-  /** MultiViewer's circuit, as JSON. Throws if it couldn't be fetched. */
-  fetchCircuit(circuitKey: number, year: number): Promise<unknown>;
+  /** Circuit JSON from `omfv-refdata` (supports ETag / 304 / 404). Throws on network or 5xx errors. */
+  fetchCircuit(circuitKey: number, etag: string | null): Promise<CircuitFetchResult>;
   send(channel: string, payload: unknown): void;
 }
 
 type Pending = { resolve: (value: unknown) => void; reject: (reason: Error) => void };
 
 const LIVE_FLUSH_MS = 250;
+/** Minimum spacing between on-the-fly outline derivation attempts during a live session. */
+const LIVE_OUTLINE_RETRY_MS = 15_000;
 /** How long the background backfill loop waits for the first direct record to anchor `targetUntilMs`. */
 const BACKFILL_ANCHOR_WAIT_MS = 1_500;
 /** Base interval between continuous background backfill catch-up polls. */
@@ -147,8 +151,19 @@ export class TimingDb {
   private live: LiveSessionState | null = null;
   /** The open session's video, which the viewer's marks of the start belong to. Null without one. */
   private contentId: number | null = null;
-  /** The open session's circuit: fetched once its key is known. */
-  private circuit: { generation: number; query: TimingQuery; year: number; started: boolean } | null = null;
+  /** The open session's circuit: fetched from `omfv-refdata` once its key is known, with on-the-fly outline fallback. */
+  private circuit: {
+    generation: number;
+    query: TimingQuery;
+    year: number;
+    started: boolean;
+    fetched: boolean;
+    sessionKey: number | null;
+    circuitKey: number | null;
+    current: Circuit | null;
+    deriving: boolean;
+    lastDeriveAt: number;
+  } | null = null;
 
   constructor(private deps: TimingDbDeps) {}
 
@@ -255,7 +270,18 @@ export class TimingDb {
     this.endLive();
     this.resetSession();
     const year = query.year ?? new Date().getUTCFullYear();
-    this.circuit = { generation, query, year, started: false };
+    this.circuit = {
+      generation,
+      query,
+      year,
+      started: false,
+      fetched: false,
+      sessionKey: null,
+      circuitKey: null,
+      current: null,
+      deriving: false,
+      lastDeriveAt: 0,
+    };
     this.sendCircuit(query, { state: 'loading' });
     if (year < FIRST_SUPPORTED_YEAR) {
       this.refuse('unsupported', `Session data covers ${FIRST_SUPPORTED_YEAR} onwards.`);
@@ -316,14 +342,54 @@ export class TimingDb {
     const circuit = this.circuit;
     if (!circuit || circuit.started || circuit.generation !== generation || generation !== this.generation) return;
     circuit.started = true;
+    circuit.circuitKey = circuitKey;
     void refreshCircuit(circuitKey, circuit.year, {
       load: (key) => this.call('circuit', key),
       save: (fresh) => this.call('saveCircuit', fresh),
-      fetch: (key, year) => this.deps.fetchCircuit(key, year),
+      loadEtag: (key) => this.call('circuitEtag', key),
+      saveEtag: (key, etag) => this.call('saveCircuitEtag', key, etag),
+      fetch: (key, etag) => this.deps.fetchCircuit(key, etag),
       publish: (view) => this.sendCircuit(circuit.query, view),
       stale: () => generation !== this.generation,
       now: () => Date.now(),
-    }).catch((e: Error) => console.warn('[timingdb] circuit:', e.message));
+    })
+      .then((result) => {
+        if (generation !== this.generation || this.circuit !== circuit) return;
+        circuit.fetched = true;
+        circuit.current = result;
+        if (!hasOutline(result)) void this.maybeDeriveOutline(generation, true);
+      })
+      .catch((e: Error) => console.warn('[timingdb] circuit:', e.message));
+  }
+
+  /**
+   * Derives the track outline on the fly from stored `location` telemetry when the hosted circuit
+   * doesn't exist or carries no outline. Never runs before the hosted fetch settles so a hosted
+   * outline always wins when available.
+   */
+  private async maybeDeriveOutline(generation: number, force = false): Promise<void> {
+    const circuit = this.circuit;
+    if (!circuit || circuit.generation !== generation || generation !== this.generation) return;
+    if (!circuit.fetched || circuit.deriving || circuit.sessionKey == null || circuit.circuitKey == null) return;
+    if (hasOutline(circuit.current)) return;
+    const now = Date.now();
+    if (!force && now - circuit.lastDeriveAt < LIVE_OUTLINE_RETRY_MS) return;
+
+    circuit.deriving = true;
+    circuit.lastDeriveAt = now;
+    try {
+      const outline = await this.call('deriveOutline', circuit.sessionKey).catch(() => null);
+      if (!outline || generation !== this.generation || this.circuit !== circuit || hasOutline(circuit.current)) return;
+      const base = circuit.current ?? emptyCircuit(circuit.circuitKey, Date.now());
+      const derived: Circuit = { ...base, outline, outlineSource: 'derived', refreshedAt: Date.now() };
+      circuit.current = derived;
+      await this.call('saveCircuit', derived).catch((e: Error) => console.warn('[timingdb] derived circuit not saved:', e.message));
+      if (generation === this.generation && this.circuit === circuit) {
+        this.sendCircuit(circuit.query, { state: 'ready', reason: null, ...derived });
+      }
+    } finally {
+      circuit.deriving = false;
+    }
   }
 
   private backfillEnabled(): boolean {
@@ -381,6 +447,7 @@ export class TimingDb {
     }
     const meta: SessionMeta = { meetingKey: found.meetingKey, sessionKey: found.sessionKey, isRace: found.type ? found.type.toLowerCase() === 'race' : null };
     const stale = () => generation !== this.generation;
+    if (this.circuit?.generation === generation) this.circuit.sessionKey = meta.sessionKey;
     void this.circuitFromSchedule(generation, meta.meetingKey);
 
     // M4: Cancel any active live capture / replay fallback background telemetry before upgrading to the official archive.
@@ -415,6 +482,7 @@ export class TimingDb {
       await this.call('ingestTelemetry', meta, feeds, found.endMs);
       if (!stale()) await this.status(meta.sessionKey, 'ready');
     }
+    if (!stale()) void this.maybeDeriveOutline(generation, true);
   }
 
   /**
@@ -579,6 +647,7 @@ export class TimingDb {
   private async beginLive(session: LiveSessionState, meta: SessionMeta): Promise<void> {
     if (session.meta || this.live !== session) return;
     session.meta = meta;
+    if (this.circuit?.generation === this.generation) this.circuit.sessionKey = meta.sessionKey;
 
     const backfillEnabled = this.backfillEnabled();
     const [timingAfterMs, telemetryAfterMs] = backfillEnabled
@@ -949,6 +1018,9 @@ export class TimingDb {
     if (written && !session.telemetry && this.live === session && records.some((r) => (TELEMETRY_FEEDS as readonly string[]).includes(r.topic))) {
       session.telemetry = true;
       await this.status(session.meta.sessionKey, 'ready');
+    }
+    if (written && this.live === session && records.some((r) => r.topic === 'Position.z')) {
+      void this.maybeDeriveOutline(this.generation, false);
     }
   }
 

@@ -4,6 +4,8 @@
  * refuses everything else, including the tables behind those views.
  */
 import { constants, DatabaseSync, type StatementSync, type SQLInputValue } from 'node:sqlite';
+import { deriveOutlineFromLapSamples, deriveOutlineFromTrace, rankOutlineLaps, type LocationSample, type OutlineCandidateLap } from '../../shared/circuitDerive';
+import type { CircuitOutline } from '../../shared/circuitRefdata';
 import type { FeedClock } from '../../shared/feedTime';
 import {
   SQL_TABLES,
@@ -401,7 +403,7 @@ export class TimingStore {
     return row ? (JSON.parse(row.value) as Schedule) : null;
   }
 
-  // --- Circuits, from MultiViewer ---
+  // --- Circuits, from omfv-refdata or derived on the fly ---
 
   /** The viewer's marks of the start on one video of a session: at most one of each kind. */
   marks(sessionKey: number, contentId: number): SyncMark[] {
@@ -428,5 +430,55 @@ export class TimingStore {
   circuit(circuitKey: number): Circuit | null {
     const row = this.statement('SELECT value FROM t_kv WHERE key = ?').get(`circuit:${circuitKey}`) as { value: string } | undefined;
     return row ? (JSON.parse(row.value) as Circuit) : null;
+  }
+
+  saveCircuitEtag(circuitKey: number, etag: string | null): void {
+    const key = `circuit-etag:${circuitKey}`;
+    if (etag) this.statement('INSERT OR REPLACE INTO t_kv (key, value) VALUES (?, ?)').run(key, etag);
+    else this.statement('DELETE FROM t_kv WHERE key = ?').run(key);
+  }
+
+  circuitEtag(circuitKey: number): string | null {
+    const row = this.statement('SELECT value FROM t_kv WHERE key = ?').get(`circuit-etag:${circuitKey}`) as { value: string } | undefined;
+    return row ? row.value : null;
+  }
+
+  /**
+   * Derives a closed circuit outline from a session's stored `location` telemetry when no hosted
+   * outline is available. Tries clean completed flying laps first, then falls back to loop
+   * extraction from a single car's continuous trace (useful early in a live capture).
+   */
+  deriveOutline(sessionKey: number): CircuitOutline | null {
+    const lapRows = this.sql(
+      sessionKey,
+      Number.MAX_SAFE_INTEGER,
+      `SELECT driver_number, lap_number, date_start, date_end, lap_duration, is_pit_in_lap, is_pit_out_lap, track_status
+       FROM lap_summary
+       WHERE date_start IS NOT NULL AND date_end IS NOT NULL AND lap_duration IS NOT NULL`,
+    ).rows as unknown as OutlineCandidateLap[];
+
+    const ranked = rankOutlineLaps(lapRows);
+    const lapLocations = this.statement(
+      'SELECT date, x, y FROM t_location WHERE session_key = ? AND driver_number = ? AND date >= ? AND date <= ? ORDER BY date',
+    );
+    for (const lap of ranked.slice(0, 6)) {
+      const samples = lapLocations.all(sessionKey, lap.driver_number, lap.date_start, lap.date_end) as unknown as LocationSample[];
+      const outline = deriveOutlineFromLapSamples(samples);
+      if (outline) return outline;
+    }
+
+    // Fallback when no clean completed lap is recorded yet: pick the cars with the most non-zero samples.
+    const drivers = this.statement(
+      'SELECT driver_number, COUNT(*) AS n FROM t_location WHERE session_key = ? AND (x != 0 OR y != 0) GROUP BY driver_number ORDER BY n DESC LIMIT 3',
+    ).all(sessionKey) as Array<{ driver_number: number; n: number }>;
+    const traceLocations = this.statement(
+      'SELECT date, x, y FROM t_location WHERE session_key = ? AND driver_number = ? AND (x != 0 OR y != 0) ORDER BY date LIMIT 4000',
+    );
+    for (const { driver_number } of drivers) {
+      const samples = traceLocations.all(sessionKey, driver_number) as unknown as LocationSample[];
+      const outline = deriveOutlineFromTrace(samples);
+      if (outline) return outline;
+    }
+    return null;
   }
 }

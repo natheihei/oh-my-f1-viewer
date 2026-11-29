@@ -380,7 +380,7 @@ function SpeedRibbon({ props }: { props: { driver: number } }) {
   const styles = useDriverStyles();
   const circuit = useLive((s) => s.circuit);
   const model = useMemo(() => {
-    if (view.state !== 'ready' || circuit.state !== 'ready') return null;
+    if (view.state !== 'ready' || circuit.state !== 'ready' || circuit.outline.x.length < 2) return null;
     return { ...ribbonModel(view.rows), circuit, style: styleOf(styles, driver) };
   }, [view, circuit, styles, driver]);
   return (

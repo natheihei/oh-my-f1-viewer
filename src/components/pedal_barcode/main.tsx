@@ -352,7 +352,7 @@ function PedalBarcode({ props }: { props: { driver: number } }) {
   const styles = useDriverStyles();
   const circuit = useLive((s) => s.circuit);
   // Every position of the laps shown is placed on the outline on every redraw: remembered, the laps done are placed once.
-  const project = useMemo(() => (circuit.state === 'ready' ? cachedProjector(circuit.outline) : null), [circuit]);
+  const project = useMemo(() => (circuit.state === 'ready' && circuit.outline.x.length >= 2 ? cachedProjector(circuit.outline) : null), [circuit]);
   const model = useMemo(() => {
     if (driver === null || pastView.state !== 'ready' || nowView.state !== 'ready' || circuit.state !== 'ready' || !project) return null;
     return { ...pedalModel(laps, [...pastView.rows, ...nowView.rows], playhead, circuit, project), style: styleOf(styles, driver) };

@@ -824,11 +824,43 @@ describe('session database', () => {
     const circuit = { circuitKey: 9, name: 'Austin', refreshedAt: 5, outline: { x: [0, 1], y: [0, 1] }, corners: [], rotation: 0, pitLoss: { normal: 20.81, safetyCar: null, virtualSafetyCar: null } };
     store.saveCircuit(circuit);
     store.saveCircuit({ ...circuit, circuitKey: 10, name: 'Other' });
+    store.saveCircuitEtag(9, '"etag-9"');
     store.close();
     store = new TimingStore(path.join(dir, 'test.sqlite'));
     expect(store.circuit(9)).toEqual(circuit);
     expect(store.circuit(10)?.name).toBe('Other');
     expect(store.circuit(11)).toBeNull();
+    expect(store.circuitEtag(9)).toBe('"etag-9"');
+    expect(store.circuitEtag(10)).toBeNull();
     expect(store.schedule()).toBeNull();
+  });
+
+  it('derives a circuit outline on the fly from stored location telemetry', () => {
+    const emissions = [];
+    const radius = 8000;
+    const n = 320;
+    // Two full laps of trace points for car 1 so loop extraction succeeds even without lap rows.
+    for (let i = 0; i < n * 2 + 20; i++) {
+      const a = (i / n) * Math.PI * 2;
+      emissions.push({
+        table: 'location' as const,
+        row: {
+          session_key: 777,
+          meeting_key: 100,
+          driver_number: 1,
+          date: 1_000_000 + i * 250,
+          x: Math.round(Math.cos(a) * radius),
+          y: Math.round(Math.sin(a) * radius),
+          z: 0,
+        },
+      });
+    }
+    store.transaction(() => {
+      for (const e of emissions) store.write([e], e.row.date);
+    });
+    const outline = store.deriveOutline(777);
+    expect(outline).not.toBeNull();
+    expect(outline!.x.length).toBeGreaterThan(100);
+    expect(outline!.x.length).toBe(outline!.y.length);
   });
 });

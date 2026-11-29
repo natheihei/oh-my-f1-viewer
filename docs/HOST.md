@@ -97,24 +97,27 @@ Types are in [shared/sessionData.ts](../shared/sessionData.ts). Field names foll
 
 ### `circuit`
 
-The open session's circuit, from [MultiViewer](https://multiviewer.app)'s public API. It's refreshed each time a session
-opens: the cached copy shows at once if there is one, then the fresh one replaces it. If the fetch fails, the last copy stays
-with a `reason`. It doesn't depend on the playhead, since a circuit can't spoil a race. `circuit.state` is one of:
+The open session's circuit, from our static `omfv-refdata` R2 bucket (`v1/circuits/{circuitKey}.json`). It's refreshed each time a session
+opens with an ETag check: the cached copy shows at once if there is one, then any fresh one replaces it. If the hosted file is missing or omits
+`outline`, the client publishes a `ready` circuit with empty optional fields (`corners: []`, `rotation: 0`, `pitLoss` nulls, `marshalSectors: null`)
+and derives `outline` on the fly from `location` telemetry once available. It doesn't depend on the playhead, since a circuit can't spoil a race. `circuit.state` is one of:
 
 - `idle`: no session is open.
 - `loading`: the circuit's key isn't known yet, or it's being fetched with no cached copy. The key comes from the schedule's
   meeting, or for a meeting that hasn't happened yet, from the live feed's `SessionInfo`.
-- `failed`, with a `reason`: the fetch failed and there's no cached copy.
+- `failed`, with a `reason`: reserved for unrecoverable circuit failures.
 - `ready`. In this state it also holds:
   - `circuitKey`: F1's own key, as the schedule's `circuit_key`.
-  - `name`, and `refreshedAt`, when it was last fetched.
+  - `name`, and `refreshedAt`, when it was last fetched or derived.
   - `outline`: `{ x, y }`, the track as one closed line, in the same units as `location`: tenths of a metre, with y up. Its first
-    point is at the timing line.
+    point is at the timing line. May be empty (`x: [], y: []`) while being derived on the fly.
+  - `outlineSource`: `'hosted'` or `'derived'` (optional).
   - `corners`: `{ number, x, y, angle, distance }`, where `distance` is how far along the outline it is from its first point, in the
-    same units.
-  - `rotation`: degrees to turn the outline by, anticlockwise with y up, so it reads the usual way up.
-  - `pitLoss`: `{ normal, safetyCar, virtualSafetyCar }`, the seconds a stop costs, or null where MultiViewer has none.
-  - `reason`: null, or why the copy is stale.
+    same units. Empty when unavailable.
+  - `rotation`: degrees to turn the outline by, anticlockwise with y up, so it reads the usual way up (defaults to `0`).
+  - `pitLoss`: `{ normal, safetyCar, virtualSafetyCar }`, the seconds a stop costs, or null where unavailable.
+  - `marshalSectors`: count of marshal sectors, or null where unavailable.
+  - `reason`: null, or why the copy is stale or couldn't be refreshed.
 
 ## Queries
 

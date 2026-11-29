@@ -75,7 +75,9 @@ export default defineBackground<Params, undefined, Data>({
   },
   unavailable: ({ circuit }) =>
     circuit.state === 'ready'
-      ? null
+      ? circuit.outline.x.length >= 2
+        ? null
+        : 'Deriving the track outline'
       : circuit.state === 'failed'
         ? `No circuit: ${circuit.reason}`
         : circuit.state === 'loading'

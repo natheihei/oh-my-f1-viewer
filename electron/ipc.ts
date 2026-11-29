@@ -177,11 +177,15 @@ function createTimingDb(file: string): TimingDb {
       const current = seasons.find((s: { year: number }) => s.year === new Date().getUTCFullYear());
       return { upcoming: await listUpcoming(seasons), events: current ? await listEvents(current.pageId) : [] };
     },
-    // MultiViewer's public API: no sign-in, and nothing sent but the circuit's key and the year.
-    fetchCircuit: async (circuitKey, year) => {
-      const res = await fetch(circuitUrl(circuitKey, year), { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(30_000) });
-      if (!res.ok) throw new Error(`MultiViewer answered HTTP ${res.status}`);
-      return res.json();
+    // Our `omfv-refdata` R2 bucket: static circuit JSON, conditional GET with ETag.
+    fetchCircuit: async (circuitKey, etag) => {
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (etag) headers['If-None-Match'] = etag;
+      const res = await fetch(circuitUrl(circuitKey), { headers, signal: AbortSignal.timeout(30_000) });
+      if (res.status === 304) return { status: 'not-modified' };
+      if (res.status === 404) return { status: 'not-found' };
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { status: 'ok', data: await res.json(), etag: res.headers.get('etag') };
     },
     connectLive: (feeds, onRecord, onStatus) => {
       livetiming

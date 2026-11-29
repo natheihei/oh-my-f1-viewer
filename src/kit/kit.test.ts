@@ -191,8 +191,27 @@ describe('circuitMessage', () => {
   it('waits for the circuit, says why there is none, and lets a stale copy serve', () => {
     expect(circuitMessage({ state: 'loading' })).toBe('Loading the circuit…');
     expect(circuitMessage({ state: 'failed', reason: 'HTTP 503' })).toBe('No circuit data. HTTP 503');
-    const ready = { circuitKey: 9, name: 'Austin', refreshedAt: 1, outline: { x: [], y: [] }, corners: [], rotation: 0, pitLoss: { normal: 20, safetyCar: null, virtualSafetyCar: null } };
+    const ready = { circuitKey: 9, name: 'Austin', refreshedAt: 1, outline: { x: [0, 10], y: [0, 10] }, corners: [], rotation: 0, pitLoss: { normal: 20, safetyCar: null, virtualSafetyCar: null } };
     expect(circuitMessage({ state: 'ready', reason: 'HTTP 503', ...ready })).toBeNull();
+  });
+
+  it('waits for track outline derivation only when a chart needs an outline', () => {
+    const emptyReady = {
+      state: 'ready' as const,
+      reason: null,
+      circuitKey: 9,
+      name: 'Austin',
+      refreshedAt: 1,
+      outline: { x: [], y: [] },
+      corners: [],
+      rotation: 0,
+      pitLoss: { normal: null, safetyCar: null, virtualSafetyCar: null },
+      marshalSectors: null,
+    };
+    expect(circuitMessage(emptyReady)).toMatch(/Deriving/);
+    expect(circuitMessage(emptyReady, { needsOutline: false })).toBeNull();
+    expect(circuitMessage({ state: 'failed', reason: 'offline' }, { needsOutline: false })).toBeNull();
+    expect(circuitMessage({ ...emptyReady, outline: { x: [1, 2], y: [3, 4] } })).toBeNull();
   });
 });
 

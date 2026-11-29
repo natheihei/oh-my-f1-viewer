@@ -1,0 +1,86 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  BACKUP_BUCKET,
+  LIVE_BUCKET,
+  parseListXml,
+  publishWithBackup,
+  REFDATA_CACHE_CONTROL,
+  rollbackToSnapshot,
+  signR2Request,
+  snapshotId,
+  type R2Client,
+} from './r2';
+
+describe('R2 SigV4 & XML helpers', () => {
+  it('signs requests with deterministic AWS4-HMAC-SHA256 headers', () => {
+    const signed = signR2Request({
+      method: 'PUT',
+      host: 'acct123.r2.cloudflarestorage.com',
+      path: '/omfv-refdata/v1/circuits/9.json',
+      headers: { 'content-type': 'application/json' },
+      body: '{"ok":true}',
+      accessKeyId: 'AKID',
+      secretAccessKey: 'SECRET',
+      now: new Date('2026-11-28T21:45:00.000Z'),
+    });
+    expect(signed.url).toBe('https://acct123.r2.cloudflarestorage.com/omfv-refdata/v1/circuits/9.json');
+    expect(signed.headers['x-amz-date']).toBe('20261128T214500Z');
+    expect(signed.headers.authorization).toMatch(/^AWS4-HMAC-SHA256 Credential=AKID\/20261128\/auto\/s3\/aws4_request, SignedHeaders=/);
+  });
+
+  it('parses ListObjectsV2 XML keys and continuation tokens', () => {
+    const xml = `<ListBucketResult><Contents><Key>v1/circuits/9.json</Key></Contents><Contents><Key>v1/circuits/14.json</Key></Contents><NextContinuationToken>tok123</NextContinuationToken></ListBucketResult>`;
+    expect(parseListXml(xml)).toEqual({ keys: ['v1/circuits/9.json', 'v1/circuits/14.json'], nextToken: 'tok123' });
+  });
+
+  it('formats UTC snapshot ids cleanly', () => {
+    expect(snapshotId(new Date('2026-11-28T21:45:07.123Z'))).toBe('20261128-214507Z');
+  });
+});
+
+describe('publishWithBackup & rollbackToSnapshot', () => {
+  function fakeClient(initial: Record<string, string[]> = {}) {
+    const buckets = new Map<string, string[]>(Object.entries(initial));
+    const ops: string[] = [];
+    const client: R2Client = {
+      listKeys: vi.fn(async (bucket, prefix) => (buckets.get(bucket) ?? []).filter((k) => k.startsWith(prefix))),
+      putObject: vi.fn(async (bucket, key, _body, opts) => {
+        ops.push(`PUT ${bucket}/${key} cc=${opts?.cacheControl ?? ''}`);
+      }),
+      copyObject: vi.fn(async (srcB, srcK, dstB, dstK) => {
+        ops.push(`COPY ${srcB}/${srcK} -> ${dstB}/${dstK}`);
+      }),
+    };
+    return { client, ops };
+  }
+
+  it('backs up existing live v1/ keys to omfv-refdata-backups before uploading new files', async () => {
+    const { client, ops } = fakeClient({ [LIVE_BUCKET]: ['v1/circuits/9.json', 'v1/circuits/14.json'] });
+    const res = await publishWithBackup(
+      client,
+      [{ key: 'v1/circuits/9.json', body: '{}' }],
+      { snapshot: '20261128-220000Z' },
+    );
+    expect(res.backedUp).toEqual(['20261128-220000Z/v1/circuits/9.json', '20261128-220000Z/v1/circuits/14.json']);
+    expect(res.uploaded).toEqual(['v1/circuits/9.json']);
+    expect(ops).toEqual([
+      `COPY ${LIVE_BUCKET}/v1/circuits/9.json -> ${BACKUP_BUCKET}/20261128-220000Z/v1/circuits/9.json`,
+      `COPY ${LIVE_BUCKET}/v1/circuits/14.json -> ${BACKUP_BUCKET}/20261128-220000Z/v1/circuits/14.json`,
+      `PUT ${LIVE_BUCKET}/v1/circuits/9.json cc=${REFDATA_CACHE_CONTROL}`,
+    ]);
+  });
+
+  it('restores a backup snapshot after taking a pre-rollback safety backup', async () => {
+    const { client, ops } = fakeClient({
+      [LIVE_BUCKET]: ['v1/circuits/9.json'],
+      [BACKUP_BUCKET]: ['20261128-220000Z/v1/circuits/9.json'],
+    });
+    const res = await rollbackToSnapshot(client, '20261128-220000Z', { safetySnapshot: 'pre-rollback-1' });
+    expect(res.safetyBackup).toEqual(['pre-rollback-1/v1/circuits/9.json']);
+    expect(res.restored).toEqual(['v1/circuits/9.json']);
+    expect(ops).toEqual([
+      `COPY ${LIVE_BUCKET}/v1/circuits/9.json -> ${BACKUP_BUCKET}/pre-rollback-1/v1/circuits/9.json`,
+      `COPY ${BACKUP_BUCKET}/20261128-220000Z/v1/circuits/9.json -> ${LIVE_BUCKET}/v1/circuits/9.json`,
+    ]);
+  });
+});

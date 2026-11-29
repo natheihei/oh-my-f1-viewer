@@ -13,10 +13,15 @@
     "start": "npm run build && env -u CHROME_DESKTOP electron .",
     "dist": "npm run build && electron-builder",
     "vmp:sign": "python3 -m castlabs_evs.vmp sign-pkg node_modules/electron/dist",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.electron.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.refdata.json",
     "test": "vitest run",
     "check": "npm run typecheck && npm test",
-    "build:types": "tsc -p tsconfig.types.json"
+    "build:types": "tsc -p tsconfig.types.json",
+    "build:refdata": "tsc -p tsconfig.refdata.json",
+    "refdata:login": "npm run build:refdata && node dist-refdata/refdata/login.js",
+    "refdata:build": "npm run build:refdata && node dist-refdata/refdata/build.js",
+    "refdata:publish": "npm run build:refdata && node dist-refdata/refdata/publish.js",
+    "refdata:rollback": "npm run build:refdata && node dist-refdata/refdata/rollback.js"
   },
   "dependencies": {
     "@earendil-works/chord": "1.6.1",

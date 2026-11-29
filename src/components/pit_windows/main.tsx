@@ -91,7 +91,7 @@ export function pitWindowsModel(rows: ReadonlyArray<Record<string, unknown>>, pi
     .sort((a, b) => a.from - b.from || a.driver - b.driver);
 }
 
-/** MultiViewer's pit loss for the track status now: the safety car's or VSC's when one is out. */
+/** The circuit's pit loss for the track status now: the safety car's or VSC's when one is out. */
 export function lossNow(loss: { normal: number | null; safetyCar: number | null; virtualSafetyCar: number | null }, status: Neutral | null): number | null {
   if (status === 'SC') return loss.safetyCar;
   if (status === 'VSC') return loss.virtualSafetyCar;
@@ -268,7 +268,7 @@ function PitWindows({ props }: { props: { drivers?: number[]; drivers_to_display
   const view = useSql(PIT_WINDOW_SQL);
   const statusView = useSql(STATUS_SQL);
   const styles = useDriverStyles();
-  const circuit = useLive((s) => circuitMessage(s.circuit));
+  const circuit = useLive((s) => circuitMessage(s.circuit, { needsOutline: false }));
   const normal = useLive((s) => (s.circuit.state === 'ready' ? s.circuit.pitLoss.normal : null));
   const safetyCar = useLive((s) => (s.circuit.state === 'ready' ? s.circuit.pitLoss.safetyCar : null));
   const virtualSafetyCar = useLive((s) => (s.circuit.state === 'ready' ? s.circuit.pitLoss.virtualSafetyCar : null));
