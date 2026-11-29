@@ -3,6 +3,7 @@
  * who they're talking to. They're a separate set, and the agent's tools (shared/tools.ts) are another: neither can
  * call the other, and anything to do with viewing goes to the agent.
  */
+import type { HelpLink } from '../../shared/release';
 import { FIRST_SEASON, host, read } from '../host';
 import { enterBuild } from './buildMode';
 import { agentFix, eventsFix, f1tvFix } from './fixes';
@@ -14,6 +15,8 @@ import { restartAction } from './updates';
 
 export interface SlashCommand {
   name: string;
+  /** Other names that run it, for whichever word the viewer reaches for. The list shows the one they're typing. */
+  aliases?: string[];
   description: string;
   /** Whether text may follow the name. The command list doesn't say so: it's a shortcut, not the way in. */
   takesText?: boolean;
@@ -169,6 +172,20 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     run: () => host.app.about(),
   },
   {
+    name: '/help',
+    // Stuck, annoyed or curious: each word finds the same place.
+    aliases: ['/report', '/bug', '/feedback', '/wtf'],
+    description: 'Get help, report a problem or share an idea',
+    async run() {
+      const open = (link: HelpLink) => () => void host.app.openHelp(link).catch((e: unknown) => palette.push('error', `Couldn't open the browser: ${errorText(e)}`));
+      palette.pushLinks('Stuck, found a bug, or have an idea? Tell me on Discord or GitHub, and follow along on X.', [
+        { label: 'Open Discord', run: open('discord') },
+        { label: 'Check X', run: open('x') },
+        { label: 'Open a GitHub issue', run: open('issue') },
+      ]);
+    },
+  },
+  {
     name: '/logout-f1tv',
     description: 'Sign out of F1 TV',
     async run() {
@@ -191,11 +208,25 @@ export function availableCommands(): SlashCommand[] {
   return SLASH_COMMANDS.filter((c) => (!c.needsSession || session != null) && (!c.needsOpen || session != null || countdown != null));
 }
 
+/** The command a name runs, by its name or one of its aliases. */
+export function findCommand(name: string): SlashCommand | undefined {
+  return SLASH_COMMANDS.find((c) => c.name === name || c.aliases?.includes(name));
+}
+
+/** The command's names, its own first. */
+const namesOf = (c: SlashCommand) => [c.name, ...(c.aliases ?? [])];
+
 /** The commands the input could become. Once something follows the name, only one that takes it. */
 export function matchCommands(input: string): SlashCommand[] {
   if (!input.trimStart().startsWith('/')) return [];
   const { name, rest } = parseCommand(input);
   const available = availableCommands();
-  if (rest || /\s$/.test(input)) return available.filter((c) => c.name === name && c.takesText);
-  return available.filter((c) => c.name.startsWith(name));
+  if (rest || /\s$/.test(input)) return available.filter((c) => namesOf(c).includes(name) && c.takesText);
+  return available.filter((c) => namesOf(c).some((n) => n.startsWith(name)));
+}
+
+/** The name the list shows for a command the input matched: its own, or else the alias being typed, as "/wt" shows "/wtf". */
+export function shownName(command: SlashCommand, input: string): string {
+  const { name } = parseCommand(input);
+  return namesOf(command).find((n) => n.startsWith(name)) ?? command.name;
 }

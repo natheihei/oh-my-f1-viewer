@@ -273,6 +273,8 @@ export interface OmfvApi {
     whatsNew(): Promise<void>;
     /** Opens the OMFV site in the browser. */
     about(): Promise<void>;
+    /** Opens one of the places `/help` offers in the browser. */
+    openHelp(link: import('./release').HelpLink): Promise<void>;
   };
   /** The renderer's small UI state, such as the volume, kept by main in the app's settings file (electron/settings.ts). */
   settings: {

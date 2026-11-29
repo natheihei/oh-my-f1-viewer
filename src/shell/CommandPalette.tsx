@@ -12,7 +12,7 @@ import { BackgroundPanel } from './BackgroundPanel';
 import { BuildOfferPrompt, type BuildOfferPromptHandle } from './BuildOfferPrompt';
 import { sendToAgent, stopTurn } from './agentFeed';
 import { leaveBuild, offerReason } from './buildMode';
-import { availableCommands, matchCommands, parseCommand, reportReadiness, SLASH_COMMANDS } from './commands';
+import { availableCommands, findCommand, matchCommands, parseCommand, reportReadiness, shownName } from './commands';
 import { landing } from './landingState';
 import { useLandingShown } from './Landing';
 import { useOnboarding } from './onboardingState';
@@ -399,15 +399,17 @@ export function CommandPalette() {
     setSelected(0);
     if (text.startsWith('/')) {
       const { name, rest } = parseCommand(text);
-      const command = SLASH_COMMANDS.find((c) => c.name === name) ?? (rest ? undefined : suggestions[selected]);
+      const command = findCommand(name) ?? (rest ? undefined : suggestions[selected]);
       if (command && (!rest || command.takesText)) {
-        palette.push('user', rest ? `${command.name} ${rest}` : command.name);
+        // The name used, as the list showed it: "/wtf" (or "/wt" picked from the list) stays "/wtf", though it runs /help.
+        const typed = shownName(command, text);
+        palette.push('user', rest ? `${typed} ${rest}` : typed);
         // Typed in full, since the list doesn't offer it without a session.
         if (!availableCommands().includes(command)) {
           palette.push('system', command.needsOpen ? 'No session is open.' : `${command.name} works on a session: open one first, like "last race".`);
         }
         else {
-          host.telemetry.track('command_used', { command: command.name as (typeof COMMANDS)[number] });
+          host.telemetry.track('command_used', { command: typed as (typeof COMMANDS)[number] });
           void command.run(rest);
         }
       } else {
@@ -488,6 +490,14 @@ export function CommandPalette() {
                     </button>
                   </>
                 ) : null}
+                {entry.links?.map((link) => (
+                  <Fragment key={link.label}>
+                    {' '}
+                    <button type="button" className="palette-action" data-testid="palette-link" onClick={link.run}>
+                      {link.label}
+                    </button>
+                  </Fragment>
+                ))}
               </span>
             </div>
             ),
@@ -553,11 +563,11 @@ export function CommandPalette() {
               className={`palette-suggestion ${i === selected ? 'palette-suggestion-active' : ''}`}
               onMouseDown={(e) => {
                 e.preventDefault();
-                inputRef.current?.setText(command.name);
+                inputRef.current?.setText(shownName(command, value));
                 inputRef.current?.focus();
               }}
             >
-              <span>{command.name}</span>
+              <span>{shownName(command, value)}</span>
               <span className="palette-suggestion-desc">
                 {command.description}
                 {command.warning ? (
@@ -600,7 +610,7 @@ export function CommandPalette() {
               else if (!alone && !building) palette.hide();
             } else if (e.key === 'Tab' && suggestions.length > 0) {
               e.preventDefault();
-              inputRef.current?.setText(suggestions[selected].name);
+              inputRef.current?.setText(shownName(suggestions[selected], value));
             } else if (e.key === 'ArrowDown' && suggestions.length > 0) {
               e.preventDefault();
               setSelected((selected + 1) % suggestions.length);

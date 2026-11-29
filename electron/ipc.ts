@@ -13,7 +13,7 @@ import { fetchLiveManifest, fetchLiveStreamBackfill, resolveLiveServerUrl } from
 import type { PictureResult } from '../shared/mods';
 import { circuitUrl } from './timingdb/circuit';
 import { localToUtc } from '../shared/feedTime';
-import { releaseName, RELEASES_URL, SITE_URL, type AppVersion } from '../shared/release';
+import { HELP_LINKS, releaseName, RELEASES_URL, SITE_URL, type AppVersion } from '../shared/release';
 import { installUpdate, updateState } from './updates';
 import { telemetry, track } from './telemetry';
 
@@ -293,6 +293,11 @@ export function setupIpc(databaseFile: string, mods: Mods): { refreshSchedule():
     return shell.openExternal(release ? `${RELEASES_URL}/tag/app-${release}` : RELEASES_URL);
   });
   handle('app:about', () => shell.openExternal(SITE_URL));
+  // Only the places /help names: the renderer says which, never the URL.
+  handle('app:open-help', (_e, link) => {
+    if (typeof link !== 'string' || !Object.hasOwn(HELP_LINKS, link)) throw new Error(`Unknown help link: ${String(link)}`);
+    return shell.openExternal(HELP_LINKS[link as keyof typeof HELP_LINKS]);
+  });
 
   // --- Settings: the renderer's small UI state, in the app's settings file ---
   handle('settings:ui', () => uiState());

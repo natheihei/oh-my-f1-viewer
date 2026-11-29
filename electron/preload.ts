@@ -49,6 +49,7 @@ const api: OmfvApi = {
     installUpdate: () => invoke('app:install-update'),
     whatsNew: () => invoke('app:whats-new'),
     about: () => invoke('app:about'),
+    openHelp: (link) => invoke('app:open-help', link),
   },
   settings: {
     ui: () => invoke('settings:ui'),

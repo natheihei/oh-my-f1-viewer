@@ -5,7 +5,7 @@ import type { SessionInfo } from '../../shared/api';
 vi.mock('shaka-player/dist/shaka-player.compiled-es2021', () => ({ default: {} }));
 vi.mock('gridstack', () => ({ GridStack: {} }));
 
-const { matchCommands, parseCommand, SLASH_COMMANDS } = await import('./commands');
+const { findCommand, matchCommands, parseCommand, shownName, SLASH_COMMANDS } = await import('./commands');
 const { layout } = await import('../layout/store');
 const { useSession } = await import('../data/session');
 const { useCountdown } = await import('../host/viewing');
@@ -27,7 +27,7 @@ describe('/ commands', () => {
   });
 
   it('matches by the start of the name', () => {
-    expect(names('/b')).toEqual(['/build']);
+    expect(names('/bui')).toEqual(['/build']);
     expect(names('/login')).toEqual(['/login-f1tv']);
     expect(names('hello')).toEqual([]);
     expect(names('/')).toHaveLength(SLASH_COMMANDS.length);
@@ -35,13 +35,26 @@ describe('/ commands', () => {
 
   it('leaves out the ones that work on a session until one is open', () => {
     useSession.setState({ session: null, channels: [] });
-    expect(names('/b')).toEqual([]);
+    expect(names('/bui')).toEqual([]);
     expect(names('/a')).toEqual(['/about']);
     expect(names('/build a controller')).toEqual([]);
     expect(names('/')).toEqual(SLASH_COMMANDS.filter((c) => !c.needsSession && !c.needsOpen).map((c) => c.name));
     expect(SLASH_COMMANDS.filter((c) => c.needsSession).map((c) => c.name)).toEqual(['/build', '/auto-layout']);
     openSession();
-    expect(names('/b')).toEqual(['/build']);
+    expect(names('/bui')).toEqual(['/build']);
+  });
+
+  it('matches /help by any of its names, and shows the one being typed', () => {
+    useSession.setState({ session: null, channels: [] });
+    for (const typed of ['/help', '/report', '/bug', '/feedback', '/wtf', '/wt', '/fee']) expect(names(typed)).toEqual(['/help']);
+    expect(names('/b')).toEqual(['/help']);
+    const help = SLASH_COMMANDS.find((c) => c.name === '/help')!;
+    expect(shownName(help, '/wt')).toBe('/wtf');
+    expect(shownName(help, '/rep')).toBe('/report');
+    expect(shownName(help, '/')).toBe('/help');
+    expect(findCommand('/wtf')).toBe(help);
+    expect(findCommand('/wt')).toBeUndefined();
+    expect(names('/wtf the video froze')).toEqual([]);
   });
 
   it('keeps matching a command that takes text once the text starts, and no other', () => {
@@ -128,9 +141,25 @@ describe('looking ahead for this session', () => {
 });
 
 describe('usage counts', () => {
-  it('may count every command by its name', async () => {
+  it('may count every command by each of its names', async () => {
     const { COMMANDS } = await import('../../shared/telemetry');
-    expect([...COMMANDS].sort()).toEqual(SLASH_COMMANDS.map((c) => c.name).sort());
+    expect([...COMMANDS].sort()).toEqual(SLASH_COMMANDS.flatMap((c) => [c.name, ...(c.aliases ?? [])]).sort());
+  });
+});
+
+describe('/help', () => {
+  beforeEach(() => usePalette.setState({ entries: [] }));
+
+  it('offers Discord, X and a GitHub issue, as buttons that stay', async () => {
+    const openHelp = vi.fn(async (_link: string) => {});
+    (globalThis as { window?: unknown }).window = { omfv: { app: { openHelp } } };
+    await SLASH_COMMANDS.find((c) => c.name === '/help')!.run('');
+    const line = usePalette.getState().entries.at(-1)!;
+    expect(line.role).toBe('system');
+    expect(line.links?.map((l) => l.label)).toEqual(['Open Discord', 'Check X', 'Open a GitHub issue']);
+    for (const l of line.links!) l.run();
+    line.links![0].run();
+    expect(openHelp.mock.calls.map(([link]) => link)).toEqual(['discord', 'x', 'issue', 'discord']);
   });
 });
 
