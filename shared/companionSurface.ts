@@ -95,6 +95,10 @@ export const COMMAND_SURFACE: Readonly<Record<string, CompanionSurfacePolicy>> =
     surface: 'desktop-only',
     reason: 'The OMFV site opens in the browser on your PC.',
   },
+  '/help': {
+    surface: 'desktop-only',
+    reason: 'Help and feedback links open in the browser on your PC.',
+  },
 };
 
 /**

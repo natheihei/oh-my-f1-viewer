@@ -148,6 +148,8 @@ function buildLive() {
     schedule: s.schedule,
     sessionData: s.sessionData,
     circuit: s.circuit,
+    sync: { open: false, kind: 'replay' as const, blocked: null, needed: false, mark: null, fallback: false },
+    syncStrip: { step: null as 'find' | 'adjust' | null, returnTo: null, startSec: null as number | null, nudgedSec: 0 },
     components: s.components,
     spec: s.spec,
     background: { style: 'none', settings: {} },
@@ -986,6 +988,14 @@ export const host = {
   data: {
     sql: ({ sql, params, asOf = 'playhead' }: { sql: string; params?: Array<string | number | null>; asOf?: 'playhead' | 'session' }) =>
       callRpc('data.sql', { sql, params, asOf }),
+  },
+  sync: {
+    begin: () => {},
+    mark: async () => {},
+    nudge: async (_args: { seconds: number }) => {},
+    done: () => {},
+    cancel: () => {},
+    remove: async () => {},
   },
 };
 

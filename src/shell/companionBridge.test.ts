@@ -249,6 +249,7 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
     expect(names).not.toContain('/reset-onboarding');
     expect(names).not.toContain('/whats-new');
     expect(names).not.toContain('/about');
+    expect(names).not.toContain('/help');
 
     const agentId = palette.pushFix('OpenAI token expired.', agentFix('connect'));
     const f1Id = palette.pushFix('F1 TV sign-in expired.', f1tvFix('expired'));
@@ -432,5 +433,12 @@ describe('companionBridge snapshots & security/spoiler invariants', () => {
     const last = usePalette.getState().entries.at(-1);
     expect(last?.role).toBe('system');
     expect(last?.text).toContain('/logout-f1tv runs on your PC');
+
+    // Aliases of desktop-only commands (e.g. `/wtf` -> `/help`) also report the desktop-only note instead of unknown command.
+    await executeCompanionRpc({ id: 'cmd-wtf', method: 'agent.send', args: { text: '/wtf' } });
+    const wtfEntry = usePalette.getState().entries.at(-1);
+    expect(wtfEntry?.role).toBe('system');
+    expect(wtfEntry?.text).toContain('/wtf runs on your PC');
+    expect(wtfEntry?.text).toContain('Help and feedback links open in the browser on your PC.');
   });
 });

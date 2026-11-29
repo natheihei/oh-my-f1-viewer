@@ -61,6 +61,7 @@ Each desktop capability belongs to one of three surfaces:
 | `/reset-onboarding` | `desktop-only` | Onboarding runs on your PC |
 | `/whats-new` | `desktop-only` | Release notes open in the browser on your PC |
 | `/about` | `desktop-only` | The OMFV site opens in the browser on your PC |
+| `/help` (`/report`, `/bug`, `/feedback`, `/wtf`) | `desktop-only` | Help and feedback links open in the browser on your PC |
 
 ### Desktop panels (`PANEL_SURFACE`)
 

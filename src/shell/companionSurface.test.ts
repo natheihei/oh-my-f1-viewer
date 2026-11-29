@@ -88,6 +88,7 @@ describe('shared/companionSurface policy', () => {
     expect(commandSurface('/reset-onboarding')).toBe('desktop-only');
     expect(commandSurface('/whats-new')).toBe('desktop-only');
     expect(commandSurface('/about')).toBe('desktop-only');
+    expect(commandSurface('/help')).toBe('desktop-only');
 
     // Case-insensitive and safe fallback for unknown commands
     expect(commandSurface(' /SETTINGS-AGENT ')).toBe('desktop-handoff');

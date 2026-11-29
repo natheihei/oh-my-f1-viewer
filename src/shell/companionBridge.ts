@@ -34,7 +34,7 @@ import type { COMMANDS } from '../../shared/telemetry';
 import { host, read, subscribeLive, tvStateOf } from '../host';
 import { sendToAgent, stopTurn } from './agentFeed';
 import { enterBuild, leaveBuild, stayInView, switchToBuild } from './buildMode';
-import { availableCommands, parseCommand, SLASH_COMMANDS } from './commands';
+import { availableCommands, findCommand, parseCommand, shownName } from './commands';
 import { goHome } from './home';
 import { lookAhead, sessionAllowed, useLookAhead } from './lookAhead';
 import { palette, usePalette, type PaletteEntry } from './palette';
@@ -279,18 +279,19 @@ async function handleCompanionSend(text: string, parts?: CompanionPromptPart[]):
 
   if (trimmed.startsWith('/')) {
     const { name, rest } = parseCommand(trimmed);
-    const command = SLASH_COMMANDS.find((c) => c.name === name);
+    const command = findCommand(name);
     if (command && (!rest || command.takesText)) {
-      palette.push('user', rest ? `${command.name} ${rest}` : command.name);
+      const typed = shownName(command, trimmed);
+      palette.push('user', rest ? `${typed} ${rest}` : typed);
       if (!availableCommands().includes(command)) {
         palette.push('system', command.needsOpen ? 'No session is open.' : `${command.name} works on a session: open one first, like "last race".`);
       } else {
         const policy = commandPolicy(command.name);
         if (policy.surface === 'desktop-only') {
-          palette.push('system', `${command.name} runs on your PC.${policy.reason ? ` ${policy.reason}` : ''}`);
+          palette.push('system', `${typed} runs on your PC.${policy.reason ? ` ${policy.reason}` : ''}`);
           return;
         }
-        host.telemetry.track('command_used', { command: command.name as (typeof COMMANDS)[number] });
+        host.telemetry.track('command_used', { command: typed as (typeof COMMANDS)[number] });
         if (policy.surface === 'desktop-handoff') {
           startDesktopHandoff({
             command: command.name,
