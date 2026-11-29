@@ -14,16 +14,18 @@ import path from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { MAIN_PROFILE, startElectron } from './platform.mjs';
+import { seedMarks, DEFAULT_RACE } from './starts.mjs';
 
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/track-check.mjs <screenshot-dir> [session key] [vite port] [cdp port]');
-const SESSION = String(process.argv[3] ?? 11412);
+const SESSION = String(process.argv[3] ?? DEFAULT_RACE.sessionKey);
 const PORT = Number(process.argv[4] ?? 5221);
 const CDP = Number(process.argv[5] ?? 9361);
 mkdirSync(outDir, { recursive: true });
 const scratch = process.env.OMFV_SCRATCH ?? tmpdir();
 const userData = mkdtempSync(path.join(scratch, 'omfv-track-'));
 for (const f of ['omfv-session.json', 'omfv-cookies.json']) copyFileSync(path.join(MAIN_PROFILE, f), path.join(userData, f));
+seedMarks(userData);
 
 const server = await createServer({ server: { port: PORT, strictPort: true }, cacheDir: path.join(userData, 'vite'), logLevel: 'error' });
 await server.listen();

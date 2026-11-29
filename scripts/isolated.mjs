@@ -9,6 +9,7 @@ import { createServer as netServer } from 'node:net';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { MAIN_PROFILE, ON_HYPRLAND, startElectron } from './platform.mjs';
+import { markStart, seedMarks, DEFAULT_RACE } from './starts.mjs';
 
 export { MAIN_PROFILE };
 
@@ -93,6 +94,8 @@ export function prepareProfile(dir, { agent = false, onboarding = false } = {}) 
     if (settings.agent) writeSettings(dir, { agent: settings.agent });
   }
   if (!onboarding) writeSettings(dir, { ui: { onboarded: true } });
+  // The starts of the replays the checks open, as if the viewer had marked them: a replay's data waits for one.
+  seedMarks(dir);
   return dir;
 }
 
@@ -241,35 +244,34 @@ async function mainProcess(port) {
 }
 
 /**
- * Opens a replay race, muted: the one with `sessionKey`, or the latest. Waits for its data, and for
+ * Opens a replay race, muted: the one with `sessionKey`, or DEFAULT_RACE (2026 Las Vegas). Marks its start (see starts.mjs), waits for its data, and for
  * telemetry and the circuit when asked. Returns its title, key, the video time of lights out and the roster.
  */
-export async function openRace(page, { sessionKey = null, year = 2026, telemetry = false } = {}) {
+export async function openRace(page, { sessionKey = null, year = DEFAULT_RACE.year, telemetry = false } = {}) {
+  sessionKey = String(sessionKey ?? DEFAULT_RACE.sessionKey);
   const opened = await page.evaluate(
     async ({ sessionKey, year }) => {
       const { host, read } = await import('/src/host/index.ts');
       if (!(await host.account.status()).f1tv.signedIn) return { error: 'F1 TV is not signed in in the main profile: sign in in the app, then run this again.' };
       host.audio.setVolume({ volume: 0 });
-      let start = null;
-      window.omfv.data.onStatus((status) => {
-        if (status.sessionStartSec != null) start = status.sessionStartSec;
-      });
       const events = (await host.catalog.events({ year })).filter((e) => e.endMs < Date.now() && !e.isTest).reverse();
       let race = null;
       for (const e of events) {
-        race = (await host.catalog.sessions({ pageId: e.pageId, year })).find((s) => s.type === 'race' && (sessionKey == null ? s.sessionKey != null : s.sessionKey === sessionKey));
+        race = (await host.catalog.sessions({ pageId: e.pageId, year })).find((s) => s.type === 'race' && String(s.sessionKey) === sessionKey);
         if (race) break;
       }
-      if (!race) return { error: sessionKey == null ? `No replay race in ${year}` : `No replay race with session key ${sessionKey} in ${year}` };
+      if (!race) return { error: `No replay race with session key ${sessionKey} in ${year}` };
       await host.session.open({ contentId: race.contentId, title: race.title });
       const deadline = Date.now() + 120_000;
-      while (Date.now() < deadline && read().sessionData.state !== 'ready') await new Promise((r) => setTimeout(r, 500));
+      while (Date.now() < deadline && !['ready', 'waiting', 'failed', 'unsupported'].includes(read().sessionData.state)) await new Promise((r) => setTimeout(r, 500));
       const data = read().sessionData;
-      return { title: race.title, sessionKey: race.sessionKey, state: data.state, start, drivers: data.drivers?.map((d) => d.driver_number) ?? [] };
+      return { title: race.title, sessionKey: race.sessionKey, contentId: race.contentId, state: data.state, drivers: data.drivers?.map((d) => d.driver_number) ?? [] };
     },
     { sessionKey, year },
   );
-  if (opened.error || opened.state !== 'ready') throw new Error(opened.error ?? `Session data is ${opened.state}`);
+  if (opened.error) throw new Error(opened.error);
+  // A replay waits for the viewer's mark of the start: this marks it from KNOWN_STARTS, as SYNC ± would.
+  opened.start = await markStart(page, opened.contentId);
   if (telemetry) {
     const state = await page.evaluate(async () => {
       const { read } = await import('/src/host/index.ts');

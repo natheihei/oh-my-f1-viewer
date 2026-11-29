@@ -121,11 +121,11 @@ describe('frame messages', () => {
   });
 
   it("says when the data isn't lined up with the video yet, with the why on hover", () => {
-    const waiting = { state: 'waiting', reason: 'Not lined up with the video yet', detail: "MultiViewer hasn't published…" } as unknown as SessionDataView;
+    const waiting = { state: 'waiting', reason: 'Not lined up with the video yet', detail: 'Mark the start with SYNC ±…' } as unknown as SessionDataView;
     expect(dataMessage(waiting, ['timing'])).toBe('Not lined up with the video yet');
     // Even a chart that needs nothing in particular waits: what it would read isn't placed.
     expect(dataMessage(waiting, [])).toBe('Not lined up with the video yet');
-    expect(dataDetail(waiting)).toBe("MultiViewer hasn't published…");
+    expect(dataDetail(waiting)).toBe('Mark the start with SYNC ±…');
     expect(dataDetail(datasets('complete'))).toBeNull();
   });
 

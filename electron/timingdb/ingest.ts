@@ -208,7 +208,7 @@ const LIVE_REPLAY_BATCH_MESSAGES = 1_000;
 
 /**
  * Builds a `FeedClock` from live / static backfill capture messages stored in `t_live_messages`, so a full
- * capture can line up with a VOD replay using MultiViewer's curated `session_start` just like an archive.
+ * capture can line up with a VOD replay using the viewer's mark of the start just like an archive.
  *
  * Requires an observed non-snapshot `ExtrapolatedClock` transition (`Extrapolating: false -> true`),
  * anchored on `visible_from` (consistent with `feedBaseUtc`). Late-started captures whose first

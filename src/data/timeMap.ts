@@ -3,11 +3,11 @@
  * session type from F1 TV's catalog:
  *   1. Real DASH UTC wall clock (`wallClockMs`) — carried by live/DVR dynamic streams whose
  *      `video.currentTime` counts from `availabilityStartTime` (not VOD 0s). Accurate to 7.6-8.0s
- *      ahead of the picture (`liveLeadMs` from MultiViewer once published, else `LIVE_FRAME_LEAD_MS`).
- *      Must outrank curated VOD `session_start` so a live/DVR stream never applies a VOD offset to
- *      an availabilityStartTime-based `currentTime`.
- *   2. Curated MultiViewer `session_start` + feed `clock` — exact (< 0.5s) for VOD replays (whose
- *      DASH manifests carry no UTC wall clock), working for official archives and full static backfill
+ *      ahead of the picture (`liveLeadMs` from the viewer's live mark, else `LIVE_FRAME_LEAD_MS`).
+ *      Must outrank a replay mark so a live/DVR stream never applies a VOD offset to an
+ *      availabilityStartTime-based `currentTime`.
+ *   2. The viewer's mark of the start on a VOD replay (whose DASH manifests carry no UTC wall clock) +
+ *      feed `clock`: as exact as the frame they marked, for official archives and full static backfill
  *      captures alike.
  *   3. Otherwise wait: briefly (`awaiting-video`) while the video has not loaded media yet, or
  *      `no-anchor` / `no-feed-clock` once a loaded video proves it carries no UTC wall clock.
@@ -15,9 +15,9 @@
 import type { FeedClock } from '../../shared/feedTime';
 
 /**
- * How far a live stream's frame time runs ahead of the picture when MultiViewer hasn't published the session's
- * own lead. The picture reached the start 7.6-8.0s after its frame time said so at Las Vegas FP2 2026, by the
- * countdown on screen, and MultiViewer's leads for nine practice and qualifying sessions in 2026 were 7.4-7.8s.
+ * How far a live stream's frame time runs ahead of the picture when the viewer hasn't marked the start. The picture
+ * reached the start 7.6-8.0s after its frame time said so at Las Vegas FP2 2026, by the countdown on screen, and
+ * MultiViewer's published leads for nine practice and qualifying sessions in 2026 were 7.4-7.8s.
  */
 export const LIVE_FRAME_LEAD_MS = 7_600;
 
@@ -25,7 +25,7 @@ export interface TimeMap {
   feedBaseUtc: number | null;
   /** feed offset = video seconds * 1000 + leadInMs. */
   leadInMs: number;
-  /** leadInMs comes from MultiViewer's curated sync data, so a replay's frames can be placed. */
+  /** leadInMs comes from the viewer's mark of the start, so a replay's frames can be placed. */
   curated: boolean;
   durationMs: number;
 }
@@ -34,7 +34,7 @@ export interface TimeMap {
 export type Unplaced =
   /** The video stream hasn't loaded media yet, so we don't know yet whether it carries a UTC wall clock. */
   | 'awaiting-video'
-  /** Loaded video carries no UTC wall clock and MultiViewer hasn't published `session_start` yet. */
+  /** Loaded video carries no UTC wall clock and the viewer hasn't marked the start. */
   | 'no-anchor'
   /** Loaded video carries no UTC wall clock and the feed carries no time anchor. */
   | 'no-feed-clock';
@@ -54,7 +54,7 @@ export function videoToFeedOffset(map: TimeMap, timeSec: number): number {
 
 /**
  * The frame on screen on the database's clock, or why it can't be placed:
- * real DASH wall clock (`wallClockMs`) first for live/DVR streams, then curated MultiViewer anchor
+ * real DASH wall clock (`wallClockMs`) first for live/DVR streams, then the viewer's mark of the start
  * for VOD replays, else waiting.
  */
 export function playheadOf(

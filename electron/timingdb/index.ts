@@ -35,7 +35,6 @@ import {
 import { LIVE_FEEDS, TELEMETRY_FEEDS, TIMING_FEEDS, type SessionMeta } from './processors';
 import { parseResults, parseStartingGrid, resultPages } from './results';
 import { fromSeasonIndex, fromUpcoming, mergeSchedule } from './schedule';
-import { anchorComplete, liveLeadMs, startedAt, type SyncAnchor } from './sync';
 import type { WorkerOperations } from './worker';
 
 /** What the database needs from the rest of the main process. */
@@ -44,8 +43,6 @@ export interface TimingDbDeps {
   /** A feed's text, or null when the archive doesn't have it. Throws if it couldn't be fetched. */
   fetchFeed(sessionPath: string, feed: string): Promise<string | null>;
   fetchSeasonIndex(year: number): Promise<unknown>;
-  /** MultiViewer's anchor between the session and its video, or null when it has none yet. */
-  fetchSync(meetingKey: number, sessionKey: number): Promise<SyncAnchor | null>;
   /** Connects to F1's live feed. Problems arrive through `onStatus`. */
   connectLive(feeds: readonly string[], onRecord: (record: LiveRecord) => void, onStatus: (status: string) => void): void;
   disconnectLive(): void;
@@ -82,8 +79,6 @@ const BACKFILL_ANCHOR_WAIT_MS = 1_500;
 const BACKFILL_POLL_MS = 10_000;
 /** Maximum backoff interval when manifest is 404 or unreachable. */
 const BACKFILL_MAX_BACKOFF_MS = 60_000;
-/** How often to ask MultiViewer again while a session's anchor isn't published. */
-const ANCHOR_RETRY_MS = 5 * 60_000;
 /** How often to look for a replay's archive again while F1 hasn't published it. */
 const ARCHIVE_RETRY_MS = 5 * 60_000;
 
@@ -145,14 +140,9 @@ export class TimingDb {
   private generation = 0;
   /** Bumped when a replay fallback is cancelled (e.g. upgraded to official archive — M4). */
   private fallbackGeneration = 0;
-  /** The open session's anchor to its video, from MultiViewer. */
-  private anchor: SyncAnchor | null = null;
-  private anchorTimer: ReturnType<typeof setTimeout> | null = null;
   /** Looks for the open replay's archive again, while F1 hasn't published it. */
   private archiveTimer: ReturnType<typeof setTimeout> | null = null;
-  /** When the live session's clock first started, by the feed. */
-  private liveStartedUtc: number | null = null;
-  /** The session the last `ready` status was for: a newly published anchor is only sent after it. */
+  /** The session the last `ready` status was for: a mark saved since is only sent again after it. */
   private readyKey: number | null = null;
   private live: LiveSessionState | null = null;
   /** The open session's video, which the viewer's marks of the start belong to. Null without one. */
@@ -240,8 +230,6 @@ export class TimingDb {
   private async status(sessionKey: number, state: DataStatus['state'], reason: string | null = null): Promise<void> {
     const { coverage, clock, tables, marks } = await this.call('status', sessionKey, this.contentId);
     if (state === 'ready') this.readyKey = sessionKey;
-    const sessionStartSec = this.anchor?.sessionStartSec ?? null;
-    const lead = this.liveStartedUtc !== null ? liveLeadMs(this.anchor?.sessionStartPdtMs ?? null, this.liveStartedUtc) : null;
     const backfill = this.live?.meta?.sessionKey === sessionKey ? this.live.backfill : null;
     this.deps.send('data:status', {
       sessionKey,
@@ -249,8 +237,6 @@ export class TimingDb {
       reason,
       coverage,
       clock,
-      sessionStartSec,
-      liveLeadMs: lead,
       marks,
       tables,
       ...(backfill ? { backfill } : {}),
@@ -258,7 +244,7 @@ export class TimingDb {
   }
 
   private refuse(state: 'unsupported' | 'failed', reason: string): void {
-    this.deps.send('data:status', { sessionKey: null, state, reason, coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, marks: [], tables: null } satisfies DataStatus);
+    this.deps.send('data:status', { sessionKey: null, state, reason, coverage: null, clock: null, marks: [], tables: null } satisfies DataStatus);
   }
 
   /** Called when a session opens. Replies at once, and reports progress through `data:status`. */
@@ -267,7 +253,7 @@ export class TimingDb {
     this.contentId = contentId;
     this.fallbackGeneration++;
     this.endLive();
-    this.resetAnchor();
+    this.resetSession();
     const year = query.year ?? new Date().getUTCFullYear();
     this.circuit = { generation, query, year, started: false };
     this.sendCircuit(query, { state: 'loading' });
@@ -288,38 +274,16 @@ export class TimingDb {
     this.fallbackGeneration++;
     this.circuit = null;
     this.endLive();
-    this.resetAnchor();
+    this.resetSession();
   }
 
-  // --- Lining up with the video ---
-
-  private resetAnchor(): void {
-    if (this.anchorTimer) clearTimeout(this.anchorTimer);
-    this.anchorTimer = null;
+  private resetSession(): void {
     if (this.archiveTimer) clearTimeout(this.archiveTimer);
     this.archiveTimer = null;
-    this.anchor = null;
-    this.liveStartedUtc = null;
     this.readyKey = null;
   }
 
-  /**
-   * Asks MultiViewer for the session's anchor, and again every few minutes until it has what this needs: it
-   * publishes some time after a session. Sends the status again when the anchor changes after `ready`.
-   */
-  private async fetchAnchor(meta: SessionMeta, generation: number, live: boolean): Promise<void> {
-    if (this.anchorTimer) clearTimeout(this.anchorTimer);
-    this.anchorTimer = null;
-    const anchor = await this.deps.fetchSync(meta.meetingKey, meta.sessionKey).catch(() => null);
-    if (generation !== this.generation) return;
-    if (anchor && JSON.stringify(anchor) !== JSON.stringify(this.anchor)) {
-      this.anchor = anchor;
-      if (this.readyKey === meta.sessionKey) await this.status(meta.sessionKey, 'ready');
-    }
-    if (generation === this.generation && !anchorComplete(this.anchor, live)) {
-      this.anchorTimer = setTimeout(() => void this.fetchAnchor(meta, generation, live), ANCHOR_RETRY_MS);
-    }
-  }
+  // --- Lining up with the video ---
 
   /**
    * Saves the viewer's mark of the start on the open session's video, or removes that kind of mark with null, then
@@ -439,8 +403,6 @@ export class TimingDb {
       if (!servingFallback) this.refuse('failed', coverage.datasets.timing.reason ?? 'The session data could not be loaded.');
       return;
     }
-    await this.fetchAnchor(meta, generation, false);
-    if (stale()) return;
     await this.status(meta.sessionKey, 'ready');
 
     if (!(await this.call('isComplete', meta.sessionKey, 'results'))) await this.fetchResults(meta, year, found.name ?? query.sessionName ?? '');
@@ -457,8 +419,8 @@ export class TimingDb {
 
   /**
    * Serves a captured session from R2/static chunks while F1's official static archive is still
-   * unpublished. Derives `FeedClock` from an observed `ExtrapolatedClock` transition so
-   * MultiViewer's `session_start` lines up with VOD playback, and streams telemetry in the background.
+   * unpublished. Derives `FeedClock` from an observed `ExtrapolatedClock` transition so the viewer's
+   * mark of the start lines up with VOD playback, and streams telemetry in the background.
    */
   private async openReplayFallback(meta: SessionMeta, manifest: LiveBackfillManifest, generation: number): Promise<boolean> {
     const fallbackGen = ++this.fallbackGeneration;
@@ -482,7 +444,6 @@ export class TimingDb {
     if (timingBackfill.records.length === 0 && timingAfterMs === null) return false;
     if (timingBackfill.records.length > 0) {
       const info = backfillMetadata(timingBackfill.records);
-      if (info.startedUtc !== null && this.liveStartedUtc === null) this.liveStartedUtc = info.startedUtc;
       if (info.circuitKey !== null) this.startCircuit(generation, info.circuitKey);
     }
 
@@ -491,8 +452,6 @@ export class TimingDb {
     await this.call('liveBegin', meta, backfillData);
     if (stale()) return false;
 
-    await this.fetchAnchor(meta, generation, false);
-    if (stale()) return false;
     await this.status(meta.sessionKey, 'ready');
 
     if (manifest.hasTelemetry && this.deps.fetchLiveStreamBackfill) {
@@ -583,7 +542,7 @@ export class TimingDb {
     };
     this.live = session;
     session.timer = setInterval(() => void this.flushLive(), LIVE_FLUSH_MS);
-    this.deps.send('data:status', { sessionKey: null, state: 'loading', reason: null, coverage: null, clock: null, sessionStartSec: null, liveLeadMs: null, marks: [], tables: null } satisfies DataStatus);
+    this.deps.send('data:status', { sessionKey: null, state: 'loading', reason: null, coverage: null, clock: null, marks: [], tables: null } satisfies DataStatus);
     this.deps.connectLive(LIVE_FEEDS, (record) => this.liveRecord(record), (status) => this.liveConnection(status));
     const found = await this.deps.resolveSession(year, query).catch(() => null);
     if (this.live !== session) return;
@@ -647,7 +606,6 @@ export class TimingDb {
     await this.status(meta.sessionKey, 'ready');
     if (this.live !== session) return;
     void this.flushLive();
-    void this.fetchAnchor(meta, session.generation, true);
 
     if (backfillEnabled) {
       void this.runLiveBackfillLoop(session, meta, { timingAfterMs, telemetryAfterMs });
@@ -772,7 +730,6 @@ export class TimingDb {
           const shiftedGaps = shiftGaps(timingSnap.meta.gaps, -clockOffsetMs);
           if (shiftedRecords.length > 0 || shiftedGaps.length > 0) {
             const info = backfillMetadata(shiftedRecords);
-            if (info.startedUtc !== null && this.liveStartedUtc === null) this.liveStartedUtc = info.startedUtc;
             if (info.circuitKey !== null) this.startCircuit(session.generation, info.circuitKey);
             const merged = await this.call('liveMergeTimingBackfill', shiftedRecords, shiftedGaps).catch((e: Error) => {
               console.warn('[timingdb] live timing backfill merge failed:', e.message);
@@ -951,12 +908,6 @@ export class TimingDb {
       const notify = session.onFirstDirect;
       session.onFirstDirect = null;
       notify();
-    }
-    if (record.topic === 'SessionData' && this.liveStartedUtc === null) {
-      this.liveStartedUtc = startedAt(record.data);
-      if (this.liveStartedUtc !== null && this.anchor?.sessionStartPdtMs != null && session.meta && session.ready) {
-        void this.status(session.meta.sessionKey, 'ready');
-      }
     }
     // The catalog doesn't always know a live session's keys, nor the schedule its circuit, but the feed's own details do.
     if (record.topic === 'SessionInfo') {

@@ -10,7 +10,7 @@ and [RELEASE.md](RELEASE.md#install-it) how to install a release.
 | `Ctrl+K` | Show or hide the palette, with its history. `Cmd+K` works too. From elsewhere in the app it brings you to the palette, even one still showing. It also hides itself 3 seconds after you move elsewhere (or at once on a second click outside once it has lost focus), and Esc in it hides it. The chevron on its top edge folds it to its input row, see-through, and a click on that unfolds it. Folded over a session, it shows a tip every 20 seconds in place of its placeholder, from the list in `src/shell/tips.ts`; on the landing page it keeps the placeholder. Click the key written at the end of the input row and press another to change it; Backspace there goes back to `Ctrl+K` |
 | `Space` | Play or pause, when the palette isn't focused |
 | `←` `→` | Back or forward 10s |
-| SYNC ± beside the timeline | Line the data up with the video by hand: "Mark the start manually" opens the sync strip, and "Remove manual mark" shows when there's a placing of OMFV's own to go back to. In the strip, `←` `→` step the paused video a second, `⇧←` `⇧→` a frame, `Enter` marks lights out (or the green light), and `Esc` goes back. Once marked, the same keys nudge the mark, a second or `⇧` a tenth, and `Enter` is Done |
+| SYNC ± beside the timeline | Line the data up with the video by hand: "Mark the start manually" opens the sync strip, and "Remove manual mark" shows on a live or DVR video, going back to the default lead. In the strip, `←` `→` step the paused video a second, `⇧←` `⇧→` a frame, `Enter` marks lights out (or the green light), and `Esc` goes back. Once marked, the same keys nudge the mark, a second or `⇧` a tenth, and `Enter` is Done |
 | `/login-f1tv` | Sign in to F1 TV (`/logout-f1tv` to sign out) |
 | `/settings-agent` | Connect the agent's provider, and choose its model and thinking level. Advanced sets up others by hand, such as a local model |
 | `/reset-onboarding` | Show the steps to get started again |
@@ -42,6 +42,11 @@ the F1 TV sign-in and, when it needs the agent, of the agent's sign-in and setti
 run refreshed is written back, so the original stays valid ([scripts/isolated.mjs](../scripts/isolated.mjs)). On Hyprland the
 check's window opens on workspace 3 without taking focus; elsewhere, macOS included, it opens as an ordinary window in front
 ([scripts/platform.mjs](../scripts/platform.mjs)).
+
+A replay's data waits for the viewer's mark of the start, and a fresh profile has none. So the checks open the 2026 Las Vegas race unless
+told otherwise (`DEFAULT_RACE` in [scripts/starts.mjs](../scripts/starts.mjs)), each check's profile starts with the marks listed there
+written into its session database, and a check that needs one marks it as SYNC ± would. Another race works once its start is listed: one
+that isn't stops and says to mark it in the app and add it there.
 
 ```bash
 node scripts/layout-check.mjs

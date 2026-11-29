@@ -1,7 +1,7 @@
 /**
  * Lining the session's data up with its video by hand. The viewer opens the sync strip from SYNC ± beside the
  * timeline, or from a chart waiting on it, steps the video to the start (lights out, or the green light) and marks
- * it, then nudges the mark if it's off. The mark wins over anything fetched and is kept per video in the session
+ * it, then nudges the mark if it's off. The mark is all that places a replay, and is kept per video in the session
  * database: see `sessionSync` in data/sessionData.ts for what it does to the data.
  *
  * Not an agent tool: the agent can't see the picture, so it can only point the viewer here.

@@ -155,21 +155,18 @@ The database knows nothing about video. Three things connect them:
 | **Which driver** | An onboard feed's `Channel.number` is `driver_number` | No code needed yet: any consumer can join on it |
 
 The moment is the hard one, because neither timeline starts at the race start. The video always plays, and the data waits until the frame
-can be placed to within a second or so. The viewer can mark the start themselves (see "The viewer's mark" below), and that wins over anything
-fetched. MultiViewer's sync API (`api.multiviewer.app/api/v1/meetings/{meeting}/sessions/{session}`) gave two anchors, some time after the
-session ends, but it now refuses anonymous requests. The main process still asks every 5 minutes while a session is open without them:
+can be placed to within a second or so. The viewer marks the start themselves (see "The viewer's mark" below). MultiViewer's sync API
+(`api.multiviewer.app/api/v1/meetings/{meeting}/sessions/{session}`) used to give the start some time after a session ended, as
+`session_start` (a replay's video second of lights out or green) and `session_start_pdt` (the live stream's frame time then). It answers
+anonymous requests with 401 since November 2026, and OMFV no longer asks it. Its circuit API, for the outline, corners and pit loss, still answers.
 
-- `session_start`: the replay's video second of lights out (or green).
-- `session_start_pdt`: the live stream's frame time, its program date time, at that moment.
-
-**A replay** is placed by the viewer's mark, or `session_start`. The feed's `ExtrapolatedClock` shows the offset where the session clock starts, so
-`feed offset = video seconds * 1000 + (clock start offset - session_start * 1000)`. Without it, `sessionData` is `waiting`. A replay's video has no
-wall clock, and the scheduled start is only good to about a minute, so neither is used.
+**A replay** is placed by the viewer's mark, the video second of the start. The feed's `ExtrapolatedClock` shows the offset where the session clock
+starts, so `feed offset = video seconds * 1000 + (clock start offset - mark seconds * 1000)`. Without a mark, `sessionData` is `waiting`. A
+replay's video has no wall clock, and the scheduled start is only good to about a minute, so neither is used.
 
 **Live**, rows are compared by `visible_from`, their arrival time, with the stream's wall clock less how far that runs ahead of the picture.
-F1 TV's live video runs tens of seconds behind the feed, so rows wait for it. The lead is the viewer's mark, else `session_start_pdt` less when the
-feed's `SessionData` says the session started, else 7.6s (`LIVE_FRAME_LEAD_MS`). A lead outside 3-15s is refused: a race's
-`session_start` is lights out, which isn't when its session status says it started.
+F1 TV's live video runs tens of seconds behind the feed, so rows wait for it. The lead is the viewer's mark, else 7.6s (`LIVE_FRAME_LEAD_MS`),
+from the measurements below.
 
 | Session | Feed start | Frame time at the start | Lead | Source |
 | --- | --- | --- | --- | --- |
@@ -178,7 +175,7 @@ feed's `SessionData` says the session started, else 7.6s (`LIVE_FRAME_LEAD_MS`).
 | Las Vegas Grand Prix 2026, lap 25 beginning | 04:48:20.668 | 04:48:28.0-28.2 | 7.4-7.6s | The live picture: the broadcast's lap counter changed between two shots 0.2s apart |
 | 9 practice and qualifying sessions, 2026 | The scheduled start | `session_start_pdt` | 7.45-7.74s | MultiViewer, assuming each started on time as FP1 and FP2 did |
 
-MultiViewer's `live_timing_sync_delay`, 5.5s for every F1 session and set days ahead, isn't this lead, and isn't used. With no wall clock, or
+MultiViewer's `live_timing_sync_delay`, 5.5s for every F1 session and set days ahead, wasn't this lead, and wasn't used. With no wall clock, or
 before the video reaches when the capture began, `sessionData` is `waiting` too.
 
 While it waits, nothing is visible and SQL at the playhead fails with the reason. `asOf: 'session'` still reads. Charts show `reason`, with
@@ -190,15 +187,16 @@ The viewer marks the start from SYNC ± beside the timeline (see ARCHITECTURE.md
 `ExtrapolatedClock` starts running, `clockStartOffsetMs`, so it can't be made while the feed doesn't say: before a live session's clock starts,
 or on a session whose feed never has. Its kind follows the video, not the catalog: a video with a frame time takes a `live` mark, the frame
 time at the mark less `feedBaseUtc + clockStartOffsetMs`, which is the lead. One without takes a `replay` mark, the video millisecond of the
-mark, which is `session_start`. A nudge adds to either: later in the video is positive.
+mark. A nudge adds to either: later in the video is positive. Removing a `live` mark goes back to the 7.6s lead; a `replay` mark has nothing
+to go back to, so SYNC ± only offers to remove one on a video with a frame time.
 
 Marks are kept in `video_marks`, keyed by session, F1 TV content id and kind, since a re-uploaded replay can have a different lead-in. The table
 isn't named `t_…`, so a schema change, which drops every cached table, keeps it: a mark is the viewer's own work, not a copy of F1's. Each
 `data:status` carries the open video's `marks`, and `data:mark` saves or removes one and sends the status again. The renderer applies a mark
 at once and keeps it while statuses sent before it was saved arrive.
 
-All streams share one clock, kept in step by the sync engine, so one playhead serves every tile. The sync API's per-channel offsets (`channelDiffs`) aren't used. The link also runs the other way: `host.playback.seekToDate` turns a row's time into a video position, through
-`videoTimeOf` in `timeMap.ts`. A curated replay inverts the map exactly. A live session moves by the difference from the frame on screen. The
+All streams share one clock, kept in step by the sync engine, so one playhead serves every tile. Per-channel offsets aren't applied. The link also runs the other way: `host.playback.seekToDate` turns a row's time into a video position, through
+`videoTimeOf` in `timeMap.ts`. A marked replay inverts the map exactly. A live session moves by the difference from the frame on screen. The
 agent's `seek_to` uses it. `scripts/seek-check.mjs` checked it on a replay with curated sync data; on Las Vegas FP2 live it landed within 0.5s of the frame asked for, 1 and 5 minutes back.
 
 A session F1 TV lists without keys falls back to matching by name and type, which could find the wrong session. See "Known limits".
@@ -264,11 +262,10 @@ That race took about 7 seconds to ingest in full, with 1.5 million telemetry row
   race, a lap count stamped by F1 at one moment arrived 2.2s later and showed 2.4s after the broadcast's own counter changed. Never before.
 - **A restart mid-session leaves a gap.** The tables rebuild from the kept messages, and the time the app was closed is in `coverage.gaps`
   (27.2s recorded for 27s closed, on the race). A renderer that reloads without closing the session leaves the capture running, with no gap.
-- **Live data is placed by a measured lead until MultiViewer publishes the session's own.** The video's wall clock (`getPlayheadTimeAsDate`) runs
-  7.6-8.0s ahead of the picture (see "Linking to the video"), and the playhead takes 7.6s off it. MultiViewer's exact lead hadn't been published
-  5 minutes into FP2, and FP1's was there an hour after it ended, so live it's usually the default.
-- **A replay waits for the viewer's mark.** MultiViewer published `session_start` about an hour after FP1 ended at Las Vegas, and FP2's still wasn't
-  there an hour after it ended. Its API now refuses anonymous requests, so a replay's data stays hidden until the viewer marks the start.
+- **Live data is placed by a measured lead unless the viewer marks the start.** The video's wall clock (`getPlayheadTimeAsDate`) runs
+  7.6-8.0s ahead of the picture (see "Linking to the video"), and the playhead takes 7.6s off it.
+- **A replay waits for the viewer's mark.** Nothing else places a replay's video, so its data stays hidden until the viewer marks the start
+  once. The mark is kept, so the next open draws at once.
 - **A race started behind the safety car has no lights out.** The mark is meant for the moment the feed's clock starts, and it isn't yet known
   when that is on such a start. The strip still says lights out for every race.
 - **A replay waits for F1's archive too.** F1 lists a session in its season index before it publishes the files, with no `Path`: FP2 was listed

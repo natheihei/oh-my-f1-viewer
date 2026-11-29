@@ -2,11 +2,12 @@
 // landed. On a live session when there is one, where going back passes the start of the capture and the timing data
 // waits; otherwise on a replay race. Needs both sign-ins. Prints tool calls and replies, with no race information asked for.
 // Usage: node scripts/move-check.mjs
-//   OMFV_YEAR and OMFV_EVENT pick the replay race (2025, mexic).
+//   OMFV_YEAR and OMFV_EVENT pick the replay race (2026, las vegas).
 import { startApp, typeInPalette } from './harness.mjs';
+import { DEFAULT_RACE } from './starts.mjs';
 
-const YEAR = Number(process.env.OMFV_YEAR ?? 2025);
-const EVENT = process.env.OMFV_EVENT ?? 'mexic';
+const YEAR = Number(process.env.OMFV_YEAR ?? DEFAULT_RACE.year);
+const EVENT = process.env.OMFV_EVENT ?? DEFAULT_RACE.name;
 
 const { page, stop } = await startApp(5189);
 process.on('uncaughtException', async (e) => {

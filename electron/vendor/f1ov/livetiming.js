@@ -489,63 +489,6 @@ function loadSession(sessionPath, feeds) {
   });
 }
 
-// Public, no-auth sync API: the video-to-timing anchor (`session_start`, seconds) + per-channel
-// camera diffs, so the timing lines up with the video without the user hand-aligning it.
-// `session_start_pdt` is the stream's frame time (its program date time) at that moment: 7.4-7.8s after
-// the feed's own start on every 2026 session checked, and the picture agreed on FP2 at Las Vegas. Both are
-// published some time after the session, not while it's live.
-const SYNC_API_BASE = 'https://api.multiviewer.app/api/v1';
-
-function curlGetText(url, extraHeaders = {}) {
-  return new Promise((resolve, reject) => {
-    const args = ['-s', '-S', '--compressed', '--max-time', '20', '-w', '\\n%{http_code}',
-      '-H', 'User-Agent: oh-my-f1-viewer', '-H', 'Accept: application/json'];
-    for (const [k, v] of Object.entries(extraHeaders)) args.push('-H', `${k}: ${v}`);
-    args.push(url);
-    execFile(WIN_CURL, args, { maxBuffer: 32 * 1024 * 1024, windowsHide: true, timeout: 25000 }, (err, stdout) => {
-      if (err) return reject(new Error(`curl ${url} failed: ${err.message}`));
-      const nl = stdout.lastIndexOf('\n');
-      const code = Number(stdout.slice(nl + 1).trim());
-      if (code < 200 || code >= 300) return reject(new Error(`GET ${url} → HTTP ${code}`));
-      resolve(stdout.slice(0, nl));
-    });
-  });
-}
-
-async function httpGetText(url, extraHeaders = {}) {
-  if (USE_CURL) return curlGetText(url, extraHeaders); // curl.exe is VPN-split-tunnelled; reaches it directly
-  const res = await undiciFetch(url, { headers: { 'User-Agent': 'oh-my-f1-viewer', Accept: 'application/json', ...extraHeaders }, signal: AbortSignal.timeout(20000) });
-  if (!res.ok) throw new Error(`GET ${url} → HTTP ${res.status}`);
-  return res.text();
-}
-
-/**
- * Fetch the curated sync record for a session. Returns the video-to-timing offset in seconds, the
- * stream's frame time at it, and per-channel diffs, or null if the session isn't synced / the request fails.
- * @returns {{sessionStartSec:number, sessionStartPdtMs:number|null,
- * channelDiffs:Record<string,{diff:number,diffV2:number}>, contentId:string|null}|null}
- */
-async function fetchSyncData(meetingKey, sessionKey) {
-  // Both keys go into the URL path of a third-party API: digits only.
-  if (!/^\d{1,9}$/.test(String(meetingKey)) || !/^\d{1,9}$/.test(String(sessionKey))) return null;
-  try {
-    const txt = await httpGetText(`${SYNC_API_BASE}/meetings/${meetingKey}/sessions/${sessionKey}`);
-    const j = JSON.parse(stripBom(txt));
-    const start = j && j.session_start != null ? parseFloat(j.session_start) : NaN;
-    if (!Number.isFinite(start)) return null;
-    const offs = j.sync_offsets && Array.isArray(j.sync_offsets.sync_offsets) ? j.sync_offsets.sync_offsets : [];
-    const channelDiffs = {};
-    for (const o of offs) {
-      const cid = o && o.streamData && o.streamData.channelId;
-      if (cid != null) channelDiffs[cid] = { diff: Number(o.diff) || 0, diffV2: Number(o.diffV2) || 0 };
-    }
-    const pdt = j.session_start_pdt ? Date.parse(j.session_start_pdt) : NaN;
-    return { sessionStartSec: start, sessionStartPdtMs: Number.isFinite(pdt) ? pdt : null, channelDiffs, contentId: j.f1tv_content_id || null };
-  } catch (_) {
-    return null;
-  }
-}
-
 // SignalR Core uses an ALB affinity cookie, a negotiate request, and a WebSocket handshake.
 // The socket runs in Electron, so application-based VPN split tunneling may not bypass its WAF.
 // Each of them carries the F1 TV token when signed in (archiveHeaders): without it, Subscribe leaves out
@@ -719,7 +662,6 @@ module.exports = {
   clearCache,
   safeArchivePath,
   setCacheDir,
-  fetchSyncData,
   fetchTeamRadioClip,
   STATIC_BASE,
   COMPRESSED_FEEDS,

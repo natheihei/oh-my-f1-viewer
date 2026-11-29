@@ -268,16 +268,9 @@ export interface DataStatus {
   coverage: SessionCoverage | null;
   /** Where the feed's timeline sits, for placing a replay's video frames on it. */
   clock: FeedClock | null;
-  /** The video second of lights out or green on a replay, from MultiViewer's sync data. Null until it has one. */
-  sessionStartSec: number | null;
   /**
-   * Live only: how far the stream's frame time runs ahead of the feed, from MultiViewer's frame time at the
-   * session's start. Null until it's published, which is usually after the session: a default stands in.
-   */
-  liveLeadMs: number | null;
-  /**
-   * The viewer's own marks of the start on this video, at most one of each kind, which win over anything fetched.
-   * Kept in the session database, so they outlive the app and a fresh ingest.
+   * The viewer's own marks of the start on this video, at most one of each kind: the only way a replay's frames are
+   * placed. Kept in the session database, so they outlive the app and a fresh ingest.
    */
   marks: SyncMark[];
   /** The tables SQL can read, as the database reports them. Null when there's no session to read. */
@@ -288,9 +281,9 @@ export interface DataStatus {
 
 /**
  * Where the viewer marked the start of a session, lights out or green, on one video. Its kind follows how the
- * video is placed. A `replay` mark, for a video with no frame time, is the video millisecond of the start, as
- * MultiViewer's `session_start` was. A `live` mark, for a stream that says what time each frame shows, is the lead
- * of that time over the feed, as `liveLeadMs`: the frame time at the mark less when the feed's session clock started.
+ * video is placed. A `replay` mark, for a video with no frame time, is the video millisecond of the start. A `live`
+ * mark, for a stream that says what time each frame shows, is the lead of that time over the feed: the frame time
+ * at the mark less when the feed's session clock started. Without one, a default lead stands in.
  */
 export interface SyncMark {
   kind: 'replay' | 'live';

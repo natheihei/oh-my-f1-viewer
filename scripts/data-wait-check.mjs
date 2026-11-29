@@ -15,7 +15,7 @@ import { typeInPalette } from './harness.mjs';
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/data-wait-check.mjs <out-dir> ["request"]');
 mkdirSync(outDir, { recursive: true });
-const request = process.argv[3] ?? '2026 mexico race, jump to green light';
+const request = process.argv[3] ?? '2026 las vegas race, jump to green light';
 
 const { page, stop } = await startIsolatedApp(path.resolve(outDir), { name: 'data-wait', agent: true });
 let failed = false;

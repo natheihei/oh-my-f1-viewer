@@ -4,10 +4,11 @@
 import path from 'node:path';
 import { tmpdir } from 'node:os';
 import { startApp } from './harness.mjs';
+import { DEFAULT_RACE } from './starts.mjs';
 
 const outDir = process.argv[2] ?? tmpdir();
-const YEAR = Number(process.env.OMFV_YEAR ?? 2026);
-const EVENT = new RegExp(process.env.OMFV_EVENT ?? 'mexic', 'i');
+const YEAR = Number(process.env.OMFV_YEAR ?? DEFAULT_RACE.year);
+const EVENT = new RegExp(process.env.OMFV_EVENT ?? DEFAULT_RACE.name, 'i');
 const DRIVERS = (process.env.OMFV_DRIVERS ?? 'HAM,NOR,LEC').split(',');
 
 const { page, stop } = await startApp();
@@ -139,18 +140,21 @@ s = await sample();
 report('5s after closing main', s);
 console.log('clock kept running without main:', s.clock.t > beforeClose);
 
-// Data must line up with the picture. The sync API puts lights out at a known video second, so the
-// session must not have started just before it, and must have just after. Prints no race data.
+// Data must line up with the picture. The viewer's mark puts lights out at a known video second, so the
+// session must not have started just before it, and must have just after. Prints no race data. Skipped
+// when the start isn't marked in this profile.
 const sessionStart = await page.evaluate(
   () =>
     new Promise((resolve) => {
       const stop = window.omfv.data.onStatus((status) => {
         if (status.state !== 'ready') return;
         stop();
-        resolve(status.sessionStartSec);
+        const mark = status.marks.find((m) => m.kind === 'replay');
+        resolve(mark ? mark.ms / 1000 : null);
       });
       setTimeout(() => resolve(null), 5000);
-      window.omfv.data.open(window.modules.sessionData.archiveQuery(window.modules.session.useSession.getState().session), false);
+      const { session } = window.modules.session.useSession.getState();
+      window.omfv.data.open(window.modules.sessionData.archiveQuery(session), false, session.contentId);
     }),
 );
 if (sessionStart != null) {
@@ -166,6 +170,8 @@ if (sessionStart != null) {
   const after = await startedAt(sessionStart + 60);
   console.log(`lights out at video ${sessionStart}s. started at ${before.at}s: ${before.started}; at ${after.at}s: ${after.started}`);
   console.log('data lines up with video:', !before.started && after.started);
+} else {
+  console.log("the start isn't marked in this profile: lining up with the video wasn't checked");
 }
 
 const data = await page.evaluate(() => {

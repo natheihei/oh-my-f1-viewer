@@ -265,7 +265,6 @@ function createHarness(
   opts: {
     backfillBaseUrl?: string | null;
     clientVersion?: string;
-    fetchSync?: TimingDbDeps['fetchSync'];
     backfillPollMs?: number;
   } = {},
 ) {
@@ -281,7 +280,6 @@ function createHarness(
     invoke: worker.invoke,
     fetchFeed: async () => null,
     fetchSeasonIndex: async () => ({}),
-    fetchSync: opts.fetchSync ?? (async () => null),
     connectLive: (_feeds, onRecord) => {
       liveConnected = true;
       onDirectRecord = onRecord;
@@ -545,7 +543,7 @@ describe('liveBackfill static v1 unit helpers', () => {
         { topic: 'SessionData', data: { StatusSeries: [{ Utc: utc(10_000), SessionStatus: 'Started' }] }, receivedAt: BASE + 10_000 },
         { topic: 'Position.z', data: {}, receivedAt: BASE + 15_000 },
       ]),
-    ).toEqual({ startedUtc: BASE + 10_000, circuitKey: 152, hasTelemetry: true });
+    ).toEqual({ circuitKey: 152, hasTelemetry: true });
 
     warn.mockRestore();
   });
@@ -681,7 +679,6 @@ describe('TimingDb optional non-blocking continuous backfill integration', () =>
         backfillBaseUrl: server.baseUrl,
         clientVersion: '0.1.0-e2e',
         backfillPollMs: 40,
-        fetchSync: async () => ({ sessionStartSec: null, sessionStartPdtMs: BASE + 17_600 }),
       });
       dbs.push(h.db);
 
@@ -755,9 +752,8 @@ describe('TimingDb optional non-blocking continuous backfill integration', () =>
         { speed: 320 },
         { speed: 325 },
       ]);
-      // Circuit & liveLeadMs derived cleanly.
+      // The circuit is derived cleanly.
       expect(h.circuits.some((c) => (c.circuit as { state?: string })?.state === 'ready')).toBe(true);
-      expect(doneStatus.liveLeadMs).toBe(7_600);
       expect(server.requests.every((r) => r.clientVersion === '0.1.0-e2e')).toBe(true);
     } finally {
       releaseManifest();
@@ -787,7 +783,6 @@ describe('TimingDb optional non-blocking continuous backfill integration', () =>
       const store = makeStore('vod-r2-fallback.sqlite');
       const h = createHarness(store, {
         backfillBaseUrl: server.baseUrl,
-        fetchSync: async () => ({ sessionStartSec: 510, sessionStartPdtMs: null }),
       });
       dbs.push(h.db);
 
@@ -796,7 +791,7 @@ describe('TimingDb optional non-blocking continuous backfill integration', () =>
       expect(h.isLiveConnected()).toBe(false);
       expect(ready.clock?.feedBaseUtc).toBe(BASE);
       expect(ready.clock?.clockStartOffsetMs).toBe(12_000);
-      expect(ready.sessionStartSec).toBe(510);
+      // Nothing is marked yet: the viewer's mark places it on the video.
 
       await h.waitForStatus((s) => s.state === 'ready' && s.coverage?.datasets.telemetry.state === 'partial');
       expect(store.sql(SESSION_KEY, BASE + 120_000, 'SELECT speed FROM car_data').rows).toEqual([{ speed: 312 }]);

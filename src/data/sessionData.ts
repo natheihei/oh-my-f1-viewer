@@ -43,7 +43,7 @@ export const useSessionData = create<SessionDataView>(() => ({ state: 'idle' }))
 export const useCircuit = create<CircuitView>(() => ({ state: 'idle' }));
 /**
  * Lining the open session's data up with its video by hand: whether the viewer can mark the start now, and the
- * mark they made. A mark wins over anything fetched, and is kept per video in the session database.
+ * mark they made. The mark is kept per video in the session database.
  */
 export interface SyncState {
   /** A session's data is open with a feed clock, so a mark could place its frames. */
@@ -56,7 +56,7 @@ export interface SyncState {
   needed: boolean;
   /** The viewer's mark of that kind, or null without one. */
   mark: SyncMark | null;
-  /** OMFV has a placing of its own to fall back on if the mark is removed: a stream's frame time, or a fetched start. */
+  /** OMFV has a placing of its own to fall back on if the mark is removed: a live stream's frame time, less a default lead. */
   fallback: boolean;
 }
 
@@ -199,15 +199,11 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
   let datasets: Record<Dataset, DatasetState> | null = null;
   let map: TimeMap | null = null;
   let clock: FeedClock | null = null;
-  /** Replay: MultiViewer's video second of the start, once it's published. */
-  let fetchedStartSec: number | null = null;
-  /** Live: MultiViewer's lead of the stream's frame time over the feed, once it's published. */
-  let fetchedLeadMs: number | null = null;
-  /** The viewer's marks of the start on this video, one of each kind at most, which win over both. */
+  /** The viewer's marks of the start on this video, one of each kind at most. */
   let marks: SyncMark[] = [];
   /** Marks applied here that the main process hasn't confirmed: statuses sent before they were saved don't undo them. */
   let pendingMarks: { marks: SyncMark[] } | null = null;
-  /** Live: the lead in use, the viewer's or MultiViewer's. Null leaves the default. */
+  /** Live: the viewer's lead. Null leaves the default. */
   let liveLeadMs: number | null = null;
   /** Live/replay capture: when the capture began. Nothing before it can be shown. */
   let capturedFrom: number | null = null;
@@ -312,8 +308,6 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
     sessionKey = status.sessionKey;
     datasets = status.coverage?.datasets ?? null;
     clock = status.clock;
-    fetchedStartSec = status.sessionStartSec;
-    fetchedLeadMs = status.liveLeadMs ?? null;
     if (!pendingMarks) marks = status.marks ?? [];
     applyAnchor();
     capturedFrom = status.coverage?.capturedFrom ?? null;
@@ -338,11 +332,11 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
 
   const markOf = (kind: SyncMark['kind']): SyncMark | null => marks.find((m) => m.kind === kind) ?? null;
 
-  /** The start in use: the viewer's marks first, then what was fetched. Which applies depends on the video. */
+  /** The start in use: the viewer's marks. Which applies depends on the video. */
   const applyAnchor = () => {
     const replay = markOf('replay');
-    map = clock ? buildTimeMap(clock, replay ? replay.ms / 1000 : fetchedStartSec) : null;
-    liveLeadMs = markOf('live')?.ms ?? fetchedLeadMs;
+    map = clock ? buildTimeMap(clock, replay ? replay.ms / 1000 : null) : null;
+    liveLeadMs = markOf('live')?.ms ?? null;
   };
 
   /** A video that says what time each frame shows is placed by that, and so by a live mark. Before it loads, as opened. */
@@ -371,7 +365,8 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
           blocked: blocked(),
           needed: waiting?.kind === 'no-anchor',
           mark: markOf(kind),
-          fallback: kind === 'live' || fetchedStartSec !== null,
+          // Live falls back to the default lead. A replay has nothing to place it without the mark.
+          fallback: kind === 'live',
         }
       : NO_SYNC;
     const serialized = JSON.stringify(next);

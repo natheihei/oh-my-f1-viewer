@@ -3,11 +3,12 @@
 // give away the race: use a session you've watched. It answers the spoiler check itself: Don't allow first,
 // to check that a refusal leaves the video where it was, then Allow once.
 // Usage: node scripts/seek-check.mjs [lap]
-//   OMFV_YEAR and OMFV_EVENT pick the race (2025, mexic).
+//   OMFV_YEAR and OMFV_EVENT pick the race (2026, las vegas).
 import { startApp, typeInPalette } from './harness.mjs';
+import { markStart, DEFAULT_RACE } from './starts.mjs';
 
-const YEAR = Number(process.env.OMFV_YEAR ?? 2025);
-const EVENT = process.env.OMFV_EVENT ?? 'mexic';
+const YEAR = Number(process.env.OMFV_YEAR ?? DEFAULT_RACE.year);
+const EVENT = process.env.OMFV_EVENT ?? DEFAULT_RACE.name;
 const LAP = Number(process.argv[2] ?? 30);
 
 const { page, stop } = await startApp(5191);
@@ -41,14 +42,15 @@ const opened = await page.evaluate(
     const race = sessions.find((s) => s.type === 'race' && s.series === 'FORMULA 1') ?? sessions.find((s) => s.type === 'race');
     if (!race) return null;
     await host.session.open({ contentId: race.contentId, title: race.title });
-    return race.title;
+    return { title: race.title, contentId: race.contentId };
   },
   { YEAR, EVENT },
 );
 if (!opened) throw new Error(`No race found for ${YEAR} ${EVENT}.`);
-console.log(`opened: ${opened}`);
+console.log(`opened: ${opened.title}`);
 
-// The video has to be placed on the data clock before anything can be found on it.
+// The video has to be placed on the data clock before anything can be found on it: the start is marked as SYNC ± would.
+await markStart(page, opened.contentId);
 await page.waitForFunction(() => window.read().sessionData.state === 'ready' && window.read().sessionData.playheadMs != null && window.read().clock.end > 0, null, {
   timeout: 120_000,
 });

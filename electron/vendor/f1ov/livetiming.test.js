@@ -289,9 +289,6 @@ test('inflateZ refuses decompression bombs (decodePayload drops the record)', ()
 
 test('network helpers reject bad input before any request is made', async () => {
   for (const y of ['2024/../../x', 1900, 'abc', 2024.5]) await assert.rejects(lt.getIndex(y), /Invalid season year/, String(y));
-  assert.equal(await lt.fetchSyncData('../../admin', 1), null);
-  assert.equal(await lt.fetchSyncData(1, '2?x=1'), null);
-  assert.equal(await lt.fetchSyncData(null, 1), null);
 });
 
 test('assembleSession: missing optional feeds are fine; a failed core feed or total failure throws (not cached)', () => {

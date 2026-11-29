@@ -399,7 +399,7 @@ describe('upcoming sessions', () => {
     expect(useSession.getState().session).toMatchObject({ contentId: 5 });
     expect(returned).toBe(false);
     const datasets = { timing: { state: 'complete', reason: null }, telemetry: { state: 'loading', reason: null }, results: { state: 'loading', reason: null } };
-    sendStatus({ sessionKey: 5, state: 'ready', reason: null, coverage: { datasets } as never, clock: null, sessionStartSec: null, liveLeadMs: null, marks: [], tables: [] });
+    sendStatus({ sessionKey: 5, state: 'ready', reason: null, coverage: { datasets } as never, clock: null, marks: [], tables: [] });
     await vi.advanceTimersByTimeAsync(500);
     expect(JSON.parse(await run)).toMatchObject({ opened: 'Race' });
   });
@@ -734,7 +734,7 @@ describe('seeking to a moment', () => {
       await refused;
       expect(notes).toEqual(['Loading the timing data…', "Timing data loaded. It's ahead of the live video, and shows once the video catches up."]);
 
-      // A replay with no anchor yet says its own reason.
+      // A replay with no mark yet says its own reason.
       notes.length = 0;
       useSessionData.setState(loading, true);
       run = runTool('query_session', { sql: 'SELECT 1' });
@@ -754,9 +754,9 @@ describe('seeking to a moment', () => {
   });
 
   it('refuses a read at the frame on screen while the data waits for the video, but not a whole-session one', async () => {
-    const waiting = { state: 'waiting', sessionKey: 9, datasets: {}, tables: [], brief: false, reason: 'Not lined up with the video yet', detail: 'MultiViewer has not published it.' };
+    const waiting = { state: 'waiting', sessionKey: 9, datasets: {}, tables: [], brief: false, reason: 'Not lined up with the video yet', detail: 'Mark the start with SYNC ±.' };
     useSessionData.setState(waiting as unknown as SessionDataView, true);
-    await expect(runTool('query_session', { sql: 'SELECT 1' })).rejects.toThrow(/at the frame on screen yet: Not lined up with the video yet\. MultiViewer.*won't change that/);
+    await expect(runTool('query_session', { sql: 'SELECT 1' })).rejects.toThrow(/at the frame on screen yet: Not lined up with the video yet\. Mark the start.*won't change that/);
     await expect(runTool('seek_to', { date: PLAYHEAD })).rejects.toThrow(/Not lined up/);
     expect(sessionSql).not.toHaveBeenCalled();
     sessionSql.mockResolvedValue({ columns: ['n'], rows: [{ n: 1 }] });
@@ -775,8 +775,8 @@ describe('seeking to a moment', () => {
   });
 
   it('says the data is waiting, and why', () => {
-    useSessionData.setState({ state: 'waiting', sessionKey: 9, datasets: {}, tables: [], reason: 'Not lined up with the video yet', detail: 'MultiViewer has not published it.', drivers: [{ driver_number: 44, name_acronym: 'HAM' }] } as never, true);
-    expect(describeAppState()).toContain('timing data: waiting, so nothing at the frame on screen can be read. Not lined up with the video yet: MultiViewer has not published it.');
+    useSessionData.setState({ state: 'waiting', sessionKey: 9, datasets: {}, tables: [], reason: 'Not lined up with the video yet', detail: 'Mark the start with SYNC ±.', drivers: [{ driver_number: 44, name_acronym: 'HAM' }] } as never, true);
+    expect(describeAppState()).toContain('timing data: waiting, so nothing at the frame on screen can be read. Not lined up with the video yet: Mark the start with SYNC ±.');
     expect(describeAppState()).toContain('drivers: HAM 44');
   });
 

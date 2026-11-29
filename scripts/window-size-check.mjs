@@ -7,13 +7,14 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { startApp } from './harness.mjs';
+import { DEFAULT_RACE } from './starts.mjs';
 
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/window-size-check.mjs <screenshot-dir> [sizes] [sessionKey] [year]');
 const sizes = String(process.argv[3] ?? '1400x860,1280x800,1100x720,1024x700,960x640,800x560,640x480')
   .split(',')
   .map((s) => s.split('x').map(Number));
-const [sessionKey, year] = [String(process.argv[4] ?? 11396), Number(process.argv[5] ?? 2026)];
+const [sessionKey, year] = [String(process.argv[4] ?? DEFAULT_RACE.sessionKey), Number(process.argv[5] ?? 2026)];
 mkdirSync(outDir, { recursive: true });
 
 const { app, page, stop } = await startApp(5192);
