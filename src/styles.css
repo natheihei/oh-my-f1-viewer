@@ -1431,9 +1431,8 @@
   @apply flex-1;
 }
 
-.sync-strip-readout {
-  @apply shrink-0 text-center tabular-nums;
-  min-width: 13ch;
+.sync-strip-time {
+  @apply shrink-0 text-dim tabular-nums;
 }
 
 .sync-step {

@@ -30,11 +30,6 @@ function videoTime(sec: number): string {
   return `${pad(Math.floor(s / 3600))}:${pad(Math.floor((s % 3600) / 60))}:${pad(s % 60)}.${pad(hundredths % 100)}`;
 }
 
-function signed(sec: number): string {
-  const rounded = Math.round(sec * 100) / 100;
-  return `${rounded < 0 ? '−' : '+'}${Math.abs(rounded).toFixed(2)} s`;
-}
-
 /** A step's label, like −0.02s: the sign of `sign`, and the step as written. */
 function stepLabel(sign: 1 | -1, sec: number): string {
   return `${sign < 0 ? '−' : '+'}${sec}s`;
@@ -122,18 +117,14 @@ export function SyncStrip() {
                 ? `Marked ${start.name} · saved on this computer`
                 : `${start.name[0].toUpperCase()}${start.name.slice(1)} at ${videoTime(strip.startSec)} · saved on this computer`)}
         </span>
+        {finding && !live ? (
+          <span className="sync-strip-time" data-testid="sync-time" title="The frame on screen">
+            {videoTime(timeSec)}
+          </span>
+        ) : null}
       </div>
       <div className="sync-strip-line">
         {STEPS.map((sec) => button(-1, sec))}
-        {finding ? (
-          <span className="sync-strip-readout" data-testid="sync-time" title="The frame on screen">
-            {live ? 'live' : videoTime(timeSec)}
-          </span>
-        ) : (
-          <span className="sync-strip-readout" data-testid="sync-nudged" title="How far the mark has moved">
-            {signed(strip.nudgedSec)}
-          </span>
-        )}
         {[...STEPS].reverse().map((sec) => button(1, sec))}
         <span className="sync-strip-keys">{HINT}</span>
         <span className="sync-strip-gap" />
