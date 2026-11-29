@@ -7,7 +7,7 @@ import { create } from 'zustand';
 import type { Channel, SessionInfo } from '../../shared/api';
 import { joinPoint } from './join';
 import { LIVE_EDGE_OFFSET_SEC, LIVE_START_MARGIN_SEC, StreamHandle, type StreamStatus } from './stream';
-import { isStalled, pickReference, syncTick, type SyncEntry } from './syncEngine';
+import { HAVE_METADATA, isStalled, pickReference, syncTick, type SyncEntry } from './syncEngine';
 import { openSessionData, type SessionDataHandle } from './sessionData';
 import { normalizeVolume, toggledVolume } from './volume';
 import { track } from './telemetry';
@@ -133,6 +133,11 @@ class SessionRuntime {
   private virtualAt = performance.now();
   /** The clock holds at the start until the first stream has media to show. */
   private started = false;
+  /**
+   * Where the session was sent while no video could go there: before the first one shows, or while none is
+   * held. The next reference is moved there once it isn't busy with a seek of its own, like loading at the start.
+   */
+  private pendingSeek: number | null = null;
   private readonly live: boolean;
   private sessionData: SessionDataHandle | null = null;
   private startQueue: Promise<void> = Promise.resolve();
@@ -189,7 +194,8 @@ class SessionRuntime {
 
     const id = `v${(nextVideo += 1)}`;
     const created = new StreamHandle(id, channel, {
-      join: () => joinPoint({ live: this.live, fromStart: this.fromStart, started: this.started }),
+      // A video starting while a seek waits for one loads where it was sent.
+      join: () => joinPoint({ live: this.live, fromStart: this.fromStart, started: this.started || this.pendingSeek !== null }),
       clockTime: () => this.now(),
       onChange: () => this.publishStreams(),
     });
@@ -307,6 +313,7 @@ class SessionRuntime {
 
   /** The session's current position, with or without a stream to read it from. */
   now(): number {
+    if (this.pendingSeek !== null) return this.pendingSeek;
     const ref = this.referenceId ? this.handles.get(this.referenceId) : null;
     if (ref) return ref.video.currentTime;
     if (!this.wantPlaying || !this.started) return this.virtualTime;
@@ -330,6 +337,7 @@ class SessionRuntime {
     const { start, end } = useSession.getState().clock;
     const target = end > start ? Math.max(start, Math.min(timeSec, end - 0.5)) : Math.max(0, timeSec);
     this.setVirtualTime(target);
+    this.pendingSeek = this.referenceId ? null : target;
     let i = 0;
     for (const handle of this.handles.values()) {
       if (!handle.hasMedia) continue;
@@ -374,7 +382,7 @@ class SessionRuntime {
   /** Between sync ticks, moves session data's playhead to the reference stream's frame. The tick does it when there's none. */
   private followPlayhead(): void {
     const ref = this.referenceId ? this.handles.get(this.referenceId) : undefined;
-    if (ref?.hasMedia) this.sessionData?.update(ref.video.currentTime, ref.wallClockMs(), true);
+    if (ref?.hasMedia && this.pendingSeek === null) this.sessionData?.update(ref.video.currentTime, ref.wallClockMs(), true);
   }
 
   private tick(): void {
@@ -398,11 +406,13 @@ class SessionRuntime {
     if (reference) {
       this.started = true;
       const ref = reference.handle;
-      // A stream taking over as reference must first land on the session's position.
-      if (previousReference !== reference.id && previousReference === null && this.virtualTime > 0) {
-        if (Math.abs(ref.video.currentTime - this.virtualTime) > 1 && !ref.video.seeking) {
-          ref.video.currentTime = this.virtualTime;
-        }
+      // A stream taking over as reference must first land on the session's position. Until its metadata is in,
+      // the player still applies the start it loaded with, and a seek of its own would lose that position too,
+      // so it waits for both.
+      if (previousReference === null && this.pendingSeek === null && this.virtualTime > 0) this.pendingSeek = this.virtualTime;
+      if (this.pendingSeek !== null && ref.video.readyState >= HAVE_METADATA && !ref.video.seeking) {
+        if (Math.abs(ref.video.currentTime - this.pendingSeek) > 1) ref.video.currentTime = this.pendingSeek;
+        this.pendingSeek = null;
       }
       const others: SyncEntry[] = entries
         .filter((e) => e.id !== reference.id && e.handle.hasMedia)
@@ -415,10 +425,11 @@ class SessionRuntime {
       });
       for (const o of outcomes) if (o.aligned) this.handles.get(o.id)?.markReady();
 
-      timeSec = ref.video.currentTime;
+      timeSec = this.pendingSeek ?? ref.video.currentTime;
       this.setVirtualTime(timeSec);
       buffering = this.wantPlaying && isStalled(ref.video);
-      wallClockMs = ref.wallClockMs();
+      // The frame on screen isn't where the session is until the pending seek lands.
+      wallClockMs = this.pendingSeek === null ? ref.wallClockMs() : null;
       hasMedia = ref.hasMedia;
       range = ref.seekRange();
       live = ref.isLive() || this.live;

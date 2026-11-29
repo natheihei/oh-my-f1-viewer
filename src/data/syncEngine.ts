@@ -43,7 +43,7 @@ export const REVEAL_TOLERANCE_SEC = 0.25;
 /** While paused there is no rate to nudge, so only visible misalignment is corrected. */
 const PAUSED_SEEK_THRESHOLD_SEC = 0.1;
 
-const HAVE_METADATA = 1;
+export const HAVE_METADATA = 1;
 
 export function isLiveVideo(video: Pick<VideoLike, 'duration'>): boolean {
   const d = video.duration;

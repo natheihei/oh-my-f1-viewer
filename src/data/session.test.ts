@@ -10,12 +10,37 @@ vi.mock('./stream', () => ({
     error = null;
     hasMedia = false;
     destroyed = false;
-    video = { muted: true, volume: 1, currentTime: 0, pause() {}, remove() {} };
+    video = {
+      muted: true,
+      volume: 1,
+      currentTime: 0,
+      seeking: false,
+      paused: true,
+      readyState: 0,
+      playbackRate: 1,
+      duration: 7000,
+      seekable: { length: 0, start: () => 0, end: () => 0 },
+      play: async () => {},
+      pause() {},
+      remove() {},
+    };
     constructor(
       readonly id: string,
       readonly channel: Channel,
+      readonly options: { join: () => string; clockTime: () => number },
     ) {}
     start() {}
+    markSyncing() {}
+    markReady() {}
+    wallClockMs() {
+      return null;
+    }
+    seekRange() {
+      return null;
+    }
+    isLive() {
+      return false;
+    }
     destroy() {
       this.destroyed = true;
     }
@@ -139,5 +164,54 @@ describe('the sound', () => {
     sessionControl.release(ham);
     expect(sessionControl.acquire('ham', { quiet: true })).toBe(ham);
     expect(heard()).toBe(main.id);
+  });
+});
+
+type Shown = { hasMedia: boolean; video: { currentTime: number; seeking: boolean; readyState: number } };
+
+describe('a seek before any video shows', () => {
+  const sentThere = () => {
+    const main = sessionControl.acquire('main', { tile: 'tile-1' }) as unknown as Shown;
+    sessionControl.pause();
+    sessionControl.seek(533.62);
+    return main;
+  };
+
+  it('waits for the first video to finish seeking to where it loaded, then takes it there', () => {
+    const main = sentThere();
+    main.hasMedia = true;
+    main.video.readyState = 1;
+    main.video.seeking = true;
+    vi.advanceTimersByTime(400);
+    expect(main.video.currentTime).toBe(0);
+    expect(useSession.getState().clock.timeSec).toBe(533.62);
+    main.video.seeking = false;
+    vi.advanceTimersByTime(200);
+    expect(main.video.currentTime).toBe(533.62);
+    expect(useSession.getState().clock.timeSec).toBe(533.62);
+  });
+
+  it("waits for the video's metadata, since the player applies the start it loaded with until then", () => {
+    const main = sentThere();
+    main.hasMedia = true;
+    vi.advanceTimersByTime(400);
+    expect(main.video.currentTime).toBe(0);
+    main.video.readyState = 1;
+    vi.advanceTimersByTime(200);
+    expect(main.video.currentTime).toBe(533.62);
+  });
+
+  it('has a video that starts meanwhile load where it was sent', () => {
+    const main = sentThere() as unknown as { options: { join: () => string; clockTime: () => number } };
+    expect(main.options.join()).toBe('clock');
+    expect(main.options.clockTime()).toBe(533.62);
+  });
+
+  it('steps from where it was sent, not from the frame still on screen', () => {
+    const main = sentThere();
+    main.hasMedia = true;
+    main.video.seeking = true;
+    vi.advanceTimersByTime(200);
+    expect(sessionControl.seekBy(-1)?.timeSec).toBeCloseTo(532.62);
   });
 });

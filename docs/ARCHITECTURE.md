@@ -101,7 +101,9 @@ never touch a stream's time.
 - **Sound** belongs to one video, not a feed, so moving it between two videos of a feed never jumps. Clicking a picture makes it the
   one heard. When the heard video stops, the sound moves as `HOST.md` says under `host.audio`.
 - **Clock.** A reference stream drives it: the main feed when available, otherwise another stream. With no streams at all an
-  internal timer takes over, so closing the main feed doesn't stop time.
+  internal timer takes over, so closing the main feed doesn't stop time. A seek made while no stream shows is kept: a stream
+  starting meanwhile loads there, and the next reference is moved there once its metadata is in and it isn't seeking. Before
+  that, the player would put it back at the start it loaded with.
 - **Startup.** Streams start one at a time and wait out CDN hangs (see STATUS.md).
 - **Sync** (`syncEngine.ts`) runs every 200ms: seek on 0.5s of drift or more, nudge playback rate on smaller drift, and hold
   everyone while the reference stalls. The decisions are pure and unit-tested.
