@@ -1,5 +1,5 @@
 /** Which OMFV this is, and its updates. See docs/RELEASE.md. */
-import type { AppVersion, UpdateState } from '../../shared/release';
+import type { AppVersion, HelpLink, UpdateState } from '../../shared/release';
 
 export const appInfo = {
   version: (): Promise<AppVersion> => window.omfv.app.version(),
@@ -12,4 +12,6 @@ export const appInfo = {
   whatsNew: (): Promise<void> => window.omfv.app.whatsNew(),
   /** Opens the OMFV site in the browser. */
   about: (): Promise<void> => window.omfv.app.about(),
+  /** Opens one of the places `/help` offers: Discord, X, or a new GitHub issue. */
+  openHelp: (link: HelpLink): Promise<void> => window.omfv.app.openHelp(link),
 };

@@ -17,6 +17,7 @@ and [RELEASE.md](RELEASE.md#install-it) how to install a release.
 | `/version` | Show which release this is |
 | `/whats-new` | Open this release's notes in the browser |
 | `/about` | Open the [OMFV site](https://oh-my-f1-viewer.yueyao.run) in the browser |
+| `/help` | Buttons for Discord, X and a new GitHub issue, to get help, report a problem or share an idea. `/report`, `/bug`, `/feedback` and `/wtf` run it too, and the list shows whichever you're typing |
 | `/build` | Enter build mode, where the agent builds or changes mods. Marked `! spoiler`: the agent looks ahead without asking |
 | Drag a tile's title bar | Move it; drop it on another tile to swap them. With `Alt` held (`Option` on a Mac), drag it by any part |
 | Drag a tile's edge | Resize it |

@@ -1,10 +1,10 @@
 /** The repo on GitHub, where "Star on GitHub" goes. */
 export const REPO_HREF = 'https://github.com/natheihei/oh-my-f1-viewer';
 
-/** OMFV on X, for new features and tips. */
+/** OMFV on X, for new features and tips. The app's `/help` links it too, from shared/release.ts: change both. */
 export const X_HREF = 'https://x.com/OhMyF1Viewer';
 
-/** The Discord server's invite. Until it's set, the page shows no Discord link. */
+/** The Discord server's invite. Until it's set, the page shows no Discord link. The app's `/help` links it too, from shared/release.ts: change both. */
 export const DISCORD_HREF: string = 'https://discord.gg/HUE7n4rXwk';
 
 /** Every release on GitHub, with its notes, for following along there. */

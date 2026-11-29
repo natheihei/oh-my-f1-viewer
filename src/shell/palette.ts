@@ -12,6 +12,8 @@ export interface PaletteEntry {
   parts?: PromptPart[];
   /** Something the viewer can do about this line, once: a button after its text. */
   action?: { label: string; run(): void };
+  /** Places this line offers, as buttons after its text. Unlike `action` they stay, to be used again. */
+  links?: { label: string; run(): void }[];
   /** Tiles whose errors went with this line, drawn as tags before its text, as they stood when sent. */
   attached?: AttachedTag[];
   /** What fixes an error line: drawn as a block with its button, in place of the plain line. */
@@ -98,6 +100,12 @@ export const palette = {
     const extra = { ...(action ? { action } : {}), ...(parts ? { parts } : {}), ...(attached?.length ? { attached } : {}) };
     usePalette.setState((s) => ({ entries: [...s.entries, { id, role, text, ...extra }] }));
     if (text && (role === 'agent' || role === 'error')) arrived();
+    return id;
+  },
+  /** A system line with buttons that stay, such as the places `/help` offers. */
+  pushLinks(text: string, links: NonNullable<PaletteEntry['links']>): number {
+    const id = nextEntry++;
+    usePalette.setState((s) => ({ entries: [...s.entries, { id, role: 'system', text, links }] }));
     return id;
   },
   /**

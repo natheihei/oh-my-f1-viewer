@@ -44,7 +44,7 @@ export const BUILT_IN_TILES = [
   'video',
 ] as const;
 
-/** The palette's `/` commands. commands.test.ts checks it against SLASH_COMMANDS. */
+/** The palette's `/` commands, each alias by its own name. commands.test.ts checks it against SLASH_COMMANDS. */
 export const COMMANDS = [
   '/build',
   '/auto-layout',
@@ -58,6 +58,11 @@ export const COMMANDS = [
   '/version',
   '/whats-new',
   '/about',
+  '/help',
+  '/report',
+  '/bug',
+  '/feedback',
+  '/wtf',
   '/logout-f1tv',
 ] as const;
 

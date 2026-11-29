@@ -22,6 +22,18 @@ export const RELEASES_URL = 'https://github.com/natheihei/oh-my-f1-viewer/releas
 /** The product site, which `/about` opens. See site/DEPLOY.md. */
 export const SITE_URL = 'https://oh-my-f1-viewer.yueyao.run';
 
+/**
+ * Where `/help` sends the viewer: to talk on Discord, follow along on X, or open an issue on GitHub. The site links
+ * the same places from site/src/site.ts, which the app can't import: change both. Main opens only these.
+ */
+export const HELP_LINKS = {
+  discord: 'https://discord.gg/HUE7n4rXwk',
+  x: 'https://x.com/OhMyF1Viewer',
+  issue: 'https://github.com/natheihei/oh-my-f1-viewer/issues/new',
+} as const;
+
+export type HelpLink = keyof typeof HELP_LINKS;
+
 /** Orders release names, oldest first: negative when `a` came before `b`. */
 export function compareReleases(a: string, b: string): number {
   const [aDay, aRun] = a.split('.').map(Number);
