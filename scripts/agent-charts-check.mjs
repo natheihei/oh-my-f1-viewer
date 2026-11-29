@@ -4,16 +4,17 @@
 // Also saves the reference block the app sends at the end of the system prompt, before and after the
 // session's data is ready.
 // Usage: node scripts/agent-charts-check.mjs <out-dir> [sessionKey] [year] [event]
-//   Defaults: 11396, 2026, "united states". The battle pair is the first two drivers of OMFV_PAIR (NOR,PIA).
+//   Defaults: 2026 Las Vegas (11420, 2026, "las vegas"). The battle pair is the first two drivers of OMFV_PAIR (NOR,PIA).
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { startApp, typeInPalette } from './harness.mjs';
+import { DEFAULT_RACE } from './starts.mjs';
 
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/agent-charts-check.mjs <out-dir> [sessionKey] [year] [event]');
-const sessionKey = String(process.argv[3] ?? 11396);
+const sessionKey = String(process.argv[3] ?? DEFAULT_RACE.sessionKey);
 const YEAR = Number(process.argv[4] ?? 2026);
-const EVENT = process.argv[5] ?? 'united states';
+const EVENT = process.argv[5] ?? DEFAULT_RACE.name;
 const [A, B] = (process.env.OMFV_PAIR ?? 'NOR,PIA').split(',');
 const PIT_DRIVER = process.env.OMFV_PIT_DRIVER ?? 'Hadjar';
 mkdirSync(outDir, { recursive: true });

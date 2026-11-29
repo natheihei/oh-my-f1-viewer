@@ -7,10 +7,11 @@
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { startApp } from './harness.mjs';
+import { markStart, DEFAULT_RACE } from './starts.mjs';
 
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/charts-check.mjs <screenshot-dir> [sessionKey] [year] [laps] [groups]');
-const [sessionKey, year] = [String(process.argv[3] ?? 11396), Number(process.argv[4] ?? 2026)];
+const [sessionKey, year] = [String(process.argv[3] ?? DEFAULT_RACE.sessionKey), Number(process.argv[4] ?? 2026)];
 const targetLaps = String(process.argv[5] ?? 30).split(',').map(Number);
 const only = process.argv[6]?.split(',') ?? null;
 mkdirSync(outDir, { recursive: true });
@@ -29,10 +30,6 @@ const opened = await page.evaluate(
   async ({ sessionKey, year }) => {
     const { host, read } = await import('/src/host/index.ts');
     host.audio.setVolume({ volume: 0 });
-    let start = null;
-    window.omfv.data.onStatus((status) => {
-      if (status.sessionStartSec != null) start = status.sessionStartSec;
-    });
     const events = (await host.catalog.events({ year })).filter((e) => e.endMs < Date.now() && !e.isTest).reverse();
     let race = null;
     for (const e of events) {
@@ -42,13 +39,14 @@ const opened = await page.evaluate(
     if (!race) return { error: `No replay race with session key ${sessionKey} in ${year}` };
     await host.session.open({ contentId: race.contentId, title: race.title });
     const deadline = Date.now() + 120_000;
-    while (Date.now() < deadline && read().sessionData.state !== 'ready') await new Promise((r) => setTimeout(r, 500));
+    while (Date.now() < deadline && !['ready', 'waiting'].includes(read().sessionData.state)) await new Promise((r) => setTimeout(r, 500));
     const data = read().sessionData;
-    return { title: race.title, state: data.state, start, drivers: data.drivers?.map((d) => d.driver_number) ?? [] };
+    return { title: race.title, contentId: race.contentId, state: data.state, drivers: data.drivers?.map((d) => d.driver_number) ?? [] };
   },
   { sessionKey, year },
 );
-if (opened.error || opened.state !== 'ready') await fail(opened.error ?? `Session data is ${opened.state}`);
+if (opened.error) await fail(opened.error);
+opened.start = await markStart(page, opened.contentId).catch((e) => fail(e.message));
 console.log(`opened ${opened.title}, lights out at video ${opened.start}s`);
 
 // Two teammates, so the dashed second driver shows wherever lines are drawn.

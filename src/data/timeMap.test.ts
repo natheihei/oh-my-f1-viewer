@@ -23,7 +23,7 @@ describe('time mapping', () => {
     expect(computeClockStartOffset(feeds)).toBe(2_000_000);
   });
 
-  it('maps lights out to lights out using the sync API anchor', () => {
+  it("maps lights out to lights out using the viewer's mark of the start", () => {
     const map = mapOf(feeds, 9_000_000, 512.9);
     // Video second 512.9 is lights out, which is feed offset 2,000,000.
     expect(videoToFeedOffset(map, 512.9)).toBeCloseTo(2_000_000);
@@ -35,7 +35,7 @@ describe('time mapping', () => {
     expect(videoToFeedOffset(map, 10 ** 7)).toBe(3_000_000);
   });
 
-  it('falls back to the scheduled start when there is no sync data', () => {
+  it('falls back to the scheduled start when nothing is marked', () => {
     const scheduled = {
       ...feeds,
       SessionInfo: [{ offsetMs: 0, data: { StartDate: '2026-11-01T14:00:00', GmtOffset: '-06:00:00' } }],
@@ -45,22 +45,22 @@ describe('time mapping', () => {
 });
 
 describe('the frame on the database clock (signal-driven)', () => {
-  it('prefers a real DASH wall clock over curated VOD session_start so live/DVR streams never spoil (C1)', () => {
+  it('prefers a real DASH wall clock over a replay mark so live/DVR streams never spoil (C1)', () => {
     const map = mapOf(feeds, 9_000_000, 512.9);
     // Live/DVR stream: wallClockMs is present and video.currentTime is availabilityStartTime-based (~91M s).
     expect(playheadOf(map, 91_736_188, utcMs)).toBe(utcMs - LIVE_FRAME_LEAD_MS);
     expect(playheadOf(map, 91_736_188, utcMs, 7_552)).toBe(utcMs - 7_552);
-    // VOD replay: wallClockMs is null, so curated MultiViewer session_start aligns exactly.
+    // VOD replay: wallClockMs is null, so the mark of the start places it.
     expect(playheadOf(map, 512.9, null)).toBeCloseTo(utcMs - 1_000 + 2_000_000);
   });
 
-  it('uses a real DASH wall clock when there is no curated anchor, less its lead', () => {
+  it('uses a real DASH wall clock when nothing is marked, less its lead', () => {
     expect(LIVE_FRAME_LEAD_MS).toBe(7_600);
     expect(playheadOf(null, 100, utcMs)).toBe(utcMs - LIVE_FRAME_LEAD_MS);
     expect(playheadOf(mapOf(feeds, 9_000_000, null), 1_234.5, utcMs)).toBe(utcMs - LIVE_FRAME_LEAD_MS);
   });
 
-  it("uses MultiViewer's own lead for the session once it's published", () => {
+  it("uses the lead from the viewer's live mark", () => {
     expect(playheadOf(null, 100, utcMs, 7_552)).toBe(utcMs - 7_552);
   });
 
@@ -69,7 +69,7 @@ describe('the frame on the database clock (signal-driven)', () => {
     expect(playheadOf(mapOf(feeds, 9_000_000, null), 0, null, null, true)).toBe('awaiting-video');
   });
 
-  it("reports no-feed-clock or no-anchor once there is no wall clock and no curated anchor", () => {
+  it("reports no-feed-clock or no-anchor once there is no wall clock and no mark", () => {
     expect(playheadOf(null, 100, null, null, false)).toBe('no-feed-clock');
     expect(playheadOf(mapOf({}, 0, 100), 100, null, null, false)).toBe('no-feed-clock');
     const scheduled = {

@@ -7,10 +7,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import path from 'node:path';
 import { startApp } from './harness.mjs';
 import { prepareProfile } from './isolated.mjs';
+import { DEFAULT_RACE } from './starts.mjs';
 
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/mods-check.mjs <screenshot-dir> [sessionKey] [year] [lap]');
-const [sessionKey, year, lap] = [Number(process.argv[3] ?? 11396), Number(process.argv[4] ?? 2026), Number(process.argv[5] ?? 25)];
+const [sessionKey, year, lap] = [Number(process.argv[3] ?? DEFAULT_RACE.sessionKey), Number(process.argv[4] ?? 2026), Number(process.argv[5] ?? 25)];
 mkdirSync(outDir, { recursive: true });
 
 const NAME = 'lap_form';

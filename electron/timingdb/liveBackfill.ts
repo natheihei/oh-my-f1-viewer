@@ -6,7 +6,6 @@
 import zlib from 'node:zlib';
 import type { LiveRecord } from './ingest';
 import { LIVE_FEEDS, TELEMETRY_FEEDS } from './processors';
-import { startedAt } from './sync';
 
 export const BACKFILL_PROTOCOL_VERSION = 1;
 export const SUPPORTED_CHUNK_ENCODING = 'ndjson+gzip';
@@ -725,25 +724,20 @@ export function spliceDirectRecords(
   return { records, gap };
 }
 
-/** Extracts session start time, circuit key, and telemetry presence from backfilled records. */
+/** Extracts the circuit key and telemetry presence from backfilled records. */
 export function backfillMetadata(records: readonly LiveRecord[]): {
-  startedUtc: number | null;
   circuitKey: number | null;
   hasTelemetry: boolean;
 } {
-  let startedUtc: number | null = null;
   let circuitKey: number | null = null;
   let hasTelemetry = false;
   for (const record of records) {
-    if (record.topic === 'SessionData') {
-      const at = startedAt(record.data);
-      if (at !== null && (startedUtc === null || at < startedUtc)) startedUtc = at;
-    } else if (record.topic === 'SessionInfo' && circuitKey === null) {
+    if (record.topic === 'SessionInfo' && circuitKey === null) {
       const key = Number((record.data as { Meeting?: { Circuit?: { Key?: unknown } } })?.Meeting?.Circuit?.Key);
       if (key > 0) circuitKey = key;
     } else if (!hasTelemetry && isTelemetryTopic(record.topic)) {
       hasTelemetry = true;
     }
   }
-  return { startedUtc, circuitKey, hasTelemetry };
+  return { circuitKey, hasTelemetry };
 }

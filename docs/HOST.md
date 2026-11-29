@@ -46,7 +46,7 @@ A selector must return a value or an existing reference. Building a new object o
 | `schedule` | `ScheduleView` | Every meeting and session from 2023 on, refreshed each time the app starts, plus `state` and `reason` |
 | `sessionData` | `SessionDataView` | Whether there's session data and, if not, why (see below) |
 | `circuit` | `CircuitView` | The open session's circuit: outline, corners and pit loss (see below) |
-| `sync` | `SyncState` | Lining the data up with the video by hand: `open` (a session's data with a feed clock is open), `kind` (`live` for a video with a frame time, else `replay`), `blocked` (why the start can't be marked now, or null), `needed` (the data waits only for a mark), `mark` (the viewer's mark of that kind, `{ kind, ms }`, or null) and `fallback` (there's a placing of OMFV's own to go back to without it) |
+| `sync` | `SyncState` | Lining the data up with the video by hand: `open` (a session's data with a feed clock is open), `kind` (`live` for a video with a frame time, else `replay`), `blocked` (why the start can't be marked now, or null), `needed` (the data waits only for a mark), `mark` (the viewer's mark of that kind, `{ kind, ms }`, or null) and `fallback` (there's a placing of OMFV's own to go back to without it: a live or DVR stream's frame time, less the default lead) |
 | `syncStrip` | `SyncStrip` | The sync strip over the timeline: `step` (`find`, `adjust` or null when closed), `returnTo` (where the video was when it opened), `startSec` (the video second of the start it's about) and `nudgedSec` (how far the mark has moved since it was made) |
 | `components` | `ComponentInfo[]` | Every component a tile can show, including those from mods that loaded, without its code: `name`, `origin` (`installed`, the app's own, read-only and forked to change, or `local`, a mod), `title`, `description`, `args` (its props' schema, as plain JSON), `sessions` (the session types it applies to, or `null` for any), `needs` (the datasets it reads) and `size` (its shape and its least room in pixels, or `null`). It only changes when something registers or unregisters |
 | `mods` | `ModStatus[]` | Every mod in the mods folder: `name`, `state` (`loading`, `ready` or `failed`), `version`, `url` and `error`. See [MODS.md](MODS.md) |
@@ -296,8 +296,8 @@ feed id.
 
 ### `host.sync`
 
-Lining the session's data up with its video by hand: the sync strip, opened from SYNC ± beside the timeline or a chart waiting on it. A mark
-wins over anything fetched and is kept per video in the session database. None of these is an agent tool: the agent can't see the picture,
+Lining the session's data up with its video by hand: the sync strip, opened from SYNC ± beside the timeline or a chart waiting on it. The mark
+is all that places a replay, and is kept per video in the session database. None of these is an agent tool: the agent can't see the picture,
 so its prompt tells it to point the viewer to SYNC ±. Finding the start steps the video with `host.playback.pause` and `seekBy`.
 
 | Function | Arguments | Effect |

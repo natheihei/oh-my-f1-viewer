@@ -189,7 +189,7 @@ The SQLite session data ([SESSION_DATA.md](SESSION_DATA.md)), on the real archiv
 - Opening through the host: results hidden at the start of a replay, reads following the playhead, and direct table reads refused.
 - Retired cars on the 2026 United States race (session 11396), with `scripts/charts-check.mjs` (2026-11-09): at laps 20, 30 and 53 the timing
   tower marked the same cars `OUT` as the broadcast's tower, and the track map, pace and pit window left them out.
-- Marking the start by hand on the 2026 Las Vegas race (session 11420), in an isolated instance (2026-11-28). With no fetched start, the data
+- Marking the start by hand on the 2026 Las Vegas race (session 11420), in an isolated instance (2026-11-28). With nothing marked, the data
   waited and each chart offered "Mark the start", with SYNC ± lit. From a chart's button the video paused, ←→ stepped a second and ⇧←→ a
   frame (20 ms each), and the lights went out between 533.60 and 533.62 on the video. Enter on 533.62 drew every chart at once and showed
   the START tick, ⇧→ nudged the mark +0.1 s twice and back, and the row was in `video_marks`. Reopened, the data was ready in 1.4 s from
@@ -554,8 +554,8 @@ Not verified: an AppImage updating itself from GitHub.
   time, wait out a hang (20s stall limit, 6 attempts), and re-resolve as a last resort. After them, `scripts/stream-soak.mjs` got 10
   of 10 cycles ready (median 4.3s, worst 6.3s). Since stalls come in clusters, that doesn't prove they're gone, and the mitigations
   haven't been seen working during an actual stall.
-- **Per-channel offsets aren't applied.** So a data feed or F1 LIVE tile can sit a fraction of a second off the playhead. The sync API gives offsets per channel (0.4s for DATA and TRACKER, 0.08s for F1 LIVE, 0 for
-  onboards). F1 OpenViewer fetches them and never uses them. `diff` and `diffV2` have opposite signs on F1 LIVE, so what they mean
+- **Per-channel offsets aren't applied.** So a data feed or F1 LIVE tile can sit a fraction of a second off the playhead. MultiViewer's sync API gave offsets per channel (0.4s for DATA and TRACKER, 0.08s for F1 LIVE, 0 for
+  onboards) before it refused anonymous requests. F1 OpenViewer fetched them and never used them. `diff` and `diffV2` have opposite signs on F1 LIVE, so what they mean
   needs confirming by eye first. The sync engine already has an `offsetSec` input for them.
 - **No data while behind the join point of a live session.** A capture only has what arrived since the app connected, so watching a
   live race from its start shows nothing until the video catches up with that moment. Nothing displays session data yet.

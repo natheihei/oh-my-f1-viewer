@@ -14,7 +14,7 @@ import { prepareProfile } from './isolated.mjs';
 
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/build-check.mjs <screenshot-dir> [sessionKey] [year] [lap]');
-const [sessionKey, year, LAP] = [Number(process.argv[3] ?? 11396), Number(process.argv[4] ?? 2026), Number(process.argv[5] ?? 25)];
+const [sessionKey, year, LAP] = [Number(process.argv[3] ?? DEFAULT_RACE.sessionKey), Number(process.argv[4] ?? 2026), Number(process.argv[5] ?? 25)];
 const PARTS = process.env.OMFV_BUILD_PARTS ?? 'abc';
 mkdirSync(outDir, { recursive: true });
 
@@ -431,6 +431,7 @@ async function partSave() {
     path.join(modsDir, 'stopped', 'main.tsx'),
     `import Type from 'typebox';
 import { defineComponent } from 'omfv';
+import { DEFAULT_RACE } from './starts.mjs';
 
 const lap = undefined as unknown as { number: number };
 

@@ -3,7 +3,7 @@
 // tile, and manifest.json lists every chart with its args, the props it was given and its screenshot. With
 // --keep, it then leaves every chart on screen and the app running, for a person to look at.
 //
-// Usage (the latest replay race unless --session names one): node scripts/all-charts.mjs <out-dir> [--session <key>] [--year 2026] [--lap 30] [--only a,b] [--keep]
+// Usage (2026 Las Vegas unless --session names one): node scripts/all-charts.mjs <out-dir> [--session <key>] [--year 2026] [--lap 30] [--only a,b] [--keep]
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { frontRunners, openRace, seekToLap, startIsolatedApp } from './isolated.mjs';

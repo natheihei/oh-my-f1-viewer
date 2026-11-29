@@ -14,15 +14,17 @@ import path from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { MAIN_PROFILE, startElectron } from './platform.mjs';
+import { seedMarks, DEFAULT_RACE } from './starts.mjs';
 
 const keep = process.argv.includes('--keep');
 const args = process.argv.filter((a) => a !== '--keep');
 const outDir = args[2];
-const raceName = args[3] ?? '';
+const raceName = args[3] ?? DEFAULT_RACE.name;
 if (!outDir) throw new Error('Usage: node scripts/codes-check.mjs <screenshot-dir> <race>');
 mkdirSync(outDir, { recursive: true });
 const userData = mkdtempSync(path.join(process.env.OMFV_SCRATCH ?? tmpdir(), 'omfv-codes-'));
 for (const f of ['omfv-session.json', 'omfv-cookies.json']) copyFileSync(path.join(MAIN_PROFILE, f), path.join(userData, f));
+seedMarks(userData);
 
 const PORT = 5231;
 const CDP = 9371;

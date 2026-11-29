@@ -13,17 +13,19 @@ import path from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { MAIN_PROFILE, startElectron } from './platform.mjs';
+import { seedMarks, DEFAULT_RACE } from './starts.mjs';
 
 const outDir = process.argv[2];
 if (!outDir) throw new Error('Usage: node scripts/ribbon-check.mjs <screenshot-dir> [car] [session key] [vite port] [cdp port]');
 const CAR = Number(process.argv[3] ?? 3);
-const SESSION = String(process.argv[4] ?? 11412);
+const SESSION = String(process.argv[4] ?? DEFAULT_RACE.sessionKey);
 const PORT = Number(process.argv[5] ?? 5199);
 const CDP = Number(process.argv[6] ?? 9339);
 mkdirSync(outDir, { recursive: true });
 const scratch = process.env.OMFV_SCRATCH ?? tmpdir();
 const userData = mkdtempSync(path.join(scratch, 'omfv-ribbon-'));
 for (const f of ['omfv-session.json', 'omfv-cookies.json']) copyFileSync(path.join(MAIN_PROFILE, f), path.join(userData, f));
+seedMarks(userData);
 
 const server = await createServer({ server: { port: PORT, strictPort: true }, cacheDir: path.join(userData, 'vite'), logLevel: 'error' });
 await server.listen();

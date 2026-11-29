@@ -15,16 +15,18 @@ import path from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
 import { MAIN_PROFILE, startElectron } from './platform.mjs';
+import { markStart, seedMarks, DEFAULT_RACE } from './starts.mjs';
 
 const keep = process.argv.includes('--keep');
 const args = process.argv.filter((a) => a !== '--keep');
 const outDir = args[2];
-const raceName = args[3] ?? '';
+const raceName = args[3] ?? DEFAULT_RACE.name;
 const patterns = (args[4] ?? '').split(',').filter(Boolean);
 if (!outDir || !patterns.length) throw new Error('Usage: node scripts/status-check.mjs <screenshot-dir> <race> <message pattern>[,...]');
 mkdirSync(outDir, { recursive: true });
 const userData = mkdtempSync(path.join(process.env.OMFV_SCRATCH ?? tmpdir(), 'omfv-status-'));
 for (const f of ['omfv-session.json', 'omfv-cookies.json']) copyFileSync(path.join(MAIN_PROFILE, f), path.join(userData, f));
+seedMarks(userData);
 
 const PORT = 5229;
 const CDP = 9369;
@@ -61,8 +63,6 @@ const opened = await page.evaluate(async (raceName) => {
   const { host, read } = await import('/src/host/index.ts');
   if (!(await host.account.status()).f1tv.signedIn) return { error: 'F1 TV is not signed in' };
   host.audio.setVolume({ volume: 0 });
-  let start = null;
-  window.omfv.data.onStatus((s) => s.sessionStartSec != null && (start = s.sessionStartSec));
   const events = (await host.catalog.events({ year: 2026 })).filter((e) => e.endMs < Date.now() && !e.isTest).reverse();
   let race = null;
   for (const e of events) {
@@ -72,15 +72,16 @@ const opened = await page.evaluate(async (raceName) => {
   if (!race) return { error: `no replay race matching "${raceName}"` };
   await host.session.open({ contentId: race.contentId, title: race.title });
   const deadline = Date.now() + 120_000;
-  while (Date.now() < deadline && read().sessionData.state !== 'ready') await new Promise((r) => setTimeout(r, 500));
+  while (Date.now() < deadline && !['ready', 'waiting'].includes(read().sessionData.state)) await new Promise((r) => setTimeout(r, 500));
   await new Promise((r) => setTimeout(r, 1500));
-  return { title: `${race.title} (${race.sessionKey})`, start, feeds: read().feeds.map((f) => ({ id: f.id, kind: f.kind, number: f.number, label: f.label })) };
+  return { title: `${race.title} (${race.sessionKey})`, contentId: race.contentId, feeds: read().feeds.map((f) => ({ id: f.id, kind: f.kind, number: f.number, label: f.label })) };
 }, raceName);
 if (opened.error) {
   console.log('FAIL', opened.error);
   await done(1);
 }
-console.log(`opened ${opened.title}`);
+opened.start = await markStart(page, opened.contentId);
+console.log(`opened ${opened.title}, lights out at video ${opened.start}s`);
 
 /** Seeks to a few seconds after the first message like `pattern`, as race control sent it. */
 async function seekToMessage(pattern) {

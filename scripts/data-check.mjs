@@ -5,6 +5,7 @@ import { statSync } from 'node:fs';
 import path from 'node:path';
 import { startApp } from './harness.mjs';
 import { MAIN_PROFILE } from './platform.mjs';
+import { DEFAULT_RACE, KNOWN_STARTS } from './starts.mjs';
 
 const [sessionKey, meetingKey, year] = [Number(process.argv[2] ?? 11396), Number(process.argv[3] ?? 1297), Number(process.argv[4] ?? 2026)];
 const { page, stop } = await startApp(5194);
@@ -127,20 +128,33 @@ check('nothing ingested again', second.ms < 2000, `${second.ms}ms`);
 await page.evaluate(() => window.omfv.data.close());
 
 console.log('\nThrough the host, in a real session (muted, from the start)…');
-const viaHost = await page.evaluate(async (year) => {
+const viaHost = await page.evaluate(async ({ year, starts, sessionKey }) => {
   const { host, read } = await import('/src/host/index.ts');
   host.audio.setVolume({ volume: 0 });
   let lastStatus = null;
   window.omfv.data.onStatus((status) => {
     if (status.clock) lastStatus = status;
   });
-  const events = await host.catalog.events({ year });
-  const past = events.filter((e) => e.endMs < Date.now() - 7 * 864e5 && !e.isTest).at(-1);
-  const sessions = await host.catalog.sessions({ pageId: past.pageId, year });
-  const race = sessions.find((s) => s.type === 'race' && s.status === 'replay');
+  // A replay whose start is known, so its data is placed on the video.
+  let race = null;
+  for (const e of await host.catalog.events({ year })) {
+    race = (await host.catalog.sessions({ pageId: e.pageId, year })).find((s) => s.type === 'race' && String(s.sessionKey) === sessionKey);
+    if (race) break;
+  }
   await host.session.open({ contentId: race.contentId, title: race.title });
   const deadline = Date.now() + 90_000;
-  while (Date.now() < deadline && read().sessionData.state !== 'ready') await new Promise((r) => setTimeout(r, 500));
+  while (Date.now() < deadline && !['ready', 'waiting'].includes(read().sessionData.state)) await new Promise((r) => setTimeout(r, 500));
+  // A replay waits for the viewer's mark of the start: mark it as SYNC ± would, where it's known.
+  const known = starts[race.contentId]?.start;
+  if (read().sync.needed && known != null) {
+    while (Date.now() < deadline && !Object.values(read().streams).some((s) => s.status === 'ready')) await new Promise((r) => setTimeout(r, 300));
+    host.sync.begin();
+    await host.playback.seek({ time: known });
+    while (Date.now() < deadline && Math.abs(read().clock.timeSec - known) > 0.01) await new Promise((r) => setTimeout(r, 100));
+    await host.sync.mark();
+    host.sync.done();
+    while (Date.now() < deadline && read().sessionData.state !== 'ready') await new Promise((r) => setTimeout(r, 500));
+  }
   const startRevision = read().sessionData.revision;
   const until = Date.now() + 90_000;
   while (Date.now() < until && !(read().sessionData.revision > startRevision + 2)) await new Promise((r) => setTimeout(r, 500));
@@ -149,7 +163,8 @@ const viaHost = await page.evaluate(async (year) => {
   const numbers = new Set(data.drivers?.map((driver) => driver.driver_number));
 
   // Lights out on the video must be lights out in the data.
-  const link = { sessionStartSec: lastStatus?.sessionStartSec ?? null, clock: lastStatus?.clock ?? null };
+  const mark = read().sync.mark;
+  const link = { contentId: race.contentId, sessionStartSec: mark?.kind === 'replay' ? mark.ms / 1000 : null, clock: lastStatus?.clock ?? null };
   if (link.sessionStartSec != null) {
     const startedAt = async (seconds) => {
       await host.playback.seek({ time: seconds });
@@ -193,13 +208,13 @@ const viaHost = await page.evaluate(async (year) => {
     onboards: onboards.length,
     onboardsMatched: onboards.filter((feed) => numbers.has(feed.number)).length,
   };
-}, year);
+}, { year: DEFAULT_RACE.year, starts: KNOWN_STARTS, sessionKey: DEFAULT_RACE.sessionKey });
 console.log(`     ${JSON.stringify(viaHost)}`);
 check('ready through the host', viaHost.state === 'ready');
 const { link } = viaHost;
 check("F1 TV's session key finds the same session in the database", viaHost.sameSession);
 check("onboard feeds match drivers by number", viaHost.onboards > 0 && viaHost.onboards === viaHost.onboardsMatched, `${viaHost.onboardsMatched}/${viaHost.onboards}`);
-check('F1 TV has sync data for this session', link.sessionStartSec != null, `lights out at video ${link.sessionStartSec}s`);
+check("the replay's start is marked", link.sessionStartSec != null, link.sessionStartSec != null ? `lights out at video ${link.sessionStartSec}s` : `add replay ${link.contentId} to KNOWN_STARTS in scripts/starts.mjs`);
 if (link.before) {
   check('before lights out on the video, the session has not started', link.before.started === false, JSON.stringify(link.before));
   check('after lights out on the video, it has', link.after.started === true, JSON.stringify(link.after));
