@@ -1,0 +1,10 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "outDir": "dist",
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": ["build.ts", "login.ts", "publish.ts", "rollback.ts", "lib/**/*.ts"],
+  "exclude": ["**/*.test.ts", "dist/**/*"]
+}

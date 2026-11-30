@@ -1,0 +1,42 @@
+{
+  "name": "@omfv/contracts",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./backfill": {
+      "types": "./dist/backfill.d.ts",
+      "default": "./dist/backfill.js"
+    },
+    "./f1tv": {
+      "types": "./dist/f1tv.d.ts",
+      "default": "./dist/f1tv.js"
+    },
+    "./refdata": {
+      "types": "./dist/refdata.d.ts",
+      "default": "./dist/refdata.js"
+    },
+    "./session": {
+      "types": "./dist/session.d.ts",
+      "default": "./dist/session.js"
+    }
+  },
+  "files": ["dist"],
+  "scripts": {
+    "build": "tsc -b",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.9"
+  }
+}

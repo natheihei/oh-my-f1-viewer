@@ -8,16 +8,27 @@ names the old profile, `~/.config/f1a`, or reads what the old name wrote. The lo
 
 ## Build targets
 
-The repo builds the app, two tools that share no code with it, and one tool built on the app's own F1 TV modules. Each has its own build manifest.
+This repo is an npm-workspaces monorepo (`apps/*`, `libs/*`), plus the isolated `site/` build. Run workspace commands (`npm run build:libs`, `npm run check`) from the repo root, and run target-specific commands from each `apps/<name>/` directory.
 
-| Target | Where | Stack | Build |
+| Target | Where | Stack | Commands (from its directory) |
 | --- | --- | --- | --- |
-| OMFV electron app | Repo root: `electron/` (main process), `src/` (renderer), `shared/` (imported by both) | Electron, React, Vite | `npm run build`. See [README.md](README.md) |
-| OMFV product site | `site/` | Astro (static), Tailwind CSS v4 | `npm run build` in `site/`, which writes `site/dist/`. See [site/README.md](site/README.md). Deployed to Cloudflare Workers: see [site/DEPLOY.md](site/DEPLOY.md) |
-| OMFV live timing ingestor | `ingest/` | TypeScript, Node.js (`ws`, Playwright) | `npm run check` / `npm run login` / `npm run ingest` in `ingest/`. Writes v1 static chunks + manifest directly to R2 or local dir. See [ingest/README.md](ingest/README.md) |
-| OMFV startfinder | `startfinder/`, built by `tsconfig.startfinder.json` at the root | Electron, TypeSafe's Jev | `npm run startfinder -- --year 2026 --event "las vegas" --session race`. Finds the video frame a session starts at in its F1 TV replay, by looking at its frames. Nothing reads what it finds yet. See [startfinder/README.md](startfinder/README.md) |
+| OMFV electron app | `apps/desktop/` (`electron/`, `src/`, `shared/`) | Electron, React, Vite | `npm run dev`, `npm run build`, `npm run check`, `npm run dist`. See [README.md](README.md) |
+| OMFV live timing ingestor | `apps/ingest/` | TypeScript, Node.js (`ws`, Playwright) | `npm run check`, `npm run login`, `npm run ingest`. Writes v1 static chunks + manifest directly to R2 or local dir. See [apps/ingest/README.md](apps/ingest/README.md) |
+| OMFV refdata | `apps/refdata/` | TypeScript, Node.js | `npm run check`, `npm run login`, `npm run build:data`, `npm run publish`, `npm run rollback`. Builds and publishes v1 circuit reference data to R2. See [apps/refdata/README.md](apps/refdata/README.md) |
+| OMFV startfinder | `apps/startfinder/` | Electron, TypeSafe's Jev | `npm run login`, `npm start -- --year 2026 --event "las vegas" --session race`. Finds the video frame a session starts at in its F1 TV replay, by looking at its frames. Nothing reads what it finds yet. See [apps/startfinder/README.md](apps/startfinder/README.md) |
+| OMFV product site | `site/` (isolated, not a workspace) | Astro (static), Tailwind CSS v4 | `npm run build` in `site/`, which writes `site/dist/`. See [site/README.md](site/README.md). Deployed to Cloudflare Workers: see [site/DEPLOY.md](site/DEPLOY.md) |
 
-Don't import across the first three. The site keeps its own copies of the logo from `icons/`. startfinder imports the app's F1 TV modules (`electron/vendor/f1ov`, `electron/f1tv/catalog.ts`) and nothing else from the other targets, and nothing imports it. It has its own sign-in and config, in `~/.config/omfv-startfinder/`.
+### Shared libraries (`libs/*`)
+
+| Package | Where | Purpose |
+| --- | --- | --- |
+| `@omfv/contracts` | `libs/contracts/` | Zero-dep shared file/wire contracts (`backfill`, `refdata`, `f1tv`, `session`) |
+| `@omfv/timingdb` | `libs/timingdb/` | Pure Node SQLite session store, feed ingestion/processors, feed clock, and circuit derivation |
+| `@omfv/f1tv` | `libs/f1tv/` | Vendored F1OpenViewer (`vendor/f1ov/`) and F1 TV catalog parsing |
+| `@omfv/r2` | `libs/r2/` | Zero-dep AWS SigV4 R2/S3 object store, local FS store, and backup/rollback client |
+| `@omfv/cli-auth` | `libs/cli-auth/` | Shared `config.env` loader and F1 TV CLI token/browser auth (optional `playwright` peer) |
+
+`site/` is completely isolated and never imports from `apps/*` or `libs/*` (it keeps its own copies of the logo from `icons/`). Each workspace under `apps/*` and `libs/*` must declare every external/workspace package it imports in its own `package.json`, enforced by [tests/dependencies.test.ts](tests/dependencies.test.ts). Each CLI tool keeps its own isolated config directory (`~/.config/omfv-live-ingest/`, `~/.config/omfv-refdata/`, `~/.config/omfv-startfinder/`).
 
 ## Docs
 

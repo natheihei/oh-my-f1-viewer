@@ -1,0 +1,11 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "outDir": "dist",
+    "rootDir": ".",
+    "types": ["node"]
+  },
+  "include": ["main.ts", "login.ts", "lib/**/*.ts"],
+  "exclude": ["**/*.test.ts", "renderer/**/*", "dist/**/*", "out/**/*", "*.mjs"]
+}

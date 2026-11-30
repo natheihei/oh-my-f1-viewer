@@ -1,0 +1,33 @@
+/**
+ * Re-exports the shared v1 static backfill contract from `@omfv/contracts/backfill`.
+ */
+export {
+  CHUNK_ENCODING,
+  COMPRESSED_FEEDS,
+  LIVE_FEEDS,
+  PROTOCOL_VERSION,
+  SESSIONS_INDEX_KEY,
+  TELEMETRY_FEEDS,
+  TIMING_FEEDS,
+  chunkObjectKey,
+  chunkPublicPath,
+  formatChunkFilename,
+  manifestObjectKey,
+  streamForTopic,
+  toSessionSummary,
+  type BackfillLiveRecord as LiveRecord,
+  type ChunkMeta,
+  type Gap,
+  type GapEvent,
+  type LeaseConflictDetail,
+  type LiveFeed,
+  type ParsedLiveRecord,
+  type SessionInfoExtracted,
+  type SessionManifest,
+  type SessionMetaUpdate,
+  type SessionStatus,
+  type SessionSummary,
+  type SessionsIndex,
+  type StreamKind,
+  type TailSummary,
+} from '@omfv/contracts/backfill';

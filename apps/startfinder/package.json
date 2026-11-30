@@ -1,0 +1,31 @@
+{
+  "name": "@omfv/startfinder",
+  "version": "0.1.0",
+  "description": "Finds session start frames in F1 TV replays using TypeSafe's Jev",
+  "private": true,
+  "type": "commonjs",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc && node build.mjs",
+    "start": "npm run build && env -u CHROME_DESKTOP electron dist/main.js",
+    "login": "npm run build && node dist/login.js",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test"
+  },
+  "dependencies": {
+    "@omfv/cli-auth": "*",
+    "@omfv/contracts": "*",
+    "@omfv/f1tv": "*",
+    "@typesafe-ai/sdk": "0.7.0",
+    "esbuild": "0.28.2",
+    "playwright": "^1.56.0",
+    "shaka-player": "^5.0.5"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.9"
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "files": [],
+  "references": [
+    { "path": "libs/contracts" },
+    { "path": "libs/timingdb" },
+    { "path": "libs/f1tv" },
+    { "path": "libs/r2" },
+    { "path": "libs/cli-auth" }
+  ]
+}

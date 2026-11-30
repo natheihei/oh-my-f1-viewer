@@ -1,72 +1,20 @@
 {
-  "name": "oh-my-f1-viewer",
-  "version": "0.1.0",
-  "description": "Agent-driven F1 multi-view streaming app",
+  "name": "oh-my-f1-viewer-monorepo",
   "private": true,
   "license": "MIT",
-  "type": "commonjs",
-  "main": "dist-electron/electron/main.js",
+  "workspaces": [
+    "apps/*",
+    "libs/*"
+  ],
   "scripts": {
-    "dev": "npm run build:electron && concurrently -k -n vite,tsc,app \"vite\" \"tsc -w --preserveWatchOutput -p tsconfig.electron.json\" \"wait-on http://127.0.0.1:5173 && env -u CHROME_DESKTOP ELECTRON_START_URL=http://127.0.0.1:5173 electron .\"",
-    "build": "npm run build:electron && vite build",
-    "build:electron": "tsc -p tsconfig.electron.json && npm run build:types",
-    "start": "npm run build && env -u CHROME_DESKTOP electron .",
-    "dist": "npm run build && electron-builder",
-    "vmp:sign": "python3 -m castlabs_evs.vmp sign-pkg node_modules/electron/dist",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.refdata.json && tsc --noEmit -p tsconfig.startfinder.json",
-    "test": "vitest run",
-    "check": "npm run typecheck && npm test",
-    "build:types": "tsc -p tsconfig.types.json",
-    "build:refdata": "tsc -p tsconfig.refdata.json",
-    "refdata:login": "npm run build:refdata && node dist-refdata/refdata/login.js",
-    "refdata:build": "npm run build:refdata && node dist-refdata/refdata/build.js",
-    "refdata:publish": "npm run build:refdata && node dist-refdata/refdata/publish.js",
-    "refdata:rollback": "npm run build:refdata && node dist-refdata/refdata/rollback.js",
-    "build:startfinder": "tsc -p tsconfig.startfinder.json && node startfinder/build.mjs",
-    "startfinder": "npm run build:startfinder && env -u CHROME_DESKTOP electron dist-startfinder/startfinder/main.js",
-    "startfinder:login": "npm run build:startfinder && node dist-startfinder/startfinder/login.js"
-  },
-  "dependencies": {
-    "@earendil-works/chord": "1.6.1",
-    "@earendil-works/pi-ai": "1.6.1",
-    "@earendil-works/pi-durable": "1.6.1",
-    "@fontsource/jetbrains-mono": "^5.2.8",
-    "@typesafe-ai/sdk": "0.7.0",
-    "axios": "^1.20.0",
-    "electron-updater": "^6.8.11",
-    "esbuild": "0.28.2",
-    "gridstack": "^14.1.0",
-    "minimatch": "11.0.3",
-    "posthog-node": "5.63.0",
-    "react": "^19.2.4",
-    "react-dom": "^19.2.4",
-    "shaka-player": "^5.0.5",
-    "sherpa-onnx-node": "2.0.3",
-    "typebox": "1.3.27",
-    "undici": "^7.29.0",
-    "ws": "^8.21.0",
-    "zustand": "^5.0.8"
+    "build:libs": "tsc -b tsconfig.libs.json",
+    "typecheck": "npm run build:libs && npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspaces --if-present && vitest run tests/dependencies.test.ts",
+    "check": "npm run typecheck && npm test"
   },
   "devDependencies": {
-    "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^24.0.0",
-    "@types/react": "^19.2.14",
-    "@types/react-dom": "^19.2.3",
-    "@types/ws": "^8.18.1",
-    "@vitejs/plugin-react": "^5.1.4",
-    "concurrently": "^9.2.1",
-    "electron": "github:castlabs/electron-releases#v45.2.1+wvcus",
-    "electron-builder": "^26.18.0",
-    "playwright": "^1.56.0",
-    "tailwindcss": "^4.3.5",
     "typescript": "^5.9.3",
-    "vite": "^7.3.1",
-    "vitest": "^4.1.9",
-    "wait-on": "^9.0.4"
-  },
-  "homepage": "https://oh-my-f1-viewer.yueyao.run",
-  "author": {
-    "name": "oh-my-f1-viewer",
-    "url": "https://oh-my-f1-viewer.yueyao.run"
+    "vitest": "^4.1.9"
   }
 }

@@ -26,13 +26,15 @@ on:
   pull_request:
     paths:
       - .github/workflows/app-release.yml
-      - electron-builder.yml
-      - build/**
-      - electron/appFiles.ts
-      - electron/updates.ts
-      - scripts/packaged-check.mjs
+      - apps/desktop/electron-builder.yml
+      - apps/desktop/build/**
+      - apps/desktop/electron/appFiles.ts
+      - apps/desktop/electron/updates.ts
+      - apps/desktop/scripts/packaged-check.mjs
       - package.json
       - package-lock.json
+      - apps/desktop/package.json
+      - libs/*/package.json
 
 permissions:
   contents: write
@@ -131,7 +133,9 @@ jobs:
           node node_modules/electron/install.js
 
       - name: Build
-        run: npm run build
+        run: |
+          npm run build:libs
+          cd apps/desktop && npm run build
 
       # Every release is signed with OMFV's Developer ID, so Squirrel.Mac installs an update over the app, and the
       # keychain entry holding the sign-ins trusts every release by its Team ID. It's notarized, so Gatekeeper opens a
@@ -213,12 +217,14 @@ jobs:
           # The PostHog project's key, for the anonymous usage counts (electron/telemetry.ts, docs/TELEMETRY.md). Only a
           # release gets it: a pull request's or a dry run's build has none, so it never sends.
           POSTHOG_KEY: ${{ github.event_name == 'workflow_dispatch' && !inputs.dry_run && secrets.POSTHOG_KEY || '' }}
+        working-directory: apps/desktop
         run: npx electron-builder --${{ matrix.platform }} --publish never -c.extraMetadata.version=${{ needs.version.outputs.semver }} -c.extraMetadata.omfvPosthogKey="$POSTHOG_KEY" ${SIGN_AS:-}
 
       # An update installs only over an app with the same identity, which for a Developer ID is its Team ID. Ad-hoc,
       # each build's is its own hash. The .dmg is what's downloaded, so its app is the one Gatekeeper has to accept.
       - name: Check the Mac signature
         if: matrix.platform == 'mac'
+        working-directory: apps/desktop
         run: |
           set -euo pipefail
           app=release/mac-arm64/oh-my-f1-viewer.app
@@ -245,12 +251,12 @@ jobs:
         with:
           name: omfv-${{ needs.version.outputs.name }}-${{ matrix.platform }}
           path: |
-            release/*.pacman
-            release/*.AppImage
-            release/*.dmg
-            release/*.zip
-            release/*.exe
-            release/latest*.yml
+            apps/desktop/release/*.pacman
+            apps/desktop/release/*.AppImage
+            apps/desktop/release/*.dmg
+            apps/desktop/release/*.zip
+            apps/desktop/release/*.exe
+            apps/desktop/release/latest*.yml
           if-no-files-found: error
 
   release:
