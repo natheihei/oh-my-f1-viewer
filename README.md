@@ -66,7 +66,7 @@ What you type, then what you get. From the 2026 Las Vegas Grand Prix.
 - **Multi-view, in sync.** The race feed, onboards and charts all follow one session clock.
 - **No spoilers.** Charts and the agent only see data up to the frame on screen.
 - **Race charts.** Battles, gaps, timing, tyres, pit windows and telemetry, built from F1's timing feed.
-- **Builds what's missing.** Ask for a view that isn't there, and the agent writes it as a [mod](docs/MODS.md) you can keep
+- **Builds what's missing.** Ask for a view that isn't there, and the agent writes it as a [mod](apps/desktop/docs/architecture/MODS.md) you can keep
   or undo.
 - **Replays and live races.** Any session from 2023 on.
 

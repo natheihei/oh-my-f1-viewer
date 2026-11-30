@@ -16,7 +16,7 @@ Protection comes in layers, from the data up. Each one assumes the layer above i
 
 ## Data as of the playhead
 
-[SESSION_DATA.md](SESSION_DATA.md) has the details.
+[SESSION_DATA.md](../../../../docs/SESSION_DATA.md) has the details.
 
 - **Every row knows when it was revealed.** `visible_from` is when the feed made a row known, on the same clock as the playhead. A row's own `date` can't
   serve, because a message often reports something earlier than when it was sent.
@@ -136,7 +136,7 @@ session or see a chart.
   the same consent. Its reason, which the offer shows, comes from the viewing agent, under its own rules. What the viewing agent hands
   over is a note of its own and any tiles' errors. The build agent's conversation is its own, ends with the build, and reaches the viewing agent only as one line the app writes. What it
   says to the viewer while building depends on its prompt. See [BUILD_MODE.md](BUILD_MODE.md).
-- **Commentary captions.** Not in the app yet. They contain the race, so reading them ahead has to go through the check. See [CAPTIONS.md](CAPTIONS.md).
+- **Commentary captions.** Not in the app yet. They contain the race, so reading them ahead has to go through the check. See [CAPTIONS.md](../logs/CAPTIONS.md).
 
 ## How it's checked
 
@@ -145,4 +145,4 @@ session or see a chart.
 - `electron/agent/extensions/forgetReadAhead.test.ts` and `electron/agent/agent.test.ts`: collapsing, in the request and in compaction.
 - `scripts/seek-check.mjs`: the check in the real palette with the real model, including later turns sent after a read-ahead turn is cut down.
 
-Compaction has only run against a fake model. See [STATUS.md](STATUS.md).
+Compaction has only run against a fake model. See [STATUS.md](../logs/STATUS.md).

@@ -81,7 +81,7 @@ Closing the window quits, on macOS too, where Mac apps usually stay in the dock:
 
 ### Usage counts
 
-A release sends anonymous usage counts to PostHog: see [TELEMETRY.md](TELEMETRY.md). The **Package** step adds the PostHog
+A release sends anonymous usage counts to PostHog: see [TELEMETRY.md](../apps/desktop/docs/architecture/TELEMETRY.md). The **Package** step adds the PostHog
 project's key as `-c.extraMetadata.omfvPosthogKey`, from the repo secret `POSTHOG_KEY`, and only when it's run by hand and isn't a
 dry run. Without the secret, a release sends nothing. Set it with `gh secret set POSTHOG_KEY`.
 

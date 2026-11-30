@@ -1,7 +1,7 @@
 # Development
 
-How to drive the app while working on it, and the checks that run it. [README.md](../README.md) has how to run it from source,
-and [RELEASE.md](RELEASE.md#install-it) how to install a release.
+How to drive the app while working on it, and the checks that run it. [README.md](../../README.md) has how to run it from source,
+and [RELEASE.md](../../../../docs/RELEASE.md#install-it) how to install a release.
 
 ## Commands in the app
 
@@ -40,12 +40,12 @@ Typecheck and unit tests. The scripts below run the real app in Electron, and al
 
 A check that needs a sign-in runs an OMFV of its own, apart from any other on the machine, on a fresh profile with copies of
 the F1 TV sign-in and, when it needs the agent, of the agent's sign-in and settings from the main profile. An agent sign-in the
-run refreshed is written back, so the original stays valid ([scripts/isolated.mjs](../scripts/isolated.mjs)). On Hyprland the
+run refreshed is written back, so the original stays valid ([scripts/isolated.mjs](../../scripts/isolated.mjs)). On Hyprland the
 check's window opens on workspace 3 without taking focus; elsewhere, macOS included, it opens as an ordinary window in front
-([scripts/platform.mjs](../scripts/platform.mjs)).
+([scripts/platform.mjs](../../scripts/platform.mjs)).
 
 A replay's data waits for the viewer's mark of the start, and a fresh profile has none. So the checks open the 2026 Las Vegas race unless
-told otherwise (`DEFAULT_RACE` in [scripts/starts.mjs](../scripts/starts.mjs)), each check's profile starts with the marks listed there
+told otherwise (`DEFAULT_RACE` in [scripts/starts.mjs](../../scripts/starts.mjs)), each check's profile starts with the marks listed there
 written into its session database, and a check that needs one marks it as SYNC ± would. Another race works once its start is listed: one
 that isn't stops and says to mark it in the app and add it there.
 
@@ -85,13 +85,13 @@ node scripts/seek-check.mjs
 npm run build && node scripts/prod-check.mjs
 ```
 
-This one runs the packaged app that `npm run dist` makes, as a release installs it: see [RELEASE.md](RELEASE.md#check-a-build).
+This one runs the packaged app that `npm run dist` makes, as a release installs it: see [RELEASE.md](../../../../docs/RELEASE.md#check-a-build).
 
 ```bash
 npm run dist && node scripts/packaged-check.mjs /tmp/packaged-check
 ```
 
-This one updates an AppImage from one release to the next, served from localhost: see [RELEASE.md](RELEASE.md#check-a-build).
+This one updates an AppImage from one release to the next, served from localhost: see [RELEASE.md](../../../../docs/RELEASE.md#check-a-build).
 
 ```bash
 npm run build && node scripts/update-check.mjs /tmp/update-check
@@ -217,5 +217,5 @@ starts again on the same profile to check the capture is rebuilt with the time c
 node scripts/packaged-live-extra.mjs /tmp/packaged-live-extra
 ```
 
-See [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits together and [STATUS.md](STATUS.md) for what is
+See [ARCHITECTURE.md](ARCHITECTURE.md) for how it fits together and [STATUS.md](../logs/STATUS.md) for what is
 verified and what isn't.

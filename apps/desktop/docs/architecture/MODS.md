@@ -2,7 +2,7 @@
 
 A mod is a plugin: a folder, outside the app's source, that adds something to the app. The app watches the folder, compiles what's in
 it and reloads it on every save, while the session and the streams keep playing. Anyone can write one: you in an editor, or a coding
-agent in a shell. Agreed on 2026-11-09 and built the same day. [STATUS.md](STATUS.md) says what's verified.
+agent in a shell. Agreed on 2026-11-09 and built the same day. [STATUS.md](../logs/STATUS.md) says what's verified.
 
 This is Herdr's mod system adapted to OMFV. [DESIGN.md](DESIGN.md) explains why components use only the host, which is what lets one
 come from a mod.
@@ -30,7 +30,7 @@ the same renderer. There's no sandbox: a mod is trusted like anything else the u
 
 The folder's name is the mod's: lower-case letters, digits, `_` and `-`, starting with a letter. While a mod defines one component, the
 component's name must match it, and can't be the name of an installed component.
-[examples/mods/lap_form](../examples/mods/lap_form/main.tsx) is a complete one. In short:
+[examples/mods/lap_form](../../examples/mods/lap_form/main.tsx) is a complete one. In short:
 
 ```tsx
 import { useMemo } from 'react';

@@ -26,7 +26,7 @@ until they've happened.
 
 ## The circuit
 
-The circuit comes from our static `omfv-refdata` R2 bucket (`https://refdata.oh-my-f1-viewer.yueyao.run/v1/circuits/{circuitKey}.json`, overridable via `OMFV_REFDATA_URL`), generated from Formula 1's own `livetiming.formula1.com` archives plus optional curated overlays in [refdata/](../refdata/README.md). The main process fetches it with `If-None-Match` (ETag), validates its `v1` schema (`shared/circuitRefdata.ts`), and stores it in `t_kv` under `circuit:<key>`. When a session opens, the cached copy is published at once, then refreshed.
+The circuit comes from our static `omfv-refdata` R2 bucket (`https://refdata.oh-my-f1-viewer.yueyao.run/v1/circuits/{circuitKey}.json`, overridable via `OMFV_REFDATA_URL`), generated from Formula 1's own `livetiming.formula1.com` archives plus optional curated overlays in [refdata/](REFDATA.md). The main process fetches it with `If-None-Match` (ETag), validates its `v1` schema (`shared/circuitRefdata.ts`), and stores it in `t_kv` under `circuit:<key>`. When a session opens, the cached copy is published at once, then refreshed.
 
 If no hosted file exists yet (404 / offline) or the hosted file omits `outline`, the client still publishes a `ready` circuit with empty optional fields (`corners: []`, `rotation: 0`, `pitLoss` nulls, `marshalSectors: null`) so non-outline charts degrade gracefully, and derives `outline` on the fly from the session's `location` telemetry (`shared/circuitDerive.ts`) once available.
 
@@ -99,7 +99,7 @@ measured on the store directly. The tower is also cheaper for it, so it doesn't 
 
 ## `radio_utterances`
 
-The one table F1 doesn't fill. [TEAM_RADIO.md](TEAM_RADIO.md) has how a message is detected; `electron/radio/utterances.ts` writes the row
+The one table F1 doesn't fill. [TEAM_RADIO.md](../apps/desktop/docs/architecture/TEAM_RADIO.md) has how a message is detected; `electron/radio/utterances.ts` writes the row
 when it ends, and keeps its recording in the profile's `radio-cache/<session_key>/` folder, as 16 kHz mono, denoised and raw.
 
 | Column | What it holds |
@@ -240,7 +240,7 @@ Optional historical live backfill is served directly as static files (e.g. from 
   - Polling continues until both timing and telemetry chunks cover up to the viewer's join timestamp `T1` (or `manifest.status === 'finished'`), eliminating flush-lag gaps even when the ingestor is delayed.
 - **Agent status:** When backfill is configured on a live session, `DataStatus.backfill` / `SessionDataView.backfill` exposes `catching-up` / `complete` / `unavailable` to `describeAppState` so the agent knows whether earlier session history is still filling in or unavailable.
 - **Security & forward compatibility:** Every request sends `X-OMFV-Client-Version`, enforces same-origin chunk URLs and redirect origins, caps compressed (16 MiB) and decompressed (32 MiB) payloads, requires `protocol_version === 1`, ignores unknown fields/topics, and skips malformed NDJSON lines or unsupported encodings. Clock skew is estimated from `server_now_ms` or the HTTP `Date` response header.
-- **Availability waterfall & post-race fallback:** Opening a VOD replay before F1 publishes its official static archive checks the configured static replay host automatically (never attaching F1's global live SignalR socket on a VOD open). If a full capture exists with an observed `ExtrapolatedClock` `false -> true` start transition, OMFV derives `FeedClock` so MultiViewer's `session_start` lines up with the VOD and keeps polling F1's archive every 5 minutes to upgrade to `complete`. Playhead alignment ([timeMap.ts](../src/data/timeMap.ts)) always prefers a real DASH `wallClockMs` (`wallClockMs - (liveLeadMs ?? 7_600)`) on live/DVR streams so VOD offsets never spoil live streams, falling back to curated MultiViewer `session_start` + `FeedClock` on VODs (`wallClockMs === null`).
+- **Availability waterfall & post-race fallback:** Opening a VOD replay before F1 publishes its official static archive checks the configured static replay host automatically (never attaching F1's global live SignalR socket on a VOD open). If a full capture exists with an observed `ExtrapolatedClock` `false -> true` start transition, OMFV derives `FeedClock` so MultiViewer's `session_start` lines up with the VOD and keeps polling F1's archive every 5 minutes to upgrade to `complete`. Playhead alignment ([timeMap.ts](../apps/desktop/src/data/timeMap.ts)) always prefers a real DASH `wallClockMs` (`wallClockMs - (liveLeadMs ?? 7_600)`) on live/DVR streams so VOD offsets never spoil live streams, falling back to curated MultiViewer `session_start` + `FeedClock` on VODs (`wallClockMs === null`).
 
 Without backfill configured (or when no ingestor ran for the session), the database holds only what this instance captured. The main process records when the capture began and any gaps, though `sessionData` doesn't show gaps yet.
 

@@ -22,7 +22,7 @@ This document covers the pre-transcription pipeline: stream acquisition and mult
 | `src/data/radioMonitor.ts` | Reference-counted per-driver monitor: utterance buffering while queued, queue policies, fair turn-taking, pause/resume/seek hygiene, drain watchdog, and replaying a stored message |
 | `src/host/radio.ts`, `src/host/radioSlots.ts`, `src/host/audioChannels.ts` | The host's surface: `useDriverRadio`, `useRadioLevel`, `useRadioPlayback`, `useRadioUtterances`, `host.radio`, `audioChannelSlots`, channel volume and mute, and `<PreviewScope>` gating |
 | `src/components/team_radio/` | Built-in `team_radio` tile component: a cell per driver with a switch and a dot for every message (click to hear it again; yellow waits, green is heard), and one `DE-NOISE` toggle for the tile |
-| `shared/sessionTables.ts`, `electron/timingdb/store.ts` | The `radio_utterances` table and its reads and writes. [SESSION_DATA.md](SESSION_DATA.md) has its columns and rules |
+| `shared/sessionTables.ts`, `electron/timingdb/store.ts` | The `radio_utterances` table and its reads and writes. [SESSION_DATA.md](../../../../docs/SESSION_DATA.md) has its columns and rules |
 
 ---
 
@@ -296,7 +296,7 @@ function RadioLog({ props }: { props: { driver: number } }) {
 `RadioService` passes each worker event to `UtteranceRecorder` (`electron/radio/utterances.ts`) on its way to the renderer.
 
 - **At `speechStart`** the recorder gives the message a row id, which the renderer gets as `rowId`: the id of the row for that driver the start falls in, if the message was heard before, else a new one made from the driver and the start time. So a message played a second time shows as the same row going on air, not as a new one.
-- **At `speechEnd`** it is matched again with its whole length (`reconcile`) and written: a new row, or over a `partial` row, or dropped because a whole row already holds it. The existing id always survives. [SESSION_DATA.md](SESSION_DATA.md) has the rules.
+- **At `speechEnd`** it is matched again with its whole length (`reconcile`) and written: a new row, or over a `partial` row, or dropped because a whole row already holds it. The existing id always survives. [SESSION_DATA.md](../../../../docs/SESSION_DATA.md) has the rules.
 - **`partial`** comes from the pipeline: a message that begins within half a second of the pre-roll filling after a start or a reset (`COLD_START_SAMPLES`) is missing its opening, and one ended by a reset or a stop (`cut`) is missing its end. Those are what a seek into or out of a message leaves.
 - **The recording** is both versions, denoised and raw, as 16-bit 16 kHz mono in `<userData>/radio-cache/<session_key>/`: about 2 MB a minute each. `radio:utteranceAudio` reads one back for `host.radio.replay`. This is decrypted F1 TV audio kept on disk, in short clips, never exported.
 - **It needs a session key and a real playhead.** Until the session data is ready, messages play but aren't stored, and `rowId` is null.
