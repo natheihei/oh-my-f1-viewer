@@ -57,8 +57,11 @@ export interface CircuitRefdataV1 extends CircuitRefdataFields {
 export const circuitRefdataKey = (circuitKey: number): string => `v1/circuits/${circuitKey}.json`;
 
 /** Public HTTPS URL for a circuit document. */
-export const circuitRefdataUrl = (circuitKey: number, baseUrl = DEFAULT_REFDATA_BASE_URL): string =>
-  `${baseUrl.replace(/\/+$/, '')}/${circuitRefdataKey(circuitKey)}`;
+export const circuitRefdataUrl = (circuitKey: number, baseUrl = DEFAULT_REFDATA_BASE_URL): string => {
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) end--;
+  return `${baseUrl.slice(0, end)}/${circuitRefdataKey(circuitKey)}`;
+};
 
 const finite = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
 

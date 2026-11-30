@@ -163,7 +163,9 @@ export async function rollbackToSnapshot(
   },
 ): Promise<{ restored: string[]; safetyBackup: string[] }> {
   const livePrefix = opts.prefix ?? 'v1/';
-  const prefix = `${snapshot.replace(/\/+$/, '')}/`;
+  let end = snapshot.length;
+  while (end > 0 && snapshot.charCodeAt(end - 1) === 47) end--;
+  const prefix = `${snapshot.slice(0, end)}/`;
   const sourceKeys = await client.listKeys(opts.backupBucket, prefix);
   if (!sourceKeys.length) throw new Error(`No backup objects found under ${opts.backupBucket}/${prefix}`);
 

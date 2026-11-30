@@ -56,10 +56,18 @@ export interface S3ObjectStoreOptions {
 
 const DEFAULT_TIMEOUT_MS = 20_000;
 
+function trimSlashes(value: string, leading = true, trailing = true): string {
+  let start = 0;
+  let end = value.length;
+  if (leading) while (start < end && value.charCodeAt(start) === 47) start++;
+  if (trailing) while (end > start && value.charCodeAt(end - 1) === 47) end--;
+  return value.slice(start, end);
+}
+
 /** Creates a zero-dependency Cloudflare R2 / S3-compatible `ObjectStore`. */
 export function createS3ObjectStore(options: S3ObjectStoreOptions): ObjectStore {
-  const endpoint = options.endpoint.trim().replace(/\/+$/, '');
-  const bucket = options.bucket.trim().replace(/^\/+|\/+$/g, '');
+  const endpoint = trimSlashes(options.endpoint.trim(), false, true);
+  const bucket = trimSlashes(options.bucket.trim(), true, true);
   const region = options.region?.trim() || 'auto';
   const timeoutMs = options.requestTimeoutMs ?? DEFAULT_TIMEOUT_MS;
   const fetchFn = options.fetchFn ?? globalThis.fetch;
