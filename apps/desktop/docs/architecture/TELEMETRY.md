@@ -3,7 +3,7 @@
 OMFV sends anonymous usage counts to PostHog: how many installs and starts there are, the sessions people open
 and for how long, which charts they add, and how the agent and build mode are used. These are counts only. Nothing in them
 says who the viewer is, and none of it is anything they typed. This page lists everything that's sent, and
-[shared/telemetry.ts](../shared/telemetry.ts) is the same list in code. Change both in the same change.
+[shared/telemetry.ts](../../shared/telemetry.ts) is the same list in code. Change both in the same change.
 
 ## What the viewer sees
 

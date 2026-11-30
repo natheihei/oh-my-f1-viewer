@@ -1,6 +1,15 @@
 # Status
 
-What has actually been verified, and what hasn't. Last updated 2026-11-21.
+Empirical log of what has been verified on real F1 TV sessions, measured timings/sync spreads, known issues, and deferred work.
+
+## Changelog
+
+| Date | Summary |
+| --- | --- |
+| 2026-11-30 | Moved to `apps/desktop/docs/logs/STATUS.md` in monorepo refactor; verified `packaged-check.mjs` (10/10 on `app.asar`), `landing-check.mjs` (20/20), and `journey.mjs` (all passed, 0.060s 4-stream spread on 2025 Mexico race) against real F1 TV + GPT-6.1 Terra. |
+| 2026-11-24 | Verified place-following tiles (`places-check.mjs` and `decide-check.mjs` on 2026 Las Vegas race, macOS). |
+| 2026-11-22 | Verified live race capture & DRM on 2026 Las Vegas Grand Prix (`live-check.mjs`, 25/25, castLabs Electron 45.2.1). |
+| 2026-11-21 | Baseline status snapshot across real replays, live races, charts, build mode, and packaging. |
 
 ## Verified on real sessions
 
@@ -72,7 +81,7 @@ and by hand in isolated instances, on castLabs Electron 45.2.1 with the agent:
 - **The capture on a race.** `intervals`, `pit`, `pit_lane`, `laps`, `stints`, `position`, `race_control`, `weather`, `car_data` and
   `location` filled, and the lap count read 24/50 as the broadcast did. `DriverRaceInfo`, `ChampionshipPrediction` and `LapCount`, which a
   practice never sends, came in the snapshot and kept coming. `PitStop` and `PitStopSeries` never came: see "Known limits" in
-  [SESSION_DATA.md](SESSION_DATA.md).
+  [SESSION_DATA.md](../../../../docs/SESSION_DATA.md).
 - **The lead on a race.** As the lap count went from 24 to 25, the broadcast's own counter changed 7.5s of stream wall clock after the
   feed's time for it, so the 7.6s default holds on a race. The app's count changed 2.4s after the picture's: the feed's message took 2.2s
   to arrive, and data is placed by when it arrived. It was never ahead. MultiViewer's lead stayed unpublished, as expected for a race.
@@ -96,7 +105,7 @@ Electron 42.11.18:
 - Opening it through the agent, DRM on F1 LIVE and two onboards, joining 8.2-8.5s behind the live edge, a three-minute DVR seek, returning to live,
   and pause and resume. Three video tiles held 0.045-0.06s spread after the seek and after returning to live, sampled every 3s for 30s.
 - The capture into the database, from `live`, and held back to the video: 3,679 rows held against about 3,900 expected for 47s of video lag, and
-  rewinding hid what the video hadn't reached. See "Known limits" in [SESSION_DATA.md](SESSION_DATA.md) for the feeds and tables.
+  rewinding hid what the video hadn't reached. See "Known limits" in [SESSION_DATA.md](../../../../docs/SESSION_DATA.md) for the feeds and tables.
 - Car telemetry live, with the F1 TV sign-in on the socket, and a track map drawing the cars as the broadcast's own map did.
 - Restarting the app mid-session: the tables rebuilt from the kept messages, and the time it was closed was recorded as a gap.
 - Listing upcoming sessions during a live one.
@@ -104,7 +113,7 @@ Electron 42.11.18:
 On 2026 Las Vegas FP2 (2026-11-20), joined at the start, with `scripts/live-check.mjs`: F1 LIVE and three onboards under DRM within 0.05s of each
 other, through a three-minute DVR seek and returning to live, and 4,052 rows held against about 4,500 expected for 49.6s of video lag. The check
 that rewinding hides rows found `position` empty both ways, three minutes into a practice before anyone had set a lap. The live stream's frame
-time was measured against the picture: see "Linking to the video" in [SESSION_DATA.md](SESSION_DATA.md). Run again 35 minutes in, after the
+time was measured against the picture: see "Linking to the video" in [SESSION_DATA.md](../../../../docs/SESSION_DATA.md). Run again 35 minutes in, after the
 data waited for the video, all 25 checks passed: the data waited, saying why, and lined up 17.6s after the streams were ready; a rewind before the
 capture waited again, and a read at the playhead was refused; back at the live edge it lined up at once; and 4,498 rows were held against about
 4,284 expected for 57.6s behind arrival.
@@ -182,7 +191,7 @@ Once each: "next race" loaded Las Vegas, which hasn't started, "last sprint" Sin
 
 ## Verified for session data
 
-The SQLite session data ([SESSION_DATA.md](SESSION_DATA.md)), on the real archive through the real app:
+The SQLite session data ([SESSION_DATA.md](../../../../docs/SESSION_DATA.md)), on the real archive through the real app:
 
 - Ingesting a whole race in about 7 seconds, then skipping that on the next open.
 - Its tables matching OpenF1 row for row, on the same clock. Telemetry was sampled, and 7 of 22 `starting_grid` positions differ, where OpenF1's copy looks older than the page.
@@ -310,7 +319,7 @@ showed set apart with Copy code and Cancel. Copy wasn't pressed, and a step fini
 ## Verified for build mode
 
 On Linux, in the real app with the real agent, over the 2026 United States race, with `scripts/build-check.mjs` (2026-11-11). It runs
-the cases in [BUILD_MODE.md](BUILD_MODE.md), "Checking it", and every one passed:
+the cases in [BUILD_MODE.md](../architecture/BUILD_MODE.md), "Checking it", and every one passed:
 
 - **Entering:** `/b` listed `/build` with its spoiler alert in red. `/build a controller that can go back and forward laps`
   showed the tag with no spoiler check, paused playback, turned the palette's frame and prompt yellow, and left the layout alone.
@@ -521,7 +530,7 @@ Not verified: an AppImage updating itself from GitHub.
   Developer ID and notarized, which should end it and Gatekeeper's **Open Anyway**. On `20261121.1` the entry's partition list
   shows `teamid:` and Widevine loads under the hardened runtime (see Verified on macOS). Not verified: that a `.dmg` opens
   without asking, or that one Developer ID release updates to the next without the keychain asking. See
-  [RELEASE.md](RELEASE.md#sign-the-mac-build).
+  [RELEASE.md](../../../../docs/RELEASE.md#sign-the-mac-build).
 
 - **A run from source on a Mac with a release installed waits for the keychain, with no window.** Both use the keychain entry
   `oh-my-f1-viewer Safe Storage`. Once a Developer ID release has made it, only that app may read it, so the checkout's Electron
@@ -545,13 +554,13 @@ Not verified: an AppImage updating itself from GitHub.
   failed (DEVELOPMENT_CERTIFICATE_NOT_ALLOWED)". F1 TV's licence server refuses the development VMP signature of castLabs'
   Electron, so every DRM stream fails; unencrypted replays play. Signing it through castLabs' EVS fixes a run from source: after
   `npm run vmp:sign`, the same session's main feed and an onboard got their licences, with 200 through the proxy. Packaging
-  VMP-signs the Mac app the same way, and release `20261121.1` plays a live race: see Verified on macOS. See [RELEASE.md](RELEASE.md#vmp-sign-the-app).
+  VMP-signs the Mac app the same way, and release `20261121.1` plays a live race: see Verified on macOS. See [RELEASE.md](../../../../docs/RELEASE.md#vmp-sign-the-app).
 
 - **The agent's reply sometimes arrives twice in one line,** as two different wordings run together. Seen in 2 of 3 runs of "2026" at medium
   reasoning: the model seems to send two text messages in one turn, and the palette joins them into one entry. Not looked into yet.
 
 - **48 sessions from early 2024 have no session data.** F1's season index leaves out pre-season testing and the first nine race weekends, so the lookup can't find them, and they aren't in the
-  calendar. This comes from reading the code, and wasn't confirmed by opening one. Their archives exist, and OpenF1 hardcodes the paths in `MISSING_SESSIONS`. Left as is for now, by choice. See [SESSION_DATA.md](SESSION_DATA.md).
+  calendar. This comes from reading the code, and wasn't confirmed by opening one. Their archives exist, and OpenF1 hardcodes the paths in `MISSING_SESSIONS`. Left as is for now, by choice. See [SESSION_DATA.md](../../../../docs/SESSION_DATA.md).
 - **Intermittent CDN stalls.** Sometimes requests to `ott-video-fer-cf.formula1.com` get no response for 10s or more, in clusters
   lasting minutes, and adding streams stops everything. While it happens the app's side is healthy: request hooks take about 1ms
   and the main process isn't blocked. HTTP/2 and QUIC were tested and aren't the cause. It was heaviest after starting many

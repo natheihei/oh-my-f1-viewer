@@ -1,7 +1,13 @@
 # Commentary captions
 
-Research for a future feature that finds moments in the commentary, with the agent reading ahead in the script. The app doesn't use
-captions yet. `scripts/captions-check.mjs` is the only code. Measured 2026-11-08 by reading each session's real tracks.
+Empirical measurements of F1 TV's commentary caption tracks by season, for a future feature that finds moments in commentary with the agent reading ahead in the script. The app doesn't use captions yet; `scripts/captions-check.mjs` is the only code.
+
+## Changelog
+
+| Date | Summary |
+| --- | --- |
+| 2026-11-30 | Moved to `apps/desktop/docs/logs/CAPTIONS.md` in monorepo doc restructure. |
+| 2026-11-08 | Initial caption track survey across 2018–2026 seasons, full-session English word/cue counts (2021 Belgian, 2024 Hungarian, 2026 Mexico), live DVR check (2026 São Paulo GP), and lights-out / race-control sync spot checks. |
 
 **Captions contain the race.** Never quote them, or name what they describe, for a race the user might not have seen. Reports and test
 output should stay counts only, and any reading ahead by the agent has to go through the spoiler approval flow.

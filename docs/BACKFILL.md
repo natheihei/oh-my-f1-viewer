@@ -97,9 +97,9 @@ Gzipped UTF-8 NDJSON (`application/x-ndjson`, `Content-Encoding: gzip`). Each li
 - `snapshot`: `true` for initial `Subscribe` snapshot frames, `false` for incremental feed updates.
 - `received_at`: Ingestor wall-clock arrival time (`UTC ms`).
 
-## Publisher contract (`ingest/`)
+## Publisher contract (`apps/ingest/`)
 
-Implemented in [ingest/src/publisher.ts](../ingest/src/publisher.ts) and [ingest/src/storage.ts](../ingest/src/storage.ts):
+Implemented in [apps/ingest/src/publisher.ts](../apps/ingest/src/publisher.ts) and [libs/r2/src/objectStore.ts](../libs/r2/src/objectStore.ts) (shared wire types in [libs/contracts/src/backfill.ts](../libs/contracts/src/backfill.ts)):
 
 - **Chunking policy:** Buffers `timing` and `telemetry` separately in memory and seals a stream whenever any threshold is reached:
   - Time since first buffered record in the stream ≥ `--chunk-interval-ms` (default `30000` ms, env `OMFV_CHUNK_INTERVAL_MS`),
@@ -111,9 +111,9 @@ Implemented in [ingest/src/publisher.ts](../ingest/src/publisher.ts) and [ingest
 - **Post-finish & between-sessions safety:** `--wait-for-live` defaults to on (ignoring an already-`Finalised` initial `Subscribe` snapshot until the next session starts; override with `--no-wait-for-live`). Once `Finalised`/`Ends` is seen, trailing records for that session are dropped so a finished manifest is never reopened.
 - **Outage memory bound:** Caps pending buffers (`50,000` records / `32 MiB`), shedding oldest telemetry first and recording gap events if timing records must be dropped.
 
-## Client contract (OMFV)
+## Client contract (`apps/desktop/`)
 
-Implemented in [electron/timingdb/liveBackfill.ts](../electron/timingdb/liveBackfill.ts), [electron/timingdb/index.ts](../electron/timingdb/index.ts), and [electron/timingdb/ingest.ts](../electron/timingdb/ingest.ts):
+Implemented in [apps/desktop/electron/timingdb/liveBackfill.ts](../apps/desktop/electron/timingdb/liveBackfill.ts), [apps/desktop/electron/timingdb/index.ts](../apps/desktop/electron/timingdb/index.ts), and [libs/timingdb/src/ingest.ts](../libs/timingdb/src/ingest.ts):
 
 - **Configuration:** `OMFV_REPLAY_URL` (or `OMFV_LIVE_SERVER_URL`), falling back to `replayUrl` / `liveServerUrl` in settings, and finally `DEFAULT_REPLAY_URL` (`https://replay.oh-my-f1-viewer.yueyao.run`). Setting any of those to `""` / `"off"` (or `false` / `null` in settings) disables backfill with zero requests.
 - **Non-blocking live startup:** `beginLive` starts immediately from F1's direct SignalR feed and emits `data:status` (`ready`) without waiting on HTTP. Charts and live playback work immediately even if the backfill host is slow, offline, or returns 404.
@@ -122,7 +122,7 @@ Implemented in [electron/timingdb/liveBackfill.ts](../electron/timingdb/liveBack
   - **Timing chunks:** Atomically merged with already-captured local timing messages via `LiveCapture.mergeTimingBackfill` inside a single SQLite WAL transaction — live charts never flash empty, and telemetry rows in `t_live_messages` are untouched.
   - **Telemetry chunks:** Streamed per chunk via `onBatch` directly to `liveAppendBackfill` so Electron main never buffers a whole race's telemetry in memory.
   - **Completion:** Stops polling once all overlapping chunks are fetched and both streams' manifests cover `>= targetUntilMs` (or `manifest.status === 'finished'`).
-- **Agent awareness:** When backfill is configured on a live session, `DataStatus.backfill` / `SessionDataView.backfill` exposes `{ state: 'catching-up' | 'complete' | 'unavailable', capturedFrom, backfilledTo, targetUntilMs }`, surfaced to the agent in [src/agent/bridge.ts](../src/agent/bridge.ts) (`describeAppState`). Omitted completely when backfill is unconfigured.
+- **Agent awareness:** When backfill is configured on a live session, `DataStatus.backfill` / `SessionDataView.backfill` exposes `{ state: 'catching-up' | 'complete' | 'unavailable', capturedFrom, backfilledTo, targetUntilMs }`, surfaced to the agent in [apps/desktop/src/agent/bridge.ts](../apps/desktop/src/agent/bridge.ts) (`describeAppState`). Omitted completely when backfill is unconfigured.
 - **Post-race VOD fallback:** When opening a replay whose official F1 archive is not published yet, `openArchive` checks `manifest.json` (never connecting F1's global live SignalR socket). If captured, it loads timing + background telemetry, derives `FeedClock` only from an observed non-snapshot `ExtrapolatedClock` `false -> true` transition (preventing late-capture alignment spoilers), and keeps retrying F1's official archive every 5 minutes (cancelling fallback telemetry before upgrading).
 - **Security & resilience:**
   - Enforces same-origin on resolved `chunk.path` URLs and HTTP redirects (blocks SSRF).
