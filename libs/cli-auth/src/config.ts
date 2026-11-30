@@ -28,6 +28,15 @@ export function resolveConfigDir(
   return path.join(base, spec.defaultDirName);
 }
 
+function stripInlineComment(value: string): string {
+  for (let i = 1; i < value.length; i++) {
+    if (value[i] === '#' && /\s/.test(value[i - 1]!)) {
+      return value.slice(0, i).trim();
+    }
+  }
+  return value.trim();
+}
+
 /** Parses a simple KEY=VALUE dotenv file (comments, optional `export `, single/double quotes). */
 export function parseEnvFile(content: string): Record<string, string> {
   const out: Record<string, string> = {};
@@ -53,7 +62,7 @@ export function parseEnvFile(content: string): Record<string, string> {
     } else if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
       value = value.slice(1, -1);
     } else {
-      value = value.replace(/\s+#.*$/, '').trim();
+      value = stripInlineComment(value);
     }
     out[key] = value;
   }
