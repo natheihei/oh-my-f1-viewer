@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2023",
+    "lib": ["ES2023", "DOM"],
+    "module": "node16",
+    "moduleResolution": "node16",
+    "allowJs": true,
+    "checkJs": false,
+    "outDir": "dist-startfinder",
+    "rootDir": ".",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "sourceMap": true,
+    "types": ["node"]
+  },
+  "include": ["startfinder/**/*", "electron/vendor/f1ov/**/*", "electron/f1tv/catalog.ts", "shared/api.ts"],
+  "exclude": ["**/*.test.*", "startfinder/renderer/**/*", "startfinder/dist/**/*", "startfinder/*.mjs"]
+}

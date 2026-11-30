@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>OMFV startfinder</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <main>
+      <section id="stage">
+        <!-- The picture that's captured: exactly this box, so its size is the size of a frame. -->
+        <div id="view"><video id="video" muted playsinline></video></div>
+        <div id="under">
+          <div id="title">startfinder</div>
+          <div id="status">Starting…</div>
+          <div id="result" hidden></div>
+        </div>
+      </section>
+      <aside>
+        <header>
+          <span>Steps</span>
+          <span id="spend"></span>
+        </header>
+        <ol id="steps"></ol>
+      </aside>
+    </main>
+    <!-- Keeps the window producing frames while the video is paused, so a capture never waits for one. -->
+    <div id="tick"></div>
+    <script src="renderer.js"></script>
+  </body>
+</html>

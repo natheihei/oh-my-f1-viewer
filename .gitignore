@@ -2,8 +2,10 @@ node_modules/
 dist/
 dist-electron/
 dist-refdata/
+dist-startfinder/
 dist-types/
 refdata/dist/
+startfinder/dist/
 release/
 .env
 *.log

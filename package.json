@@ -13,7 +13,7 @@
     "start": "npm run build && env -u CHROME_DESKTOP electron .",
     "dist": "npm run build && electron-builder",
     "vmp:sign": "python3 -m castlabs_evs.vmp sign-pkg node_modules/electron/dist",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.refdata.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.electron.json && tsc --noEmit -p tsconfig.refdata.json && tsc --noEmit -p tsconfig.startfinder.json",
     "test": "vitest run",
     "check": "npm run typecheck && npm test",
     "build:types": "tsc -p tsconfig.types.json",
@@ -21,13 +21,17 @@
     "refdata:login": "npm run build:refdata && node dist-refdata/refdata/login.js",
     "refdata:build": "npm run build:refdata && node dist-refdata/refdata/build.js",
     "refdata:publish": "npm run build:refdata && node dist-refdata/refdata/publish.js",
-    "refdata:rollback": "npm run build:refdata && node dist-refdata/refdata/rollback.js"
+    "refdata:rollback": "npm run build:refdata && node dist-refdata/refdata/rollback.js",
+    "build:startfinder": "tsc -p tsconfig.startfinder.json && node startfinder/build.mjs",
+    "startfinder": "npm run build:startfinder && env -u CHROME_DESKTOP electron dist-startfinder/startfinder/main.js",
+    "startfinder:login": "npm run build:startfinder && node dist-startfinder/startfinder/login.js"
   },
   "dependencies": {
     "@earendil-works/chord": "1.6.1",
     "@earendil-works/pi-ai": "1.6.1",
     "@earendil-works/pi-durable": "1.6.1",
     "@fontsource/jetbrains-mono": "^5.2.8",
+    "@typesafe-ai/sdk": "0.7.0",
     "axios": "^1.20.0",
     "electron-updater": "^6.8.11",
     "esbuild": "0.28.2",
