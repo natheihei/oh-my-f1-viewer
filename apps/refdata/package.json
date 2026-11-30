@@ -1,0 +1,30 @@
+{
+  "name": "@omfv/refdata",
+  "version": "0.1.0",
+  "description": "Static circuit reference-data generator and Cloudflare R2 publisher for OMFV",
+  "private": true,
+  "type": "commonjs",
+  "license": "MIT",
+  "scripts": {
+    "build": "tsc",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "check": "npm run typecheck && npm test",
+    "login": "npm run build && node dist/login.js",
+    "build:data": "npm run build && node dist/build.js",
+    "publish": "npm run build && node dist/publish.js",
+    "rollback": "npm run build && node dist/rollback.js"
+  },
+  "dependencies": {
+    "@omfv/cli-auth": "*",
+    "@omfv/contracts": "*",
+    "@omfv/r2": "*",
+    "@omfv/timingdb": "*",
+    "playwright": "^1.56.0"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.9"
+  }
+}

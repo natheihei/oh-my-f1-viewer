@@ -1,14 +1,11 @@
 node_modules/
 dist/
 dist-electron/
-dist-refdata/
-dist-startfinder/
 dist-types/
-refdata/dist/
-startfinder/dist/
+out/
 release/
+*.tsbuildinfo
 .env
 *.log
 test-results/
 .DS_Store
-ingest/dist/
