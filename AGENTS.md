@@ -8,15 +8,16 @@ names the old profile, `~/.config/f1a`, or reads what the old name wrote. The lo
 
 ## Build targets
 
-The repo builds three things that share no code. Each has its own build manifest in its own folder.
+The repo builds the app, two tools that share no code with it, and one tool built on the app's own F1 TV modules. Each has its own build manifest.
 
 | Target | Where | Stack | Build |
 | --- | --- | --- | --- |
 | OMFV electron app | Repo root: `electron/` (main process), `src/` (renderer), `shared/` (imported by both) | Electron, React, Vite | `npm run build`. See [README.md](README.md) |
 | OMFV product site | `site/` | Astro (static), Tailwind CSS v4 | `npm run build` in `site/`, which writes `site/dist/`. See [site/README.md](site/README.md). Deployed to Cloudflare Workers: see [site/DEPLOY.md](site/DEPLOY.md) |
 | OMFV live timing ingestor | `ingest/` | TypeScript, Node.js (`ws`, Playwright) | `npm run check` / `npm run login` / `npm run ingest` in `ingest/`. Writes v1 static chunks + manifest directly to R2 or local dir. See [ingest/README.md](ingest/README.md) |
+| OMFV startfinder | `startfinder/`, built by `tsconfig.startfinder.json` at the root | Electron, TypeSafe's Jev | `npm run startfinder -- --year 2026 --event "las vegas" --session race`. Finds the video frame a session starts at in its F1 TV replay, by looking at its frames. Nothing reads what it finds yet. See [startfinder/README.md](startfinder/README.md) |
 
-Don't import across them. The site keeps its own copies of the logo from `icons/`.
+Don't import across the first three. The site keeps its own copies of the logo from `icons/`. startfinder imports the app's F1 TV modules (`electron/vendor/f1ov`, `electron/f1tv/catalog.ts`) and nothing else from the other targets, and nothing imports it. It has its own sign-in and config, in `~/.config/omfv-startfinder/`.
 
 ## Docs
 

@@ -1,0 +1,201 @@
+:root {
+  --bg: #0b0d10;
+  --panel: #12161b;
+  --line: #232a33;
+  --text: #e6e9ee;
+  --dim: #8b95a3;
+  --accent: #ff4b3a;
+  --ok: #3ddc84;
+  /* The video's own size: a capture of the view then has every pixel of the frame. */
+  --view-w: 1920px;
+  --view-h: 1080px;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.45 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  overflow: hidden;
+}
+
+main {
+  display: grid;
+  grid-template-columns: var(--view-w) minmax(0, 1fr);
+  height: 100vh;
+}
+
+#stage {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+#view {
+  position: relative;
+  width: var(--view-w);
+  height: var(--view-h);
+  overflow: hidden;
+  background: #000;
+  flex: none;
+}
+
+#video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: fill;
+}
+
+#under {
+  padding: 12px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow: auto;
+}
+
+#title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+#status {
+  color: var(--dim);
+  white-space: pre-wrap;
+}
+
+#result {
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 1px solid var(--ok);
+  border-radius: 6px;
+  color: var(--ok);
+  font-size: 15px;
+  white-space: pre-wrap;
+}
+
+#result.failed {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+aside {
+  border-left: 1px solid var(--line);
+  background: var(--panel);
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+
+aside header {
+  display: flex;
+  justify-content: space-between;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--dim);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  font-size: 11px;
+}
+
+#steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  flex: 1;
+}
+
+#steps li {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.step-head {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.step-n {
+  color: var(--dim);
+  min-width: 2ch;
+}
+
+.step-call {
+  font-weight: 600;
+  word-break: break-word;
+}
+
+.step-why {
+  color: var(--dim);
+  margin: 4px 0 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.step-text {
+  margin: 6px 0 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.thumbs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.thumbs figure {
+  margin: 0;
+  position: relative;
+}
+
+.thumbs img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+  border-radius: 3px;
+  background: #000;
+}
+
+.thumbs figcaption {
+  font-size: 10px;
+  color: var(--dim);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.thumbs figure.picked img {
+  outline: 2px solid var(--ok);
+}
+
+#tick {
+  position: fixed;
+  right: 0;
+  bottom: 0;
+  width: 1px;
+  height: 1px;
+  background: #111;
+  animation: tick 1s linear infinite;
+}
+
+@keyframes tick {
+  to {
+    transform: translateX(-1px);
+    opacity: 0.5;
+  }
+}
