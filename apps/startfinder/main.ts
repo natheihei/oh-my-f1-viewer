@@ -7,8 +7,9 @@ import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, USAGE, type Args } from './lib/args';
+import { formatReplayLabel, planBatch, reconcileStarts, runBatch } from './lib/batch';
 import { configDir, resolveEnv } from './lib/config';
-import { findReplay, play, signIn, startDrm, type Replay } from './lib/f1tv';
+import { findReplay, listReplays, play, resolveReplayChannel, signIn, startDrm, type CatalogReplay, type Replay } from './lib/f1tv';
 import { clock, FrameSource } from './lib/frames';
 import { findStart } from './lib/run';
 
@@ -108,7 +109,33 @@ async function dumpFrames(frames: FrameSource, seconds: number[]): Promise<void>
   }
 }
 
-async function run(win: BrowserWindow): Promise<number> {
+async function createReadyWindow(): Promise<BrowserWindow> {
+  const win = createWindow();
+  await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  return win;
+}
+
+async function destroyWindow(win: BrowserWindow): Promise<void> {
+  if (win.isDestroyed()) return;
+  try {
+    if (win.webContents.debugger.isAttached()) win.webContents.debugger.detach();
+  } catch {
+    // ignore detach errors on teardown
+  }
+  win.destroy();
+}
+
+/** Simple async mutex to serialize brief `activate + capturePage` calls across concurrent slots in one window. */
+function createMutex(): <T>(fn: () => Promise<T>) => Promise<T> {
+  let tail: Promise<unknown> = Promise.resolve();
+  return <T>(fn: () => Promise<T>): Promise<T> => {
+    const next = tail.catch(() => null).then(fn);
+    tail = next;
+    return next;
+  };
+}
+
+async function runSingle(win: BrowserWindow, outRoot: string): Promise<number> {
   await win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
   await say(win, 'Signing in to F1 TV…');
   await signIn(config, env);
@@ -117,7 +144,6 @@ async function run(win: BrowserWindow): Promise<number> {
   await page(win, `window.sf.title(${JSON.stringify(replay.title)})`);
   log(`replay ${replay.contentId}: ${replay.title} (${replay.type}), session key ${replay.sessionKey ?? 'unknown'}, feed ${replay.channel.label}`);
 
-  const outRoot = path.resolve(args.out ?? path.join(__dirname, '..', 'out'));
   const runDir = path.join(outRoot, 'runs', `${replay.contentId}_${new Date().toISOString().replace(/[:.]/g, '-')}`);
   const frames = new FrameSource(win, path.join(runDir, 'frames'));
   await say(win, 'Loading the stream…');
@@ -132,14 +158,145 @@ async function run(win: BrowserWindow): Promise<number> {
   return result.found ? 0 : 1;
 }
 
+async function runBatchMode(outRoot: string): Promise<number> {
+  log('Signing in to F1 TV…');
+  await signIn(config, env);
+  log('Listing matching F1 TV replays…');
+  const catalog = await listReplays({ years: args.years, events: args.events, sessions: args.sessions }, { log });
+  const existing = reconcileStarts(outRoot, log);
+  const plan = planBatch(catalog, existing, { retryNotFound: args.retryNotFound, force: args.force, limit: args.limit });
+  log(
+    `batch plan: ${plan.total} matched (${plan.skippedFound.length} already found, ${plan.skippedNotFound.length} already not_found, ${plan.pending.length} pending)`,
+  );
+
+  if (args.dryRun) {
+    for (const item of plan.pending) log(`  pending: ${formatReplayLabel(item)} (${item.type})`);
+    return 0;
+  }
+  if (plan.pending.length === 0) {
+    log('batch: nothing to run.');
+    return 0;
+  }
+  if (!env.TYPESAFE_API_KEY) {
+    throw new Error(`No Jev key. Put TYPESAFE_API_KEY=… in ${path.join(config, 'config.env')}.`);
+  }
+
+  let stopping = false;
+  const onSignal = (sig: NodeJS.Signals) => {
+    if (stopping) {
+      log(`received ${sig} again; exiting immediately`);
+      app.exit(130);
+      return;
+    }
+    stopping = true;
+    log(`received ${sig}; finishing in-flight replay(s) then stopping (send ${sig} again to exit immediately)`);
+  };
+  process.on('SIGINT', onSignal);
+  process.on('SIGTERM', onSignal);
+
+  // Reuse one single 2400x1160 BrowserWindow across all concurrent workers: each worker owns its own
+  // `<video>` slot inside `#view` so streams load, seek, decode, and query Jev in parallel without
+  // spawning extra OS windows (or getting tiled/clipped by a WM).
+  const sharedWin: { promise: Promise<BrowserWindow> | null } = { promise: null };
+  const getSharedWindow = (): Promise<BrowserWindow> => {
+    if (!sharedWin.promise) sharedWin.promise = createReadyWindow();
+    return sharedWin.promise;
+  };
+  const captureLock = args.concurrency > 1 ? createMutex() : undefined;
+
+  interface WorkerSlot {
+    win: BrowserWindow;
+    slotId: string;
+  }
+
+  try {
+    const summary = await runBatch<WorkerSlot>({
+      pending: plan.pending,
+      concurrency: args.concurrency,
+      keepOpen: args.keepOpen,
+      shouldStop: () => stopping,
+      log,
+      hooks: {
+        createWindow: async (workerId: number) => {
+          const win = await getSharedWindow();
+          return { win, slotId: String(workerId - 1) };
+        },
+        resetWindow: async ({ win, slotId }) => {
+          if (win.isDestroyed()) throw new Error('Window was destroyed.');
+          await page(win, `window.sf.reset(${JSON.stringify(slotId)})`);
+        },
+        destroyWindow: async ({ win, slotId }) => {
+          if (!win.isDestroyed()) {
+            await page(win, `window.sf.removeSlot(${JSON.stringify(slotId)})`).catch(() => {});
+          }
+        },
+        runReplay: async (item: CatalogReplay, { win, slotId }: WorkerSlot, workerId: number) => {
+          const wlog = (...parts: unknown[]) => (args.concurrency > 1 ? log(`[w${workerId}]`, ...parts) : log(...parts));
+          if (args.concurrency === 1) {
+            await page(win, `window.sf.title(${JSON.stringify(`${item.year} ${item.event} — ${item.title}`)})`).catch(() => {});
+            await page(win, `window.sf.status("Resolving stream…")`).catch(() => {});
+          } else {
+            await page(win, `window.sf.title(${JSON.stringify(`batch (${args.concurrency} slots)`)})`).catch(() => {});
+          }
+          const replay = await resolveReplayChannel(item);
+          const runDir = path.join(outRoot, 'runs', `${replay.contentId}_${new Date().toISOString().replace(/[:.]/g, '-')}`);
+          const frames = new FrameSource(win, path.join(runDir, 'frames'), { slotId, captureLock });
+          if (args.concurrency === 1) await page(win, `window.sf.status("Loading the stream…")`).catch(() => {});
+          await frames.load(await play(replay.channel));
+          wlog(`stream ${replay.contentId}: ${clock(frames.duration, 0)} long, ${frames.fps} fps, ${frames.sourceWidth}x${frames.sourceHeight}`);
+          return findStart({ args, env, config, replay, frames, win, outRoot, runDir, log: wlog });
+        },
+      },
+    });
+
+    if (sharedWin.promise && !args.keepOpen) {
+      const win = await sharedWin.promise.catch(() => null);
+      if (win) await destroyWindow(win);
+    }
+
+    log(
+      `batch done in ${(summary.tookMs / 1000).toFixed(1)}s: attempted=${summary.attempted}, found=${summary.found}, not_found=${summary.notFound}, errors=${summary.errors}, Jev $${summary.cost.usd.toFixed(4)} (${summary.cost.requests} reqs)`,
+    );
+    if (summary.aborted) log(`batch aborted: ${summary.abortReason}`);
+    for (const f of summary.failedItems) log(`  failed: ${f.year} ${f.event} — ${f.title} [${f.contentId}]: ${f.error}`);
+    return summary.errors === 0 && !summary.aborted && !stopping ? 0 : 1;
+  } finally {
+    process.off('SIGINT', onSignal);
+    process.off('SIGTERM', onSignal);
+  }
+}
+
 app
   .whenReady()
   .then(async () => {
     startDrm();
-    const win = createWindow();
+    const outRoot = path.resolve(args.out ?? path.join(__dirname, '..', 'out'));
     let code = 1;
+    if (args.batch) {
+      try {
+        code = await runBatchMode(outRoot);
+      } catch (e) {
+        console.error('[startfinder] batch failed:', (e as Error)?.stack ?? e);
+      }
+      log(`done, exit code ${code}`);
+      const open = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
+      if (args.keepOpen && open.length > 0) {
+        let remaining = open.length;
+        for (const w of open) {
+          w.on('closed', () => {
+            remaining -= 1;
+            if (remaining <= 0) app.exit(code);
+          });
+        }
+        return;
+      }
+      app.exit(code);
+      return;
+    }
+
+    const win = createWindow();
     try {
-      code = await run(win);
+      code = await runSingle(win, outRoot);
     } catch (e) {
       const message = (e as Error)?.message ?? String(e);
       console.error('[startfinder] failed:', (e as Error)?.stack ?? e);
@@ -157,4 +314,5 @@ app
     app.exit(1);
   });
 
-app.on('window-all-closed', () => app.quit());
+// Keep Electron alive when batch workers destroy and recreate windows or run with 0 windows (e.g. --dry-run).
+app.on('window-all-closed', () => {});

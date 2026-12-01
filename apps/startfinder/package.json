@@ -8,6 +8,7 @@
   "scripts": {
     "build": "tsc && node build.mjs",
     "start": "npm run build && env -u CHROME_DESKTOP electron dist/main.js",
+    "batch": "npm run build && env -u CHROME_DESKTOP electron dist/main.js --batch",
     "login": "npm run build && node dist/login.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
