@@ -35,7 +35,7 @@ npm start -- --year 2026 --event chinese --session sprint-qualifying
 npm start -- --year 2026 --event mexico --session fp2
 npm start -- --content-id 1000010442
 
-# 4. Batch mode (2023 onward by default, resumes from out/starts/*.json)
+# 4. Batch mode (2023 onward by default, resumes from ~/.cache/omfv-startfinder/starts/*.json)
 npm run batch                                                 # all supported sessions from 2023 on
 npm run batch -- --year 2023-2026 --session race,sprint       # filter by year range & session types
 npm run batch -- --year 2025 --event "monaco,silverstone"     # filter by event substring(s)
@@ -46,13 +46,13 @@ npm run batch -- --year 2024 --retry-not-found                # re-run sessions 
 
 - A run takes ~17 seconds and costs ~$0.0035.
 - Single mode exits `0` when a start is found, `1` otherwise.
-- Batch mode reconciles `out/starts/*.json` on startup (skipping both `found: true` and `found: false` unless `--retry-not-found` or `--force` is passed), reuses one window cleanly by default (`--concurrency 1`), and lets you limit concurrency with `--concurrency <n>` (or `-j <n>`). Runtime errors leave `out/starts/{contentId}.json` unwritten so resuming retries them automatically.
+- Batch mode reconciles `starts/*.json` under the output directory on startup (skipping both `found: true` and `found: false` unless `--retry-not-found` or `--force` is passed), reuses one window cleanly by default (`--concurrency 1`), and lets you limit concurrency with `--concurrency <n>` (or `-j <n>`). Runtime errors leave `starts/{contentId}.json` unwritten so resuming retries them automatically.
 - Pass `--keep-open` to leave the window open, `--frames 100,533.6` to dump JPEGs without calling Jev, or `--help` for all options.
 - `npm run login` also accepts `-- --paste`, `-- --status`, and `-- --logout`.
 
 ## Output
 
-Written under `apps/startfinder/out/` (or `--out <dir>`):
+Written under `~/.cache/omfv-startfinder/` (respects `XDG_CACHE_HOME`, `OMFV_STARTFINDER_OUT_DIR`, or `--out <dir>`):
 
 ```text
 starts/{contentId}.json             # detected start or found: false (written atomically on scan completion)

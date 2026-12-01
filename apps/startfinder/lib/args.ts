@@ -82,7 +82,7 @@ Batch mode (reconciles out/starts/*.json on startup so interrupted runs resume c
   --force                Batch mode: re-run matching sessions even if already in out/starts/. Alias: --override.
   --dry-run              Batch mode: list matched/skipped/pending sessions and exit.
   --limit <n>            Batch mode: run at most <n> pending sessions.
-  --out <dir>            Where results go. Default: apps/startfinder/out.
+  --out <dir>            Where results go. Default: ~/.cache/omfv-startfinder (or XDG_CACHE_HOME).
   --keep-open            Leave the window open at the end.
   --config-dir <dir>     Instead of ~/.config/omfv-startfinder.
   --frames <s,s,...>     Debug: write these video seconds as JPEGs and quit, asking Jev nothing.
