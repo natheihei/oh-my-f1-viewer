@@ -20,14 +20,16 @@ This repo is an npm-workspaces monorepo (`apps/*`, `libs/*`) plus the isolated `
 | `libs/r2/` | `@omfv/r2` — zero-dep AWS SigV4 R2/S3 object store, local FS store, backup/rollback client | Built via root `npm run build:libs` |
 | `libs/cli-auth/` | `@omfv/cli-auth` — shared `config.env` loader and F1 TV CLI auth (optional `playwright` peer) | Built via root `npm run build:libs` |
 | `site/` | Product website (isolated Astro build, not in workspaces) | `npm run dev`, `npm run build`, `npm run check` |
+| `adhoc/` | One-off standalone projects, each with its own `package.json` and README, not in workspaces (e.g. `race-jev-demo/`, a Remotion video of startfinder finding race starts with Jev) | See each project's README |
 | `docs/` | Project-wide documentation (cross-target contracts and releases) | — |
 | `tests/` | Repo-wide guardrails (`dependencies.test.ts` enforces zero phantom dependencies across workspaces, `naming.test.ts` enforces kebab-case names) | Run via root `npm run check` |
 
 ### Boundary rules
 
 - `site/` is completely isolated and never imports from `apps/*` or `libs/*`.
+- Projects under `adhoc/` are isolated the same way: they may read other targets' output files, but never import from `apps/*` or `libs/*`, and nothing imports from them.
 - Every workspace under `apps/*` and `libs/*` must declare every bare package it imports in its own `package.json`, enforced by [tests/dependencies.test.ts](tests/dependencies.test.ts).
-- Files and folders under `apps/*`, `libs/*` and `tests/` are named in kebab-case, like the packages, commands and config folders, enforced by [tests/naming.test.ts](tests/naming.test.ts). A built-in component's folder is its name, so tile IDs are kebab-case too (`timing-tower`). Code identifiers keep their own case, and SQL tables and columns stay snake_case.
+- Files and folders under `apps/*`, `libs/*`, `tests/` and `adhoc/` are named in kebab-case, like the packages, commands and config folders, enforced by [tests/naming.test.ts](tests/naming.test.ts). A built-in component's folder is its name, so tile IDs are kebab-case too (`timing-tower`). Code identifiers keep their own case, and SQL tables and columns stay snake_case.
 - Each CLI app keeps its own isolated config directory (`~/.config/omfv-live-ingest/`, `~/.config/omfv-refdata/`, `~/.config/omfv-startfinder/`).
 
 ## Documentation structure
