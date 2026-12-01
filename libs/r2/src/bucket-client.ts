@@ -1,6 +1,6 @@
 /**
- * Cloudflare R2 bucket administration client (`ListObjectsV2`, `PutObject`, `CopyObject`)
- * plus snapshot-based backup & rollback helpers.
+ * Cloudflare R2 bucket administration client (`ListObjectsV2`, `GetObject`, `PutObject`, `CopyObject`)
+ * plus snapshot-based backup & rollback helpers and the `OMFV_R2_*` credentials the publishing CLIs share.
  */
 import { encodeS3Key, encodeS3PathSegment, signR2Request } from './sigv4.js';
 
@@ -12,6 +12,8 @@ export interface R2Credentials {
 
 export interface R2Client {
   listKeys(bucket: string, prefix: string): Promise<string[]>;
+  /** The object's body as text, or null when there's no such object. */
+  getObject(bucket: string, key: string): Promise<string | null>;
   putObject(bucket: string, key: string, body: string, opts?: { contentType?: string; cacheControl?: string }): Promise<void>;
   copyObject(sourceBucket: string, sourceKey: string, destBucket: string, destKey: string, opts?: { cacheControl?: string }): Promise<void>;
 }
@@ -35,12 +37,12 @@ export function parseListXml(xml: string): { keys: string[]; nextToken: string |
 export function createR2Client(config: R2Credentials, fetchFn: typeof fetch = globalThis.fetch): R2Client {
   const host = `${config.accountId}.r2.cloudflarestorage.com`;
 
-  const request = async (
+  const send = async (
     method: string,
     bucket: string,
     key: string,
     opts: { query?: Record<string, string>; headers?: Record<string, string>; body?: string } = {},
-  ): Promise<string> => {
+  ): Promise<{ status: number; text: string }> => {
     const objectPath = key ? `/${encodeS3PathSegment(bucket)}/${encodeS3Key(key)}` : `/${encodeS3PathSegment(bucket)}`;
     const signed = signR2Request({
       method,
@@ -58,8 +60,12 @@ export function createR2Client(config: R2Credentials, fetchFn: typeof fetch = gl
       body: opts.body,
       signal: AbortSignal.timeout(30_000),
     });
-    const text = await res.text();
-    if (!res.ok) throw new Error(`R2 ${method} ${bucket}/${key} -> HTTP ${res.status}: ${text.slice(0, 300)}`);
+    return { status: res.status, text: await res.text() };
+  };
+
+  const request = async (...args: Parameters<typeof send>): Promise<string> => {
+    const { status, text } = await send(...args);
+    if (status < 200 || status >= 300) throw new Error(`R2 ${args[0]} ${args[1]}/${args[2]} -> HTTP ${status}: ${text.slice(0, 300)}`);
     return text;
   };
 
@@ -76,6 +82,13 @@ export function createR2Client(config: R2Credentials, fetchFn: typeof fetch = gl
         token = page.nextToken;
       } while (token);
       return all;
+    },
+
+    async getObject(bucket, key) {
+      const { status, text } = await send('GET', bucket, key);
+      if (status === 404) return null;
+      if (status < 200 || status >= 300) throw new Error(`R2 GET ${bucket}/${key} -> HTTP ${status}: ${text.slice(0, 300)}`);
+      return text;
     },
 
     async putObject(bucket, key, body, opts = {}) {
@@ -98,6 +111,54 @@ export function createR2Client(config: R2Credentials, fetchFn: typeof fetch = gl
       await request('PUT', destBucket, destKey, { headers });
     },
   };
+}
+
+/** The credentials and buckets a publishing CLI writes with. */
+export interface R2Config extends R2Credentials {
+  liveBucket: string;
+  backupBucket: string;
+}
+
+/**
+ * Reads `OMFV_R2_ACCOUNT_ID`, `OMFV_R2_ACCESS_KEY_ID` and `OMFV_R2_SECRET_ACCESS_KEY` (or their `R2_*` forms), and the
+ * buckets, which default to the CLI's own. `where` names the CLI's `config.env` in the error when one is missing.
+ */
+export function r2ConfigFromEnv(
+  env: NodeJS.ProcessEnv,
+  defaults: { liveBucket: string; backupBucket: string; where: string },
+): R2Config {
+  const accountId = env.OMFV_R2_ACCOUNT_ID?.trim() || env.R2_ACCOUNT_ID?.trim() || env.CLOUDFLARE_ACCOUNT_ID?.trim() || '';
+  const accessKeyId = env.OMFV_R2_ACCESS_KEY_ID?.trim() || env.R2_ACCESS_KEY_ID?.trim() || '';
+  const secretAccessKey = env.OMFV_R2_SECRET_ACCESS_KEY?.trim() || env.R2_SECRET_ACCESS_KEY?.trim() || '';
+  if (!accountId || !accessKeyId || !secretAccessKey) {
+    throw new Error(
+      `Missing R2 credentials. Set OMFV_R2_ACCOUNT_ID, OMFV_R2_ACCESS_KEY_ID, and OMFV_R2_SECRET_ACCESS_KEY in ${defaults.where} or the shell environment.`,
+    );
+  }
+  return {
+    accountId,
+    accessKeyId,
+    secretAccessKey,
+    liveBucket: env.OMFV_R2_BUCKET?.trim() || env.R2_LIVE_BUCKET?.trim() || defaults.liveBucket,
+    backupBucket: env.OMFV_R2_BACKUP_BUCKET?.trim() || env.R2_BACKUP_BUCKET?.trim() || defaults.backupBucket,
+  };
+}
+
+/**
+ * The backup snapshots holding objects under `prefix`, newest first, with how many each holds. Several CLIs back up
+ * into one bucket, each under its own prefix, so each lists only its own.
+ */
+export async function listSnapshots(client: R2Client, backupBucket: string, prefix: string): Promise<Array<{ snapshot: string; objects: number }>> {
+  const counts = new Map<string, number>();
+  for (const key of await client.listKeys(backupBucket, '')) {
+    const slash = key.indexOf('/');
+    if (slash <= 0 || !key.startsWith(prefix, slash + 1)) continue;
+    const snapshot = key.slice(0, slash);
+    counts.set(snapshot, (counts.get(snapshot) ?? 0) + 1);
+  }
+  return [...counts.entries()]
+    .sort(([a], [b]) => (a > b ? -1 : a < b ? 1 : 0))
+    .map(([snapshot, objects]) => ({ snapshot, objects }));
 }
 
 /** Formats a UTC snapshot id such as `20261128-214500Z`. */
