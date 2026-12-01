@@ -144,7 +144,7 @@ const tilesOnScreen = () => page.evaluate(() => window.tilesOf(window.read().lay
 let r = await say(`${YEAR} ${EVENT} grand prix race`);
 check('it loaded a session', r.names.includes('load_session'));
 const session = await page.evaluate(() => window.read().session);
-check('the right race is open', session != null && new RegExp(EVENT, 'i').test(session.title ?? '') && session.type === 'race', session?.title ?? 'none');
+check('the right race is open', session != null && (session.title ?? '').toLowerCase().includes(EVENT.toLowerCase()) && session.type === 'race', session?.title ?? 'none');
 // The message went to the picking agent, and load_session handed it on to a viewing conversation for the race.
 const sentFirst = await page.evaluate(() => window.sent.at(-1));
 const handoff = await page.evaluate(() => window.results.find((x) => x.handoff)?.handoff ?? null);
@@ -224,7 +224,7 @@ if (gap) {
 
 // 3: pit strategy for one driver.
 r = await say(`pit strategy for ${PIT_DRIVER}`, 'agent-3-pit-strategy.png');
-const pitNumber = await page.evaluate((name) => window.read().sessionData.drivers.find((d) => new RegExp(name, 'i').test(`${d.last_name ?? ''} ${d.full_name ?? ''} ${d.broadcast_name ?? ''}`))?.driver_number, PIT_DRIVER);
+const pitNumber = await page.evaluate((name) => window.read().sessionData.drivers.find((d) => `${d.last_name ?? ''} ${d.full_name ?? ''} ${d.broadcast_name ?? ''}`.toLowerCase().includes(name.toLowerCase()))?.driver_number, PIT_DRIVER);
 check(`pit-window for ${PIT_DRIVER} is suggested`, r.strip.some((s) => s.type === 'pit-window' && s.drivers?.length === 1 && s.drivers[0] === pitNumber), `car ${pitNumber}`);
 // Not a check: pit-window's description makes it the one for a driver's strategy, so a tyre chart is the model's call.
 console.log(`  a tyre chart came with it: ${r.strip.some((s) => ['tyre-strategy', 'tyre-deg'].includes(s.type))}`);
