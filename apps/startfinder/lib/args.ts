@@ -34,6 +34,8 @@ export interface Args {
   frames: number[] | null;
   /** Leave the window open when the run ends. */
   keepOpen: boolean;
+  /** Publish the starts this run found to `omfv-refdata/v1/starts/` when it ends. */
+  publish: boolean;
   help: boolean;
 }
 
@@ -84,6 +86,8 @@ Batch mode (reconciles out/starts/*.json on startup so interrupted runs resume c
   --limit <n>            Batch mode: run at most <n> pending sessions.
   --out <dir>            Where results go. Default: ~/.cache/omfv-startfinder (or XDG_CACHE_HOME).
   --keep-open            Leave the window open at the end.
+  --publish              When the run ends, publish the starts it found to omfv-refdata/v1/starts/ (as
+                         npm run publish does). Needs OMFV_R2_* credentials in the config dir's config.env.
   --config-dir <dir>     Instead of ~/.config/omfv-startfinder.
   --frames <s,s,...>     Debug: write these video seconds as JPEGs and quit, asking Jev nothing.
 `;
@@ -133,6 +137,7 @@ export function parseArgs(argv: string[]): Args {
     configDir: null,
     frames: null,
     keepOpen: false,
+    publish: false,
     help: false,
   };
   const years: number[] = [];
@@ -216,6 +221,9 @@ export function parseArgs(argv: string[]): Args {
       case '--keep-open':
         args.keepOpen = true;
         break;
+      case '--publish':
+        args.publish = true;
+        break;
       case '--help':
       case '-h':
         args.help = true;
@@ -239,6 +247,9 @@ export function parseArgs(argv: string[]): Args {
   }
 
   if (args.contentId !== null && !Number.isInteger(args.contentId)) throw new Error('--content-id takes a number.');
+
+  if (args.publish && args.frames !== null) throw new Error('--publish cannot be used with --frames: nothing is found.');
+  if (args.publish && args.dryRun) throw new Error('--publish cannot be used with --dry-run: use npm run publish -- --dry-run.');
 
   if (args.batch) {
     if (args.contentId !== null) throw new Error('--content-id cannot be used with --batch.');

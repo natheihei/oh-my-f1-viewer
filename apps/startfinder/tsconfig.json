@@ -6,6 +6,6 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["main.ts", "login.ts", "lib/**/*.ts"],
+  "include": ["main.ts", "login.ts", "publish.ts", "rollback.ts", "lib/**/*.ts"],
   "exclude": ["**/*.test.ts", "renderer/**/*", "dist/**/*", "out/**/*", "*.mjs"]
 }

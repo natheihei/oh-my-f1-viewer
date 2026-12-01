@@ -7,10 +7,12 @@ import { app, BrowserWindow } from 'electron';
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, USAGE, type Args } from './lib/args';
+import { createR2Client, type R2Client } from '@omfv/r2';
 import { formatReplayLabel, planBatch, reconcileStarts, runBatch } from './lib/batch';
 import { configDir, defaultOutDir, resolveEnv } from './lib/config';
 import { findReplay, listReplays, play, resolveReplayChannel, signIn, startDrm, type CatalogReplay, type Replay } from './lib/f1tv';
 import { clock, FrameSource } from './lib/frames';
+import { publishStarts, startsBuckets, startsR2Config } from './lib/publish';
 import { findStart } from './lib/run';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
@@ -37,6 +39,35 @@ if (args.help) {
 
 const config = configDir(args.configDir ?? undefined);
 const env = resolveEnv(config);
+
+// With --publish, missing credentials stop the run before it spends anything, not after.
+let r2: R2Client | null = null;
+if (args.publish) {
+  try {
+    r2 = createR2Client(startsR2Config(env, config));
+  } catch (e) {
+    console.error((e as Error).message);
+    process.exit(2);
+  }
+}
+
+/** The starts this run found, which --publish publishes when it ends. */
+const found: number[] = [];
+
+async function publishFound(outRoot: string): Promise<boolean> {
+  if (!r2) return true;
+  if (found.length === 0) {
+    log('publish: this run found no start to publish.');
+    return true;
+  }
+  try {
+    await publishStarts({ outRoot, contentIds: found, dryRun: false, client: r2, config: startsBuckets(env), log: (...parts) => log('publish:', ...parts) });
+    return true;
+  } catch (e) {
+    console.error('[startfinder] publish failed:', (e as Error).message);
+    return false;
+  }
+}
 
 app.setName('omfv-startfinder');
 // A profile of its own, never the app's: only the DRM module is copied from there, to save downloading it again.
@@ -155,6 +186,7 @@ async function runSingle(win: BrowserWindow, outRoot: string): Promise<number> {
     return 0;
   }
   const result = await findStart({ args, env, config, replay, frames, win, outRoot, runDir, log });
+  if (result.found) found.push(result.contentId);
   return result.found ? 0 : 1;
 }
 
@@ -244,7 +276,9 @@ async function runBatchMode(outRoot: string): Promise<number> {
           if (args.concurrency === 1) await page(win, `window.sf.status("Loading the stream…")`).catch(() => {});
           await frames.load(await play(replay.channel));
           wlog(`stream ${replay.contentId}: ${clock(frames.duration, 0)} long, ${frames.fps} fps, ${frames.sourceWidth}x${frames.sourceHeight}`);
-          return findStart({ args, env, config, replay, frames, win, outRoot, runDir, log: wlog });
+          const result = await findStart({ args, env, config, replay, frames, win, outRoot, runDir, log: wlog });
+          if (result.found) found.push(result.contentId);
+          return result;
         },
       },
     });
@@ -278,6 +312,8 @@ app
       } catch (e) {
         console.error('[startfinder] batch failed:', (e as Error)?.stack ?? e);
       }
+      // What was found is published even when the batch stopped early: each start stands on its own.
+      if (!(await publishFound(outRoot)) && code === 0) code = 1;
       log(`done, exit code ${code}`);
       const open = BrowserWindow.getAllWindows().filter((w) => !w.isDestroyed());
       if (args.keepOpen && open.length > 0) {
@@ -302,6 +338,7 @@ app
       console.error('[startfinder] failed:', (e as Error)?.stack ?? e);
       await page(win, `window.sf.result(${JSON.stringify(message)}, true)`).catch(() => {});
     }
+    if (!(await publishFound(outRoot)) && code === 0) code = 1;
     log(`done, exit code ${code}`);
     if (args.keepOpen && !win.isDestroyed()) {
       win.on('closed', () => app.exit(code));

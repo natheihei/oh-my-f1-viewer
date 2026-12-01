@@ -785,6 +785,14 @@ describe('small things', () => {
     expect(() => parseArgs(['--session', 'warmup'])).toThrow(/--session is one of: race, sprint, qualifying, sprint-qualifying, practice1/);
   });
 
+  it('reads --publish, which needs a run that can find something', () => {
+    expect(parseArgs(['--content-id', '1000010442', '--publish']).publish).toBe(true);
+    expect(parseArgs(['--batch', '--publish']).publish).toBe(true);
+    expect(parseArgs([]).publish).toBe(false);
+    expect(() => parseArgs(['--publish', '--frames', '100'])).toThrow('--frames');
+    expect(() => parseArgs(['--batch', '--publish', '--dry-run'])).toThrow('npm run publish -- --dry-run');
+  });
+
   it('reads batch mode flags and validates filter combinations', () => {
     const parsed = parseArgs([
       '--batch',
