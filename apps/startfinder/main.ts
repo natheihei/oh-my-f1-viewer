@@ -8,7 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs, USAGE, type Args } from './lib/args';
 import { formatReplayLabel, planBatch, reconcileStarts, runBatch } from './lib/batch';
-import { configDir, resolveEnv } from './lib/config';
+import { configDir, defaultOutDir, resolveEnv } from './lib/config';
 import { findReplay, listReplays, play, resolveReplayChannel, signIn, startDrm, type CatalogReplay, type Replay } from './lib/f1tv';
 import { clock, FrameSource } from './lib/frames';
 import { findStart } from './lib/run';
@@ -270,7 +270,7 @@ app
   .whenReady()
   .then(async () => {
     startDrm();
-    const outRoot = path.resolve(args.out ?? path.join(__dirname, '..', 'out'));
+    const outRoot = defaultOutDir(args.out, env);
     let code = 1;
     if (args.batch) {
       try {

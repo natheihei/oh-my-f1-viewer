@@ -2,7 +2,7 @@
 
 > **Monorepo root:** See [../../AGENTS.md](../../AGENTS.md) for repo-wide workspace layout, shared `libs/*`, and boundary rules.
 
-Electron + TypeSafe Jev tool (`@omfv/startfinder`) that detects the session start frame in F1 TV replays. Uses `@omfv/f1tv`, `@omfv/contracts`, and `@omfv/cli-auth`, with its own isolated config/profile in `~/.config/omfv-startfinder/`.
+Electron + TypeSafe Jev tool (`@omfv/startfinder`) that detects the session start frame in F1 TV replays. Uses `@omfv/f1tv`, `@omfv/contracts`, and `@omfv/cli-auth`, with its own isolated config/profile in `~/.config/omfv-startfinder/` and default run outputs (`starts/`, `runs/`) in `~/.cache/omfv-startfinder/`.
 
 ## Commands (run from `apps/startfinder/`)
 

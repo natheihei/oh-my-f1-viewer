@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { parseArgs } from './args';
 import { resolveToken, signInWith, signOut, tokenFrom } from './auth';
 import { enumerateReplays, isFatalBatchError, planBatch, reconcileStarts, runBatch, type CatalogClient, type CatalogReplay } from './batch';
-import { parseEnvFile } from './config';
+import { defaultOutDir, parseEnvFile } from './config';
 import { clock, zoomViewFromBox, type Frame, type FrameSource, type View } from './frames';
 import { findStart, type RunInput } from './run';
 
@@ -744,6 +744,14 @@ describe('the F1 TV sign-in', () => {
     expect(() => signInWith(jwt(now / 1000 - 1), dir, now)).toThrow(/already expired/);
     expect(signOut(dir).token).toBe(true);
     expect(resolveToken(dir, {}).token).toBeNull();
+  });
+
+  it('resolves the default output dir under the user cache directory with overrides', () => {
+    expect(defaultOutDir(undefined, {}, 'linux')).toBe(path.join(os.homedir(), '.cache', 'omfv-startfinder'));
+    expect(defaultOutDir(undefined, { XDG_CACHE_HOME: '/custom/cache' }, 'linux')).toBe(path.join('/custom/cache', 'omfv-startfinder'));
+    expect(defaultOutDir(undefined, { OMFV_STARTFINDER_OUT_DIR: '/env/out' }, 'linux')).toBe(path.resolve('/env/out'));
+    expect(defaultOutDir('/cli/out', { OMFV_STARTFINDER_OUT_DIR: '/env/out' }, 'linux')).toBe(path.resolve('/cli/out'));
+    expect(defaultOutDir(undefined, { LOCALAPPDATA: '/win/local' }, 'win32')).toBe(path.join('/win/local', 'omfv-startfinder'));
   });
 
   it('reads a config.env', () => {
