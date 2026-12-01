@@ -29,7 +29,7 @@ function fakeSource(seconds: number): FrameSource {
     // The corner of a frame is that frame again: the made-up Jev answers by what a question is about, not by the picture.
     capture: async (wanted: number, view: View = { box: null, width: 1120, name: 'whole' }): Promise<Frame> => {
       const index = Math.min(lastIndex, Math.max(0, Math.round(wanted)));
-      return { time: index / FPS, index, jpeg: Buffer.from(`frame:${index}:${view.name}`), width: view.width, height: view.width, file: `/nowhere/${index}.jpg`, full: `/nowhere/${index}_full.jpg` };
+      return { time: index / FPS, index, jpeg: Buffer.from(`frame:${index}:${view.name}`), width: view.width, height: view.width, file: `/nowhere/${index}.jpg`, full: `/nowhere/${index}_full.jpg`, box: view.box ?? null };
     },
   };
   return source as unknown as FrameSource;
@@ -71,6 +71,16 @@ interface World {
   stripShiftForward?: boolean;
   /** False pre-grid red spike 7–8 s before lights out (e.g. medical car tail lights in 2025 Qatar GP). */
   preGridFalseRed?: boolean;
+  /** Session clock appears BEFORE the green light (e.g. 2026 Italian Q / Singapore SQ showing 18:00/12:00 early). */
+  clockBeforeStart?: boolean;
+  /** Pit exit light goes dark/off before turning green (2026 United States GP Qualifying pattern). */
+  pitOffBeforeGreen?: boolean;
+  /** Qualifying/practice where pit exit is hidden/side-on and the overhead start gantry turns off -> green (COTA pattern). */
+  qualifyingGantry?: boolean;
+  /** Pit exit light has borderline visibility (0.40) on wide shots, crystal clear once zoomed via proactive Jev box. */
+  pitBorderlineWide?: boolean;
+  /** One blurred/transitioning frame right before a clock tick reads `other` on the fine tick strip. */
+  blurredClockTick?: boolean;
 }
 
 /** In a made-up race the lap counter comes up this long after the start, and a lap takes this long. */
@@ -107,21 +117,44 @@ function fakeJev(world: World): { fetch: typeof fetch; requests: number } {
         answers[id] = { type: 'box', box: { left: 0.01, right: 0.07, top: 0.37, bottom: 0.46 }, confidence: 0.46 };
         continue;
       }
-      if (/^(seen|d\d)_\d+$/.test(id)) {
-        // The clock's digits: whole seconds left, from three and a half seconds after the start.
-        const i = frameOf(body.state.frames[Number(id.split('_')[1])].image);
+      if (/^(seen|s1|s2|t|tick)_\d+$/.test(id)) {
+        // The clock's digits: whole seconds left, from COUNTER_AFTER (or before start when `clockBeforeStart`).
+        const [prefix, idxStr] = id.split('_');
+        const i = frameOf(body.state.frames[Number(idxStr)].image);
         const since = i - world.starts[0];
-        const left = (world.length ?? 0) - 1 - Math.floor(since / FPS);
-        const text = `${String(Math.floor(left / 60)).padStart(2, '0')}${String(left % 60).padStart(2, '0')}`;
-        answers[id] = id.startsWith('seen_') ? noul(since >= COUNTER_AFTER) : choice(text[Number(id[1])], options);
+        const minSince = world.clockBeforeStart ? -4.5 * FPS : COUNTER_AFTER;
+        const left = since < 0 ? (world.length ?? 0) : (world.length ?? 0) - 1 - Math.floor(since / FPS);
+        const hrs = Math.floor(left / 3600);
+        const mins = Math.floor((left >= 3600 ? left % 3600 : left) / 60);
+        const secs = left % 60;
+        const mm = String(mins).padStart(2, '0');
+        const ss = String(secs).padStart(2, '0');
+        const fmt = left >= 3600 ? `${hrs}:${mm}:${ss}` : `${Math.floor(left / 60)}:${ss}`;
+        if (prefix === 'seen') {
+          answers[id] = noul(since >= minSince);
+        } else if (prefix === 's1') {
+          answers[id] = choice(ss[0], options);
+        } else if (prefix === 's2') {
+          answers[id] = choice(ss[1], options);
+        } else if (prefix === 't') {
+          answers[id] = choice(options.includes(fmt) ? fmt : 'other', options);
+        } else {
+          // Atomic 3-way fine tick choice (`before | after | other`).
+          const beforeText = String(question.criteria.before ?? '');
+          const afterText = String(question.criteria.after ?? '');
+          const blurred = world.blurredClockTick && since >= 0 && since % FPS === FPS - 1;
+          const pick = blurred ? 'other' : beforeText.includes(fmt) ? 'before' : afterText.includes(fmt) ? 'after' : 'other';
+          answers[id] = choice(pick, options);
+        }
       } else if (/^counter_\d+$/.test(id)) {
         // The counter comes up a few seconds after the first start. A race's counts laps from there, and
         // qualifying's is on its first part until the second begins.
         const i = frameOf(body.state.frames[Number(id.split('_')[1])].image);
         const since = i - world.starts[0];
+        const minSince = world.clockBeforeStart ? -4.5 * FPS : COUNTER_AFTER;
         const away = (world.counterAway ?? []).some(([from, to]) => i >= from && i < to);
         const first = world.qualifying ? world.starts.length < 2 || i < world.starts[1] : since < LAP;
-        answers[id] = choice(since < COUNTER_AFTER || away ? 'none' : first ? 'first' : 'later', options);
+        answers[id] = choice(since < minSince || away ? 'none' : first ? 'first' : 'later', options);
       } else {
         // Atomic visibility + state questions for gantry and pit exit light (in a strip or the 2-frame check).
         const m = id.match(/^(gantry|pit)_(vis|state)_(\d+|before|after)$/);
@@ -164,14 +197,19 @@ function fakeJev(world: World): { fetch: typeof fetch; requests: number } {
 
         if (source === 'pit') {
           const isPitRace = !!world.safetyCarPit || !!world.pitCutToGreen;
-          const visible = world.lightShown && (world.qualifying || (isPitRace && (!world.pitCutToGreen || started)));
-          if (kind === 'vis') {
+          const visible = world.lightShown && !world.qualifyingGantry && (world.qualifying || (isPitRace && (!world.pitCutToGreen || started)));
+          if (world.pitBorderlineWide && !zoomed) {
+            if (kind === 'vis') answers[id] = { type: 'noul', noul: 0.4 };
+            else answers[id] = started ? stateChoice(0.25, 0.55, 0.2) : stateChoice(0.65, 0.15, 0.2);
+          } else if (kind === 'vis') {
             answers[id] = noul(visible);
           } else if (!visible) {
             answers[id] = stateChoice(0.05, 0.05, 0.9);
           } else if (started) {
             if (world.dimGreenRefine && isStrip && stripSpacing < 50) answers[id] = stateChoice(0.14, 0.76, 0.1);
             else answers[id] = stateChoice(0.01, 0.97, 0.02);
+          } else if (world.pitOffBeforeGreen) {
+            answers[id] = stateChoice(0.32, 0.01, 0.67);
           } else if (world.starts.some((s) => i < s && i >= s - 20 * FPS)) {
             answers[id] = stateChoice(0.97, 0.01, 0.02);
           } else {
@@ -179,12 +217,12 @@ function fakeJev(world: World): { fetch: typeof fetch; requests: number } {
           }
         } else {
           // Gantry start lights
-          const visible = world.lightShown && !world.qualifying && !world.safetyCarPit && !world.pitCutToGreen;
+          const visible = world.lightShown && ((!world.qualifying && !world.safetyCarPit && !world.pitCutToGreen) || !!world.qualifyingGantry);
           if (kind === 'vis') {
             answers[id] = noul(visible);
           } else if (!visible) {
             answers[id] = stateChoice(0.05, 0.05, 0.9);
-          } else if (world.safetyCar) {
+          } else if (world.safetyCar || world.qualifyingGantry) {
             if (!started) answers[id] = stateChoice(0.02, 0.02, 0.96);
             else if (world.dimGreenRefine && isStrip && stripSpacing < 50) answers[id] = stateChoice(0.14, 0.76, 0.1);
             else answers[id] = stateChoice(0.01, 0.97, 0.02);
@@ -282,6 +320,11 @@ describe('a run, on a made-up video', () => {
     expect(Object.keys(first.questions)).toHaveLength(8);
     expect(first.answers.counter_5).toMatchObject({ type: 'choice', choice: 'first', probabilities: { first: 0.97 } });
     expect(Object.values(first.pictures as Record<string, { time: number }>).map((p) => p.time)).toEqual([390, 420, 450, 480, 510, 540, 570, 600]);
+    expect(Object.values(first.pictures as Record<string, { box: { left: number; right: number } | null }>)[0].box).toMatchObject({ left: 0, right: 0.2 });
+    expect(trace.steps[0].frames[0].box).toMatchObject({ left: 0, right: 0.2 });
+    expect(trace.steps.at(-1)!.frames[0].box).toBeNull();
+    expect(trace.events.some((e: { text: string }) => /lap counter: appears at/.test(e.text))).toBe(true);
+    expect(trace.events.some((e: { text: string }) => /check .*accepted/.test(e.text))).toBe(true);
     expect(JSON.stringify(first.state)).toContain(Object.keys(first.pictures)[0]);
     // Every request is in what the run says it cost.
     expect(file.metadata.cost.requests).toBe(jev.requests);
@@ -399,6 +442,8 @@ describe('a run, on a made-up video', () => {
     expect(file.found).toBe(true);
     expect(file.start).toMatchObject({ name: 'green light', frame: start, ms: 5_107_440, precisionMs: 20 });
     expect(lines.some((l) => /^box .*zooming to \[0\.00\.\.0\.20/.test(l))).toBe(true);
+    expect(file.events.some((e) => /^box .*zooming to \[0\.00\.\.0\.20/.test(e.text))).toBe(true);
+    expect(file.steps.at(-1)!.frames[0].box).toMatchObject({ left: 0, right: 0.2 });
   });
 
   it('recovers when multi-frame context pulls the first dark frame above 0.40 on the consecutive strip', async () => {
@@ -516,10 +561,10 @@ describe('a run, on a made-up video', () => {
     // Where qualifying usually starts, a frame every half minute: the clock is up in Q1 by 5:30.
     expect(file.steps[0]).toMatchObject({ kind: 'scan', result: expect.stringMatching(/the session clock shows Q1 at 5:30/) });
     expect(times(file.steps[0])).toEqual([210, 240, 270, 300, 330, 360, 390, 420]);
-    // The clock's tick is read in two looks and puts the start on the same frame. The light is then looked for in
-    // the two and a half seconds around there only: three strips, down to consecutive frames.
+    // The clock's tick is read in two looks (+ a 2-frame minutes request) and puts the start on the same frame.
+    // The light is then looked for in the two and a half seconds around there only: three strips, down to consecutive frames.
     expect(kinds(file)).toBe('scan scan scan clock clock lights lights lights check');
-    expect(jev.requests).toBe(9);
+    expect(jev.requests).toBe(10);
     const lights = file.steps.filter((s) => s.kind === 'lights');
     expect(times(lights[0])[0]).toBeCloseTo(306.66);
     expect(times(lights[0]).at(-1)).toBeCloseTo(309.16);
@@ -555,17 +600,94 @@ describe('a run, on a made-up video', () => {
     expect(file.steps.filter((s) => s.kind === 'check')).toHaveLength(0);
   });
 
-  it('does not count back from a clock that is not in its first seconds', async () => {
-    // The clock is out of the picture for the first minute of Q1, and the light isn't shown.
+  it('does not count back from a clock that is not in its first 90 seconds', async () => {
+    // The clock is out of the picture for the first two minutes of Q1, and the light isn't shown.
     const q1 = 15_408;
-    const { input, lines } = run({ starts: [q1], lightShown: false, qualifying: true, length: 1080, counterAway: [[q1, q1 + 60 * FPS]] }, 'qualifying', 5_472);
+    const { input, lines } = run({ starts: [q1], lightShown: false, qualifying: true, length: 1080, counterAway: [[q1, q1 + 120 * FPS]] }, 'qualifying', 5_472);
     const file = await findStart(input);
     expect(file.found).toBe(false);
     expect(file.clock).toBeNull();
-    expect(lines.some((l) => /not believed, the clock is not in its first 10 s/.test(l))).toBe(true);
-    expect(file.reason).toMatch(/session clock appears at 6:08\.\d\d, on Q1, but the start could not be counted back from it: it reads 16:58 there, not within 10 s of 18:00/);
+    expect(lines.some((l) => /not believed, the clock is not in its first 90 s/.test(l))).toBe(true);
+    expect(file.reason).toMatch(/session clock appears at 7:08\.\d\d, on Q1, but the start could not be counted back from it: it is not within 90 s of 18:00/);
     // Without the clock the light is not looked for at all.
     expect(file.steps.filter((s) => s.kind === 'lights')).toHaveLength(0);
+  });
+
+  it('accepts a Q1 session clock that first appears 55 seconds into the session', async () => {
+    // 2026 British / Singapore Q pattern: timing tower stays off-screen for ~55 s after green light.
+    const q1 = 15_408; // 5:08.16
+    const { input } = run({ starts: [q1], lightShown: true, qualifying: true, length: 1080, counterAway: [[q1, q1 + 55 * FPS]] }, 'qualifying', 5_472);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.by).toBe('light');
+    expect(file.start).toMatchObject({ name: 'green light', frame: q1, ms: 308_160, precisionMs: 20 });
+  });
+
+  it('accepts a qualifying green light even when the session clock appeared before green', async () => {
+    // 2026 Italian Q / Singapore SQ pattern: clock shows 18:00 before green light so toCounter < 0.
+    const q1 = 15_408;
+    const { input } = run({ starts: [q1], lightShown: true, qualifying: true, length: 1080, clockBeforeStart: true }, 'qualifying', 5_472);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.by).toBe('light');
+    expect(file.start).toMatchObject({ name: 'green light', frame: q1, ms: 308_160, precisionMs: 20 });
+  });
+
+  it('accepts a pit exit light that goes dark/off before turning green', async () => {
+    // 2026 United States Q pattern: pit exit reads off=0.67, red=0.32, green=0.01 right before turning green.
+    const q1 = 15_408;
+    const { input } = run({ starts: [q1], lightShown: true, qualifying: true, length: 1080, pitOffBeforeGreen: true }, 'qualifying', 5_472);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.by).toBe('light');
+    expect(file.start).toMatchObject({ name: 'green light', frame: q1, ms: 308_160, precisionMs: 20 });
+  });
+
+  it('accepts an overhead start gantry turning off -> green during qualifying when pit exit is not facing camera', async () => {
+    // 2026 United States Q pattern: pit exit is side-on while overhead gantry turns dark -> green.
+    const q1 = 15_408;
+    const { input } = run({ starts: [q1], lightShown: true, qualifying: true, length: 1080, qualifyingGantry: true }, 'qualifying', 5_472);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.by).toBe('light');
+    expect(file.start).toMatchObject({ name: 'green light', frame: q1, ms: 308_160, precisionMs: 20 });
+  });
+
+  it('proactively zooms via Jev box when the wide pit-exit around strip has borderline visibility', async () => {
+    const q1 = 15_408;
+    const { input, lines } = run({ starts: [q1], lightShown: true, qualifying: true, length: 1080, pitBorderlineWide: true }, 'qualifying', 5_472);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.by).toBe('light');
+    expect(file.start).toMatchObject({ name: 'green light', frame: q1, ms: 308_160, precisionMs: 20 });
+    expect(lines.some((l) => /^box .*zooming to /.test(l))).toBe(true);
+  });
+
+  it('tolerates a single transitioning frame on the fine clock tick strip', async () => {
+    const q1 = 15_408;
+    const { input } = run({ starts: [q1], lightShown: false, qualifying: true, length: 1080, blurredClockTick: true }, 'qualifying', 5_472);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.by).toBe('session clock');
+    expect(file.start).toMatchObject({ name: 'green light', frame: q1, precisionMs: 1000 });
+  });
+
+  it('handles a 90-minute practice session with H:MM:SS clock (1:29:xx) and waits through a paused 1:00:00 clock', async () => {
+    // 2026 Miami FP1 pattern: extended 90-minute practice session starting around 5:02.
+    const start = 15_100; // 5:02.00
+    const { input } = run({ starts: [start], lightShown: false, qualifying: true, length: 5400 }, 'practice', 5_875);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.by).toBe('session clock');
+    expect(file.start).toMatchObject({ name: 'green light', frame: start, precisionMs: 1000 });
+    expect(file.clock).toMatchObject({ ms: 302_000, reads: '1:29:55' });
+    // 2026 Italian FP1 pattern: P1 1:00:00 appears 4.5 s before green light, paused until ticking to 59:59.
+    const pStart = 58_465; // 19:29.30
+    const paused = run({ starts: [pStart], lightShown: false, qualifying: true, length: 3600, clockBeforeStart: true }, 'practice', 5_875);
+    const pFile = await findStart(paused.input);
+    expect(pFile.found).toBe(true);
+    expect(pFile.start).toMatchObject({ name: 'green light', frame: pStart, precisionMs: 1000 });
+    expect(pFile.clock).toMatchObject({ ms: 1_169_300, reads: '59:59' });
   });
 
   it('finds the start of a practice session by its clock, whose green light is not shown', async () => {

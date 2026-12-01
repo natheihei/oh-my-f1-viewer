@@ -15,7 +15,7 @@ import { clock, CLOCK_VIEW, CORNER, WHOLE, zoomViewFromBox, type Frame, type Fra
 import { boxOf, choiceOf, noulOf, pictureRef, type Jev, type Picture, type Question } from './jev';
 
 /** A frame as a picture of a request, with where it came from for the run's record. */
-const pic = (ref: string, f: Frame): Picture => ({ ref, jpeg: f.jpeg, time: f.time, file: f.file, full: f.full });
+const pic = (ref: string, f: Frame): Picture => ({ ref, jpeg: f.jpeg, time: f.time, file: f.file, full: f.full, box: f.box ?? null });
 
 /** How many frames are read in one request. */
 export const STRIP = 8;
@@ -49,10 +49,10 @@ const VISIBLE = 0.5;
 const LIT = 0.8;
 /** The last check of the answer: above this is yes, below one less this is no. */
 const YES = 0.6;
-/** How far the pit exit light's green must rise above what it read while red, to count as having turned. */
-const GREEN_RISE = 0.3;
-/** Minimum probability step for the relative-change fallback during race/sprint light refinement. */
+/** Minimum probability step for relative signal changes during coarse/refinement scans. */
 const SIGNAL_DROP = 0.3;
+/** Minimum visibility on a wide `around` strip to trigger proactive Jev `box` zoom for a distant pit-exit light. */
+const PROACTIVE_BOX_VISIBLE = 0.25;
 /** Minimum context frames kept on each side of the bracket before dropping to consecutive frames. */
 const CONSECUTIVE_MARGIN = 1;
 /** Maximum frame span allowed in the final confirmation check (2 = straddle one mid-exposure dimming frame). */
@@ -61,6 +61,48 @@ const MAX_CONFIRM_SPAN = 2;
 const MAX_CONFIRM_STEPS = 4;
 /** A light turning green is the start only this close before the lap counter: the formation lap starts on green too. */
 const GREEN_BEFORE_COUNTER = 30;
+
+const DIGITS_0_5 = Object.fromEntries('012345'.split('').map((d) => [d, null]));
+const DIGITS_0_9 = Object.fromEntries('0123456789'.split('').map((d) => [d, null]));
+
+/**
+ * Atomic Jev questions for reading the F1 session countdown clock cleanly without multi-digit attention bleed:
+ * coarse strips read only visibility + seconds, the full timestamp is read as a concrete choice on just the
+ * two boundary frames, and the fine consecutive tick strip uses a single 3-way choice (`before | after | other`).
+ */
+const CLOCK_QUESTIONS = {
+  seen: (image: string): Question => ({
+    type: 'noul',
+    instructions: `Does \`${image}\` show an F1 session clock (time remaining such as 17:57, 1:00:00, or 59:59 beside Q1, SQ1, or P1/P2/P3, not a "STARTS IN" countdown before the session)?`,
+  }),
+  sec1: (image: string): Question => ({
+    type: 'choice',
+    instructions: `In the F1 session countdown clock in \`${image}\`, what is the tens digit of the seconds (first digit after the final colon)?`,
+    criteria: DIGITS_0_5,
+  }),
+  sec2: (image: string): Question => ({
+    type: 'choice',
+    instructions: `In the F1 session countdown clock in \`${image}\`, what is the ones digit of the seconds (last digit after the final colon)?`,
+    criteria: DIGITS_0_9,
+  }),
+  timestamp: (image: string, candidates: string[]): Question => ({
+    type: 'choice',
+    instructions: `What time does the F1 session countdown clock in \`${image}\` show?`,
+    criteria: {
+      ...Object.fromEntries(candidates.map((t) => [t, `The clock shows ${t}`])),
+      other: 'A different time (earlier or later than these) or unreadable',
+    },
+  }),
+  tick: (image: string, beforeStr: string, afterStr: string): Question => ({
+    type: 'choice',
+    instructions: `What time does the F1 session countdown clock in \`${image}\` show?`,
+    criteria: {
+      before: `The clock shows ${beforeStr}`,
+      after: `The clock shows ${afterStr}`,
+      other: `Neither ${beforeStr} nor ${afterStr}, transitioning between them, or unreadable`,
+    },
+  }),
+} as const;
 
 /**
  * Atomic Jev questions for F1 start signals (kept together for auditing, per TypeSafe System One craft):
@@ -135,6 +177,10 @@ interface Session {
    * counted back from the clock. Null for a race.
    */
   clockSeconds: number | null;
+  /** Maximum elapsed seconds on the session clock that will still be counted back to the start. */
+  clockWithinSeconds: number;
+  /** Whether the session clock may exceed 60 minutes and include an hours digit (`1:MM:SS`, e.g. 90-min practice). */
+  allowHours: boolean;
 }
 
 const every30 = (from: number) => Array.from({ length: STRIP }, (_, k) => from + k * 30);
@@ -167,6 +213,8 @@ function sessionFor(type: SessionType): Session {
       signal: 'lights',
       leadUpStrips: 3,
       clockSeconds: null,
+      clockWithinSeconds: 0,
+      allowHours: false,
     };
   }
   const none = 'No session clock with the time left is shown, or it cannot be read. The F1 logo alone, or a "STARTS IN" countdown before the session, are not a session clock';
@@ -178,7 +226,7 @@ function sessionFor(type: SessionType): Session {
     const name = 'practice session';
     return {
       name,
-      definition: `The ${name} starts at the moment the light at the end of the pit lane (the pit exit light) turns from red to green.`,
+      definition: `The ${name} starts at the moment the light at the end of the pit lane (the pit exit light) or the overhead start lights turn green.`,
       // Five practice replays measured start between 19:23 and 19:29.
       early: every30(1050),
       counter: {
@@ -189,13 +237,16 @@ function sessionFor(type: SessionType): Session {
         shown: 'the session running',
         question: (image) => ({
           type: 'choice',
-          instructions: `What does the session clock in the timing graphics in \`${image}\` show: the time left in the session as minutes and seconds, such as 59:51, beside a label such as P1, FP1, P2 or P3?`,
-          criteria: { first: 'A session clock: the time left in the practice session, as minutes and seconds', none },
+          instructions: `What does the session clock in the timing graphics in \`${image}\` show: the time left in the session as minutes and seconds or hours, minutes, and seconds (such as 59:51 or 1:29:51), beside a label such as P1, FP1, P2 or P3?`,
+          criteria: { first: 'A session clock: the time left in the practice session, as MM:SS or H:MM:SS (such as 59:51 or 1:29:51)', none },
         }),
       },
       ...pitExit,
-      // A practice session is an hour.
+      // Standard practice is 60 minutes (extended 90-minute sessions like 1:29:51 are detected automatically).
       clockSeconds: 60 * 60,
+      // FIA rules do not stop the practice clock under red flags, so counting back up to 5 minutes is safe.
+      clockWithinSeconds: CLOCK_WITHIN_PRACTICE,
+      allowHours: true,
     };
   }
   const sprint = type === 'sprint-qualifying';
@@ -203,7 +254,7 @@ function sessionFor(type: SessionType): Session {
   const [q1, q2, q3] = sprint ? ['SQ1', 'SQ2', 'SQ3'] : ['Q1', 'Q2', 'Q3'];
   return {
     name,
-    definition: `The ${name} starts at the moment the light at the end of the pit lane (the pit exit light) turns from red to green.`,
+    definition: `The ${name} starts at the moment the light at the end of the pit lane (the pit exit light) or the overhead start lights turn green.`,
     // Two qualifying replays measured start at 5:08, and one sprint qualifying at 19:23.
     early: sprint ? every30(1050) : every30(210),
     counter: {
@@ -224,6 +275,9 @@ function sessionFor(type: SessionType): Session {
     ...pitExit,
     // Q1 has been 18 minutes and SQ1 12 since 2023.
     clockSeconds: sprint ? 12 * 60 : 18 * 60,
+    // Timing towers frequently stay off-screen for 15–60 s at the start of Q1/SQ1; a red flag cannot occur that early.
+    clockWithinSeconds: CLOCK_WITHIN_QUALI,
+    allowHours: false,
   };
 }
 
@@ -303,22 +357,42 @@ export interface ClockStart {
   sure: number;
 }
 
-interface ClockReading {
+interface ClockSecReading {
   frame: Frame;
-  /** Seconds left on the clock, or null where it couldn't be read. */
-  left: number | null;
+  /** Seconds part (`0..59`) on the clock, or null where the clock isn't visible. */
+  sec: number | null;
   sure: number;
   request: number;
 }
 
-/** A start counted back from the clock is believed only this soon before the clock is first seen, in seconds: later, a red flag may have stopped it. */
-const CLOCK_WITHIN = 10;
+interface ClockTickReading {
+  frame: Frame;
+  side: 'before' | 'after' | 'other';
+  sure: number;
+  request: number;
+}
+
+/**
+ * Maximum elapsed seconds counted back from the session clock: Q1/SQ1 timing towers commonly appear 15–60 s
+ * after the green light (while still far too early for a red flag to have paused the clock); in practice, FIA
+ * rules never pause the clock during a red flag.
+ */
+const CLOCK_WITHIN_QUALI = 90;
+const CLOCK_WITHIN_PRACTICE = 600;
+/** Extended practice session length (e.g., 90-minute Pirelli tyre-test / sprint-weekend FP1 showing `1:29:xx`). */
+const PRACTICE_EXTENDED_SECONDS = 90 * 60;
 /** How far before and after the start the clock gives the light is looked for, in seconds. */
 const CLOCK_EARLY = 1.5;
 const CLOCK_LATE = 1;
-/** The pit exit light is plainly red, or plainly green, in a frame of the last check when one reads this much above the other. */
-const PLAIN_SIDE = 0.4;
-const mmss = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+const formatClock = (seconds: number) => {
+  if (seconds >= 3600) {
+    const h = Math.floor(seconds / 3600);
+    const m = Math.floor((seconds % 3600) / 60);
+    const s = seconds % 60;
+    return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  }
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+};
 
 export class Scan {
   found: Found | null = null;
@@ -494,12 +568,19 @@ export class Scan {
     const seen = this.lapSeen!;
     let hi = from;
     let lo = hi;
-    for (let back = 0; back < 3; back += 1) {
+    for (let back = 0; back < 4; back += 1) {
       lo = this.scannedBefore(hi);
       const found = await this.appears(lo, hi);
       if (!found) break;
       Object.assign(seen, found);
-      if ((found.lap === 'first' && found.after !== null) || lo === 0) break;
+      if (found.lap === 'first' && found.after !== null) break;
+      // If `appears` narrowed to an inner sub-interval whose left edge turned out to already show the counter
+      // (e.g. a borderline 0.77 read on the wider strip that read 0.97 once zoomed in), keep closing in below it.
+      if (found.after === null && found.index > lo) {
+        hi = found.index;
+        continue;
+      }
+      if (lo === 0) break;
       hi = lo;
     }
     const c = this.session.counter;
@@ -569,22 +650,17 @@ export class Scan {
     });
   }
 
-  /** The session clock's digits in each of these frames, zoomed on the corner it is in, as seconds left. */
-  private async readClock(indices: number[]): Promise<ClockReading[]> {
+  /** Reads only clock visibility and the two seconds digits (`00..59`) on each coarse frame to avoid multi-digit bleed. */
+  private async readClockSeconds(indices: number[]): Promise<ClockSecReading[]> {
     const corners: Frame[] = [];
     for (const index of indices) corners.push(await this.source.capture(index, CLOCK_VIEW));
     const refs = corners.map(() => pictureRef());
-    const digits = Object.fromEntries('0123456789'.split('').map((d) => [d, null]));
-    const places = ['first digit of the minutes', 'second digit of the minutes', 'first digit of the seconds', 'second digit of the seconds'];
     const questions: Record<string, Question> = {};
     corners.forEach((_, i) => {
-      questions[`seen_${i}`] = {
-        type: 'noul',
-        instructions: `Does \`frames[${i}].image\` show a session clock: the time left in the session, or in a part of it, as minutes and seconds, such as 17:57, beside a label such as Q1, SQ1 or P1? A "STARTS IN" countdown before the session is not a session clock.`,
-      };
-      places.forEach((place, k) => {
-        questions[`d${k}_${i}`] = { type: 'choice', instructions: `The session clock in \`frames[${i}].image\` shows the time left as minutes and seconds, MM:SS. What is the ${place}?`, criteria: digits };
-      });
+      const img = `frames[${i}].image`;
+      questions[`seen_${i}`] = CLOCK_QUESTIONS.seen(img);
+      questions[`s1_${i}`] = CLOCK_QUESTIONS.sec1(img);
+      questions[`s2_${i}`] = CLOCK_QUESTIONS.sec2(img);
     });
     const reply = await this.jev.ask(
       {
@@ -595,80 +671,194 @@ export class Scan {
       corners.map((f, i) => pic(refs[i], f)),
     );
     return corners.map((frame, i) => {
-      const read = [0, 1, 2, 3].map((k) => choiceOf(reply.answers[`d${k}_${i}`]));
-      if ((noulOf(reply.answers[`seen_${i}`]) ?? 0) < 0.5 || read.some((d) => !d)) return { frame, left: null, sure: 0, request: reply.n };
-      const [m1, m2, s1, s2] = read.map((d) => Number(d!.choice));
-      return { frame, left: (m1 * 10 + m2) * 60 + s1 * 10 + s2, sure: Math.min(...read.map((d) => d!.probabilities[d!.choice] ?? 0)), request: reply.n };
+      const s1 = choiceOf(reply.answers[`s1_${i}`]);
+      const s2 = choiceOf(reply.answers[`s2_${i}`]);
+      if ((noulOf(reply.answers[`seen_${i}`]) ?? 0) < 0.5 || !s1 || !s2) return { frame, sec: null, sure: 0, request: reply.n };
+      const sec = Number(s1.choice) * 10 + Number(s2.choice);
+      const sure = Math.min(s1.probabilities[s1.choice] ?? 0, s2.probabilities[s2.choice] ?? 0);
+      return { frame, sec, sure, request: reply.n };
+    });
+  }
+
+  /**
+   * Reads the exact full timestamps of the two already-captured coarse tick boundary frames using a concrete
+   * timestamp `choice` over valid session times matching their seconds digits (e.g. `11:51 | 10:51 | other`).
+   * Avoids positional digit-index confusion (`11:51` misread as `15:51` or `44:42`).
+   */
+  private async readClockTime(
+    before: ClockSecReading,
+    after: ClockSecReading,
+    length: number,
+  ): Promise<{ beforeLeft: number; afterLeft: number; effectiveLength: number; sure: number; outOfWindow: boolean } | null> {
+    if (before.sec === null || after.sec === null) return null;
+    const within = this.session.clockWithinSeconds;
+    const lengths = this.session.allowHours ? [length, PRACTICE_EXTENDED_SECONDS] : [length];
+    const afterByLabel = new Map<string, { afterLeft: number; effectiveLength: number }>();
+    const beforeByLabel = new Map<string, { beforeLeft: number; effectiveLength: number }>();
+    const beforeLabels: string[] = [];
+    const afterLabels: string[] = [];
+    for (const L of lengths) {
+      for (let s = L - 1; s >= Math.max(0, L - within - 1); s -= 1) {
+        if (s % 60 !== after.sec) continue;
+        const aLabel = formatClock(s);
+        const bLabel = formatClock(s + 1);
+        if (!afterByLabel.has(aLabel)) {
+          afterByLabel.set(aLabel, { afterLeft: s, effectiveLength: L });
+          afterLabels.push(aLabel);
+        }
+        if (!beforeByLabel.has(bLabel)) {
+          beforeByLabel.set(bLabel, { beforeLeft: s + 1, effectiveLength: L });
+          beforeLabels.push(bLabel);
+        }
+      }
+    }
+    const frames = [before.frame, after.frame];
+    const refs = frames.map(() => pictureRef());
+    const reply = await this.jev.ask(
+      {
+        video: `Two frames of an F1 ${this.session.name} session clock, zoomed in on the top left corner.`,
+        frames: frames.map((_, i) => ({ image: refs[i] })),
+      },
+      {
+        t_0: CLOCK_QUESTIONS.timestamp('frames[0].image', beforeLabels),
+        t_1: CLOCK_QUESTIONS.timestamp('frames[1].image', afterLabels),
+      },
+      frames.map((f, i) => pic(refs[i], f)),
+    );
+    const c0 = choiceOf(reply.answers.t_0);
+    const c1 = choiceOf(reply.answers.t_1);
+    if (!c0 || !c1) return null;
+    if (c0.choice === 'other' && c1.choice === 'other') {
+      return { beforeLeft: -1, afterLeft: -1, effectiveLength: length, sure: 0, outOfWindow: true };
+    }
+    const bHit = beforeByLabel.get(c0.choice);
+    const aHit = afterByLabel.get(c1.choice);
+    const p0 = c0.probabilities[c0.choice] ?? 0;
+    const p1 = c1.probabilities[c1.choice] ?? 0;
+    if (bHit && aHit && aHit.afterLeft === bHit.beforeLeft - 1) {
+      return { beforeLeft: bHit.beforeLeft, afterLeft: aHit.afterLeft, effectiveLength: aHit.effectiveLength, sure: Math.min(p0, p1), outOfWindow: false };
+    }
+    if (aHit && p1 >= 0.85 && p0 < 0.75) {
+      return { beforeLeft: aHit.afterLeft + 1, afterLeft: aHit.afterLeft, effectiveLength: aHit.effectiveLength, sure: p1, outOfWindow: false };
+    }
+    if (bHit && p0 >= 0.85 && p1 < 0.75) {
+      return { beforeLeft: bHit.beforeLeft, afterLeft: bHit.beforeLeft - 1, effectiveLength: bHit.effectiveLength, sure: p0, outOfWindow: false };
+    }
+    return null;
+  }
+
+  /** Atomic 3-way classification (`before | after | other`) for the consecutive frames around a clock tick. */
+  private async readClockTick(indices: number[], beforeStr: string, afterStr: string): Promise<ClockTickReading[]> {
+    const corners: Frame[] = [];
+    for (const index of indices) corners.push(await this.source.capture(index, CLOCK_VIEW));
+    const refs = corners.map(() => pictureRef());
+    const questions: Record<string, Question> = {};
+    corners.forEach((_, i) => {
+      questions[`tick_${i}`] = CLOCK_QUESTIONS.tick(`frames[${i}].image`, beforeStr, afterStr);
+    });
+    const reply = await this.jev.ask(
+      {
+        video: `Consecutive frames of a replay of an F1 ${this.session.name}, zoomed in on the top left corner as the session clock ticks from ${beforeStr} to ${afterStr}.`,
+        frames: corners.map((_, i) => ({ image: refs[i] })),
+      },
+      questions,
+      corners.map((f, i) => pic(refs[i], f)),
+    );
+    return corners.map((frame, i) => {
+      const a = choiceOf(reply.answers[`tick_${i}`]);
+      const side = (a?.choice ?? 'other') as ClockTickReading['side'];
+      return { frame, side, sure: a ? (a.probabilities[a.choice] ?? 0) : 0, request: reply.n };
     });
   }
 
   /**
    * The start, counted back from the session clock in the second after it is first seen: the frame the clock
    * ticks over in, less what it had counted off by then. The clock shows whole seconds left and starts from
-   * `length`, so it ticks over to `v` exactly `length - v - 1` seconds after the start. That only holds while
-   * nothing has stopped the clock, as a red flag does, so it is only believed within CLOCK_WITHIN seconds of the
-   * start. Null when the tick can't be read.
+   * `length`, so it ticks over to `v` exactly `length - v - 1` seconds after the start.
    */
   private async byClock(length: number): Promise<ClockStart | null> {
     const seen = this.lapSeen!;
-    const look = async (indices: number[], text: (readings: ClockReading[]) => string) => {
-      const readings = await this.readClock(indices);
-      this.log(`clock: ${readings.map((r) => `${clock(r.frame.time)} ${r.left === null ? '-' : mmss(r.left)}`).join(', ')}`);
-      await this.onLook({ kind: 'clock', frames: readings.map((r) => r.frame), notes: readings.map((r) => (r.left === null ? '' : mmss(r.left))), hit: null, text: text(readings), request: readings[0].request });
-      return readings;
-    };
-    const span = (r: ClockReading[]) => `${clock(r[0].frame.time)} to ${clock(r.at(-1)!.frame.time)}`;
-    // Just over a second of frames from where the clock comes up: one tick must fall between two of them.
+    const fmtSec = (s: number | null) => (s === null ? '-' : `:${String(s).padStart(2, '0')}`);
+    const span = (frames: Frame[]) => `${clock(frames[0].time)} to ${clock(frames.at(-1)!.time)}`;
+    // Scan up to ~6.7 s from where the clock appears: if the graphic comes up paused at 1:00:00 / 18:00 / 12:00
+    // a few seconds before the green light, continuing past strip 3 catches the first :00 -> :59 tick.
     const step = Math.ceil(this.source.fps / (STRIP - 1));
-    let at = -1;
-    let coarse: ClockReading[] = [];
-    for (let from = seen.index; at < 0 && from <= seen.index + 2 * (STRIP - 1) * step; from += (STRIP - 1) * step) {
-      coarse = await look(
-        Array.from({ length: STRIP }, (_, k) => from + k * step).filter((i) => i <= this.source.lastIndex),
-        (r) => {
-          const i = r.findIndex((x, k) => x.left !== null && r[k + 1]?.left === x.left - 1);
-          return `Read the session clock, ${span(r)}: ${i < 0 ? 'no tick could be read' : `it ticks from ${mmss(r[i].left!)} to ${mmss(r[i + 1].left!)} between ${clock(r[i].frame.time)} and ${clock(r[i + 1].frame.time)}`}.`;
-        },
-      );
-      at = coarse.findIndex((x, k) => x.left !== null && coarse[k + 1]?.left === x.left - 1);
+    const within = this.session.clockWithinSeconds;
+    let before: ClockSecReading | null = null;
+    let after: ClockSecReading | null = null;
+    let mins: Awaited<ReturnType<Scan['readClockTime']>> = null;
+    for (let from = seen.index; from <= seen.index + 5 * (STRIP - 1) * step; from += (STRIP - 1) * step) {
+      const indices = Array.from({ length: STRIP }, (_, k) => from + k * step).filter((i) => i <= this.source.lastIndex);
+      const coarse = await this.readClockSeconds(indices);
+      const at = coarse.findIndex((x, k) => x.sec !== null && coarse[k + 1]?.sec === (x.sec + 59) % 60);
+      this.log(`clock: ${coarse.map((r) => `${clock(r.frame.time)} ${fmtSec(r.sec)}`).join(', ')}`);
+      const text = `Read the session clock, ${span(coarse.map((r) => r.frame))}: ${at < 0 ? 'no tick could be read' : `it ticks from ${fmtSec(coarse[at].sec)} to ${fmtSec(coarse[at + 1].sec)} between ${clock(coarse[at].frame.time)} and ${clock(coarse[at + 1].frame.time)}`}.`;
+      await this.onLook({ kind: 'clock', frames: coarse.map((r) => r.frame), notes: coarse.map((r) => (r.sec === null ? '' : fmtSec(r.sec))), hit: null, text, request: coarse[0].request });
+      if (at < 0) continue;
+      const candBefore = coarse[at];
+      const candAfter = coarse[at + 1];
+      const candMins = await this.readClockTime(candBefore, candAfter, length);
+      // A fade-in blip on a paused pre-start `1:00:00` / `18:00` / `12:00` graphic can look like `:01 -> :00`
+      // and read `other` (since `1:00:00` isn't a post-start time); keep stepping to catch `:00 -> :59`.
+      if (candMins?.outOfWindow && candAfter.sec === 0) continue;
+      before = candBefore;
+      after = candAfter;
+      mins = candMins;
+      break;
     }
-    if (at < 0) {
+    if (!before || !after) {
       this.clockWhy = 'no tick of the clock could be read in the seconds after it appears';
       return null;
     }
-    const before = coarse[at];
-    const after = coarse[at + 1];
-    const reads = after.left!;
-    // Then every frame between the two: the first that shows the new second.
-    let tick = after;
-    let sure = Math.min(before.sure, after.sure);
+    if (!mins) {
+      this.clockWhy = 'the minutes of the session clock could not be read cleanly';
+      return null;
+    }
+    if (mins.outOfWindow) {
+      this.log(`clock: not believed, the clock is not in its first ${within} s`);
+      this.clockWhy = `it is not within ${within} s of ${formatClock(length)}, and a red flag may have stopped it since the start`;
+      return null;
+    }
+    const beforeStr = formatClock(mins.beforeLeft);
+    const afterStr = formatClock(mins.afterLeft);
+    const reads = mins.afterLeft;
+    // Then every frame between the two using an atomic 3-way choice (`before | after | other`).
+    let tick = after.frame;
+    let sure = Math.min(before.sure, after.sure, mins.sure);
     if (after.frame.index - before.frame.index > 1) {
-      const fine = await look(
-        Array.from({ length: after.frame.index - before.frame.index }, (_, k) => before.frame.index + 1 + k),
-        (r) => {
-          const i = r.findIndex((x) => x.left === reads);
-          return `Read the session clock, ${span(r)}, consecutive frames: ${i < 0 ? 'the tick could not be read' : `${mmss(reads)} comes up at ${clock(r[i].frame.time)}`}.`;
-        },
-      );
-      const i = fine.findIndex((x) => x.left === reads);
-      // Every frame before it must still show the old second, and every one after the new.
-      if (i < 0 || fine.some((x, k) => x.left !== (k < i ? before.left : reads))) {
+      const indices = Array.from({ length: after.frame.index - before.frame.index }, (_, k) => before.frame.index + 1 + k);
+      const fine = await this.readClockTick(indices, beforeStr, afterStr);
+      const firstAfter = fine.findIndex((x) => x.side === 'after');
+      // Every frame after `firstAfter` must show `after`, and before `firstAfter` at most one mid-transition `other` frame is tolerated.
+      const clean =
+        firstAfter >= 0 &&
+        fine.every((x, k) => {
+          if (k >= firstAfter) return x.side === 'after';
+          if (k === firstAfter - 1) return x.side === 'before' || x.side === 'other';
+          return x.side === 'before';
+        });
+      const label = (r: ClockTickReading) => (r.side === 'before' ? beforeStr : r.side === 'after' ? afterStr : '-');
+      this.log(`clock: ${fine.map((r) => `${clock(r.frame.time)} ${label(r)}`).join(', ')}`);
+      const text = `Read the session clock, ${span(fine.map((r) => r.frame))}, consecutive frames: ${!clean ? 'the tick could not be read' : `${afterStr} comes up at ${clock(fine[firstAfter].frame.time)}`}.`;
+      await this.onLook({ kind: 'clock', frames: fine.map((r) => r.frame), notes: fine.map((r) => (r.side === 'other' ? '' : label(r))), hit: clean ? fine[firstAfter].frame.index : null, text, request: fine[0].request });
+      if (!clean) {
         this.clockWhy = 'the frame it ticks over in could not be read';
         return null;
       }
-      tick = fine[i];
-      sure = Math.min(sure, ...fine.map((x) => x.sure));
+      tick = fine[firstAfter].frame;
+      sure = Math.min(sure, ...fine.filter((x) => x.side !== 'other').map((x) => x.sure));
     }
-    const elapsed = length - reads - 1;
-    const frame = tick.frame.index - Math.round(elapsed * this.source.fps);
-    const start = `${mmss(reads)} comes up at ${clock(tick.frame.time)}, and the clock starts from ${mmss(length)}, so the start is ${elapsed} s before, at ${clock(this.source.timeOf(frame))}`;
-    if (elapsed < 0 || elapsed > CLOCK_WITHIN || frame < 0) {
-      this.log(`clock: ${start}: not believed, the clock is not in its first ${CLOCK_WITHIN} s`);
-      this.clockWhy = `it reads ${mmss(reads)} there, not within ${CLOCK_WITHIN} s of ${mmss(length)}, and a red flag may have stopped it since the start`;
+    const effectiveLength = mins.effectiveLength;
+    const elapsed = effectiveLength - reads - 1;
+    const frame = tick.index - Math.round(elapsed * this.source.fps);
+    const start = `${formatClock(reads)} comes up at ${clock(tick.time)}, and the clock starts from ${formatClock(effectiveLength)}, so the start is ${elapsed} s before, at ${clock(this.source.timeOf(frame))}`;
+    if (elapsed < 0 || elapsed > within || frame < 0) {
+      this.log(`clock: ${start}: not believed, the clock is not in its first ${within} s`);
+      this.clockWhy = `it reads ${formatClock(reads)} there, not within ${within} s of ${formatClock(effectiveLength)}, and a red flag may have stopped it since the start`;
       return null;
     }
     this.log(`clock: ${start} (least sure digit ${sure.toFixed(2)})`);
-    return { seconds: this.source.timeOf(frame), frame, tickSeconds: tick.frame.time, reads, sure };
+    return { seconds: this.source.timeOf(frame), frame, tickSeconds: tick.time, reads, sure };
   }
 
   private static readSignalState(vis: unknown, state: unknown): SignalState {
@@ -716,8 +906,8 @@ export class Scan {
     for (const index of [...new Set(indices.map((i) => Math.min(this.source.lastIndex, Math.max(0, Math.round(i)))))].sort((a, b) => a - b)) {
       frames.push(await this.source.capture(index, view));
     }
-    const askGantry = this.session.signal === 'lights' && only !== 'pit-green';
-    const askPit = this.session.signal === 'pit exit' || !only || only === 'pit-green' || only === 'any-green';
+    const askGantry = !only || only === 'gantry-out' || only === 'gantry-green' || only === 'any-green';
+    const askPit = !only || only === 'pit-green' || only === 'any-green';
     const refs = frames.map(() => pictureRef());
     const questions: Record<string, Question> = {};
     frames.forEach((_, i) => {
@@ -783,19 +973,17 @@ export class Scan {
    */
   private change(lights: LightReading[], only?: TransitionFilter): { from: number; to: number; by: SignalTransition } | null {
     if (this.session.signal === 'pit exit') {
-      // Qualifying/practice: pit exit light must be visible and red before turning visible and green.
-      const visible = lights.map((l, i) => ({ i, s: l.pitExit })).filter((x) => Scan.isVisible(x.s));
-      const redIdx = only ? 0 : visible.findIndex((x) => x.s.red - x.s.green >= GREEN_RISE);
-      if (redIdx < 0 || visible.length < 2) return null;
-      let low = visible[redIdx].s.green;
-      for (let t = redIdx + 1; t < visible.length; t += 1) {
-        const s = visible[t].s;
-        if (s.green - low >= GREEN_RISE) {
-          let f = t - 1;
-          while (f > redIdx && visible[f].s.green - low >= GREEN_RISE / 2) f -= 1;
-          return { from: visible[f].i, to: visible[t].i, by: 'pit-green' };
-        }
-        if (s.red - s.green >= GREEN_RISE) low = Math.min(low, s.green);
+      // Qualifying/practice: pit exit light (or overhead start gantry, e.g. COTA) visible on both sides,
+      // transitioning not-green (red or off) -> green.
+      if (!only || only === 'pit-green' || only === 'any-green') {
+        const visible = lights.map((l, i) => ({ i, s: l.pitExit })).filter((x) => Scan.isVisible(x.s));
+        const hit = Scan.greenChange(visible);
+        if (hit) return { ...hit, by: 'pit-green' };
+      }
+      if (!only || only === 'gantry-green' || only === 'any-green') {
+        const visible = lights.map((l, i) => ({ i, s: l.gantry })).filter((x): x is { i: number; s: SignalState } => Scan.isVisible(x.s));
+        const hit = Scan.greenChange(visible);
+        if (hit) return { ...hit, by: 'gantry-green' };
       }
       return null;
     }
@@ -924,11 +1112,31 @@ export class Scan {
       coarseFrom = lights[found.from];
       coarseTo = lights[found.to];
     };
+    let view: View = WHOLE;
     if (around) {
-      // Where the clock puts the start: one strip across the seconds around it, and nowhere else.
+      // Where the clock puts the start: one strip across the seconds around it, checking both pit exit and gantry green.
       const spacing = Math.max(1, Math.ceil((around.to - around.from) / (STRIP - 1)));
-      const { lights, found } = await look(Array.from({ length: STRIP }, (_, k) => Math.min(around.to, around.from + k * spacing)), spacing, 'pit-green');
-      if (found) recordCoarse(lights, found);
+      const aroundIndices = Array.from({ length: STRIP }, (_, k) => Math.min(around.to, around.from + k * spacing));
+      const { lights, found } = await look(aroundIndices, spacing, 'any-green');
+      if (found) {
+        recordCoarse(lights, found);
+      } else {
+        // Distant/edge pit-exit or gantry lights often read borderline visibility (0.25–0.50) or weak green on a wide shot.
+        // Because the clock already narrowed us to a 2.5 s window, try one Jev `box` zoom before falling back.
+        const scoreOf = (l: LightReading) => Math.max(l.pitExit.green * l.pitExit.visible, (l.gantry?.green ?? 0) * (l.gantry?.visible ?? 0));
+        const visOf = (l: LightReading) => Math.max(l.pitExit.visible, l.gantry?.visible ?? 0);
+        const candidates = lights.filter((l) => visOf(l) >= PROACTIVE_BOX_VISIBLE);
+        if (candidates.length) {
+          const best = candidates.reduce((a, b) => (scoreOf(b) > scoreOf(a) ? b : a));
+          const kind: SignalTransition = (best.gantry?.green ?? 0) * (best.gantry?.visible ?? 0) > best.pitExit.green * best.pitExit.visible ? 'gantry-green' : 'pit-green';
+          const zoomed = await this.locateLightZoom(best.frame, kind);
+          if (zoomed) {
+            view = zoomed;
+            const retry = await look(aroundIndices, spacing, 'any-green', view);
+            if (retry.found) recordCoarse(retry.lights, retry.found);
+          }
+        }
+      }
     }
     for (let back = 0; !around && back < this.session.leadUpStrips && by === null && end > 0; back += 1) {
       const { lights, found } = await look(Array.from({ length: STRIP }, (_, k) => end - (STRIP - 1 - k) * coarse), coarse);
@@ -941,16 +1149,17 @@ export class Scan {
 
     // When the coarse bracket had modest visibility or state confidence on a wide shot (e.g. a tiny pit-exit
     // light at the edge of the screen), ask Jev once for a bounding box and zoom in for refinement & check.
-    let view: View = WHOLE;
-    const sFrom = Scan.signalOf(coarseFrom, by);
-    const sTo = Scan.signalOf(coarseTo, by);
-    const needsZoom =
-      (sFrom?.visible ?? 0) < LIT ||
-      (sTo?.visible ?? 0) < LIT ||
-      (by === 'gantry-out' ? (sFrom?.red ?? 0) < LIT || (sTo?.off ?? 0) < LIT : (sTo?.green ?? 0) < LIT);
-    if (needsZoom) {
-      const litFrame = by === 'gantry-out' ? (coarseFrom as LightReading).frame : (coarseTo as LightReading).frame;
-      view = (await this.locateLightZoom(litFrame, by)) ?? WHOLE;
+    if (view === WHOLE) {
+      const sFrom = Scan.signalOf(coarseFrom, by);
+      const sTo = Scan.signalOf(coarseTo, by);
+      const needsZoom =
+        (sFrom?.visible ?? 0) < LIT ||
+        (sTo?.visible ?? 0) < LIT ||
+        (by === 'gantry-out' ? (sFrom?.red ?? 0) < LIT || (sTo?.off ?? 0) < LIT : (sTo?.green ?? 0) < LIT);
+      if (needsZoom) {
+        const litFrame = by === 'gantry-out' ? (coarseFrom as LightReading).frame : (coarseTo as LightReading).frame;
+        view = (await this.locateLightZoom(litFrame, by)) ?? WHOLE;
+      }
     }
 
     const maxConsecutive = STRIP - 1 - 2 * CONSECUTIVE_MARGIN;
@@ -977,8 +1186,8 @@ export class Scan {
       const pad = Math.floor(((STRIP - 1) * spacing - between) / 2);
       const indices = Array.from({ length: STRIP }, (_, k) => lo - pad + k * spacing);
       // Once zoomed into a green start light, allow either pit-green or gantry-green in case the close-up
-      // clarifies which light source it is.
-      const filter: TransitionFilter = view !== WHOLE && by !== 'gantry-out' && this.session.signal === 'lights' ? 'any-green' : by;
+      // clarifies which light source it is (e.g. an overhead start gantry turning green at Q1 start).
+      const filter: TransitionFilter = view !== WHOLE && by !== 'gantry-out' ? 'any-green' : by;
       let { lights, found } = await look(indices, spacing, filter, view);
       if (!found && view !== WHOLE) {
         const anyVisible = lights.some((l) => Scan.isVisible(l.gantry) || Scan.isVisible(l.pitExit));
@@ -992,7 +1201,7 @@ export class Scan {
         // Coarse multi-frame strips can smear "lit" onto the first dark frame (or vice versa): when refining
         // [lo, hi] reveals all frames are already past (or still before) the transition, step once into the
         // neighbouring interval from the previous strip.
-        if (this.session.signal === 'lights' && shifted < 1) {
+        if (shifted < 1) {
           if (isAllAfter(lights, by) && prevLo !== null && prevLo < lo) {
             this.log(`lights: ${clock(this.source.timeOf(lo))}..${clock(this.source.timeOf(hi))} is already past the start; shifting back to ${clock(this.source.timeOf(prevLo))}..${clock(this.source.timeOf(lo))}`);
             hi = lo;
@@ -1042,11 +1251,8 @@ export class Scan {
       if (s.off >= YES && s.red <= 1 - YES) return 'after';
       return 'unsettled';
     }
-    if (kind === 'pit-green' && this.session.signal === 'pit exit') {
-      if (s.red - s.green >= PLAIN_SIDE) return 'before';
-      if (s.green - s.red >= PLAIN_SIDE) return 'after';
-      return 'unsettled';
-    }
+    // Both pit-exit green starts (qualifying, practice, safety-car pit lane) and gantry green starts accept
+    // `not-green` (red or off) -> `green`, handling pit exit lights that go dark briefly before turning green.
     if (s.green <= 1 - YES) return 'before';
     if (s.green >= YES) return 'after';
     return 'unsettled';
@@ -1146,8 +1352,10 @@ export class Scan {
     const beforePhase = this.phaseOf(b, kind);
     const afterPhase = this.phaseOf(a, kind);
     const toCounter = (this.lapSeen!.index - after.index) / this.source.fps;
-    const near = toCounter >= 0 && toCounter <= GREEN_BEFORE_COUNTER;
     const pitSession = this.session.signal === 'pit exit';
+    // The 0..30 s pre-counter guard filters formation-lap green lights in races; timed sessions already pin
+    // their pit-exit search to the session clock window and often display `18:00` / `12:00` before green.
+    const near = pitSession || (toCounter >= 0 && toCounter <= GREEN_BEFORE_COUNTER);
     const lightsOut = kind === 'gantry-out' && beforePhase === 'before' && afterPhase === 'after';
     const greenOn = kind !== 'gantry-out' && beforePhase === 'before' && afterPhase === 'after' && near;
     const ok = lightsOut || greenOn;
@@ -1161,7 +1369,7 @@ export class Scan {
         name: greenOn ? 'green light' : 'lights out',
         by: 'light',
         spanFrames: gap,
-        before: lightsOut ? b.red : pitSession ? b.red : 1 - b.green,
+        before: lightsOut ? b.red : 1 - b.green,
         after: lightsOut ? a.off : a.green,
       };
     }
