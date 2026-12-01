@@ -121,7 +121,7 @@ describe("the tools sent with the agent's messages", () => {
   });
 
   it('send the table list with a call\'s result once the data that was loading has it, once', async () => {
-    const { useSessionData } = await import('../data/sessionData');
+    const { useSessionData } = await import('../data/session-data');
     const { sent, call, stop } = connect();
     useSession.setState({ session: race(), channels: [] });
     useSessionData.setState({ state: 'loading', sessionKey: 9, datasets: null }, true);
@@ -199,7 +199,7 @@ describe("the tools sent with the agent's messages", () => {
   });
 
   it('surfaces live backfill status (catching-up / unavailable / complete) in agent app state and omits it when unconfigured', async () => {
-    const { useSessionData } = await import('../data/sessionData');
+    const { useSessionData } = await import('../data/session-data');
     useSession.setState({ session: { ...race(), status: 'live' }, channels: [] });
     const baseReady = {
       state: 'ready' as const,

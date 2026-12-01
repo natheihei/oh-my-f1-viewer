@@ -1,8 +1,8 @@
 import { app, BrowserWindow, screen } from 'electron';
 import path from 'node:path';
-import { APP_ICON } from './appFiles';
+import { APP_ICON } from './app-files';
 import { pathToFileURL } from 'node:url';
-import { isFilling, loadWindowState, MIN_SIZE, openingState, saveWindowState, type WindowState } from './windowState';
+import { isFilling, loadWindowState, MIN_SIZE, openingState, saveWindowState, type WindowState } from './window-state';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 const { devEnv, devToolsAllowed } = require('@omfv/f1tv/f1ov/devFlags');

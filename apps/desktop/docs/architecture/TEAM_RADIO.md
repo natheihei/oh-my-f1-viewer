@@ -16,13 +16,13 @@ This document covers the pre-transcription pipeline: stream acquisition and mult
 | `electron/radio/index.ts` | `RadioService` supervisor in main process: spawns/restarts worker, forwards events, handles shutdown |
 | `electron/radio/utterances.ts` | `UtteranceRecorder`: matches each detected message to its row in `radio_utterances`, writes its recording to `<userData>/radio-cache/`, and caps the cache |
 | `electron/ipc.ts`, `electron/preload.ts` | `radio:*` IPC handlers and `window.omfv.radio` preload bridge |
-| `src/data/audioChannels.ts` | Named audio output channel store (`'stream'`, `'team_radio'`, custom mod channels), FIFO lease queue, and stream ducking (`STREAM_DUCK_FACTOR`) |
-| `src/data/radioAudioGraph.ts` | Shared Web Audio `AudioContext`, master/channel gain routing, `<video>`/`<audio>` tap multiplexer, and `omfv-radio-player` playback sinks |
+| `src/data/audio-channels.ts` | Named audio output channel store (`'stream'`, `'team_radio'`, custom mod channels), FIFO lease queue, and stream ducking (`STREAM_DUCK_FACTOR`) |
+| `src/data/radio-audio-graph.ts` | Shared Web Audio `AudioContext`, master/channel gain routing, `<video>`/`<audio>` tap multiplexer, and `omfv-radio-player` playback sinks |
 | `src/data/stream.ts`, `src/data/session.ts` | Onboard team-radio audio track pinning (`tea` / `teamradio`), audio-only Shaka fallback (`disableVideo: true`), and seamless video ↔ audio-only handoff |
-| `src/data/radioMonitor.ts` | Reference-counted per-driver monitor: utterance buffering while queued, queue policies, fair turn-taking, pause/resume/seek hygiene, drain watchdog, and replaying a stored message |
-| `src/host/radio.ts`, `src/host/radioSlots.ts`, `src/host/audioChannels.ts` | The host's surface: `useDriverRadio`, `useRadioLevel`, `useRadioPlayback`, `useRadioUtterances`, `host.radio`, `audioChannelSlots`, channel volume and mute, and `<PreviewScope>` gating |
-| `src/components/team_radio/` | Built-in `team_radio` tile component: a cell per driver with a switch and a dot for every message (click to hear it again; yellow waits, green is heard), and one `DE-NOISE` toggle for the tile |
-| `shared/sessionTables.ts`, `electron/timingdb/store.ts` | The `radio_utterances` table and its reads and writes. [SESSION_DATA.md](../../../../docs/SESSION_DATA.md) has its columns and rules |
+| `src/data/radio-monitor.ts` | Reference-counted per-driver monitor: utterance buffering while queued, queue policies, fair turn-taking, pause/resume/seek hygiene, drain watchdog, and replaying a stored message |
+| `src/host/radio.ts`, `src/host/radio-slots.ts`, `src/host/audio-channels.ts` | The host's surface: `useDriverRadio`, `useRadioLevel`, `useRadioPlayback`, `useRadioUtterances`, `host.radio`, `audioChannelSlots`, channel volume and mute, and `<PreviewScope>` gating |
+| `src/components/team-radio/` | Built-in `team-radio` tile component: a cell per driver with a switch and a dot for every message (click to hear it again; yellow waits, green is heard), and one `DE-NOISE` toggle for the tile |
+| `shared/session-tables.ts`, `electron/timingdb/store.ts` | The `radio_utterances` table and its reads and writes. [SESSION_DATA.md](../../../../docs/SESSION_DATA.md) has its columns and rules |
 
 ---
 
@@ -55,7 +55,7 @@ flowchart TD
 
     VAD -->|"speechStart + pre-roll + live speechAudio<br/>(denoised pcm + aligned rawPcm)"| LEASE
 
-    subgraph PLAYBACK["Renderer Playback Graph (src/data/radioAudioGraph.ts)"]
+    subgraph PLAYBACK["Renderer Playback Graph (src/data/radio-audio-graph.ts)"]
         direction TB
         LEASE["Channel Lease Gate<br/>(FIFO on 'team_radio')"]
         LEASE -->|"Active: stream immediately<br/>Queued: buffer up to 60 s"| PLY["omfv-radio-player Worklet<br/>(65 s FIFO, 16k→48k lerp, 5 ms fade ramps)"]
@@ -71,7 +71,7 @@ F1 TV onboard feeds carry multiple audio tracks: the driver's team radio mix (`l
 
 - **Track pinning**: `src/data/stream.ts` configures Shaka with `preferredAudio: [{ language: 'tea' }, { language: 'teamradio' }]` on every onboard stream so system locale never selects commentary instead of team radio.
 - **Audio-only fallback**: When no onboard `<Video>` tile is open for a driver, `SessionRuntime` (`src/data/session.ts`) opens an `<audio>` element with Shaka `manifest: { disableVideo: true }`. This downloads zero video segments (~192 kbps / ~24 KB/s instead of ~2.3 Mbps — >95% bandwidth reduction, zero GPU video decode) and works on both clear replays and Widevine L3 live streams.
-- **Widevine L3 & Web Audio rule**: On castLabs Electron 45 (`Chromium 156`), Widevine software CDM (L3) delivers 100% non-zero decrypted PCM to `AudioContext.createMediaElementSource` only while `el.muted === false` and `el.volume === 1`. Setting `el.muted = true` or `el.volume = 0` zeroes the Web Audio source. Therefore `src/data/radioAudioGraph.ts` keeps tapped elements unmuted at volume `1.0` and enforces silence, muting, and ducking strictly via downstream Web Audio `GainNode`s (`setAudioOutputGate`).
+- **Widevine L3 & Web Audio rule**: On castLabs Electron 45 (`Chromium 156`), Widevine software CDM (L3) delivers 100% non-zero decrypted PCM to `AudioContext.createMediaElementSource` only while `el.muted === false` and `el.volume === 1`. Setting `el.muted = true` or `el.volume = 0` zeroes the Web Audio source. Therefore `src/data/radio-audio-graph.ts` keeps tapped elements unmuted at volume `1.0` and enforces silence, muting, and ducking strictly via downstream Web Audio `GainNode`s (`setAudioOutputGate`).
 
 ---
 
@@ -139,14 +139,14 @@ Models are downloaded lazily the first time a consumer monitors a driver — nev
 
 ## Stage 4: Local stream multiplexing & dynamic handoff
 
-Opening duplicate F1 TV streams wastes CDN bandwidth and DRM license slots. `SessionRuntime` (`src/data/session.ts`) and `radioMonitor.ts` deduplicate at two levels:
+Opening duplicate F1 TV streams wastes CDN bandwidth and DRM license slots. `SessionRuntime` (`src/data/session.ts`) and `radio-monitor.ts` deduplicate at two levels:
 
 1. **Consumer ref-counting**: Multiple components calling `useDriverRadio(44)` or `useRadioPlayback(44)` share one `DriverMonitor`, one audio source, and one `utilityProcess` pipeline. Resources tear down automatically when the last enabled consumer releases.
 2. **Video ↔ audio-only multiplexing**: Whenever a non-quiet onboard `<Video>` tile for driver 44 is open, the monitor taps that `<video>` element locally instead of opening a second stream, handing off cleanly in either direction:
 
 ```mermaid
 sequenceDiagram
-    participant Tile as "team_radio (HAM)"
+    participant Tile as "team-radio (HAM)"
     participant SR as "SessionRuntime"
     participant RG as "radioAudioGraph"
     participant CDN as "F1 TV / Shaka"
@@ -176,10 +176,10 @@ During same-tick video release → re-adopt (`letGo` grace window in `SessionRun
 
 ## Stage 5: Named audio output channels, FIFO queuing & buffered playback
 
-Prior to this change, OMFV had only a single heard video (`live.audio`). `src/data/audioChannels.ts` generalizes audio output into named channels:
+Prior to this change, OMFV had only a single heard video (`live.audio`). `src/data/audio-channels.ts` generalizes audio output into named channels:
 
 - **`'stream'` (`STREAM_CHANNEL`)**: Mirrors the single heard video (`live.audio`), preserving full compatibility with `<Video>` clicks, `host.audio.set`, and agent tools.
-- **Named channels (`'team_radio'` / `TEAM_RADIO_CHANNEL`, or any custom mod channel)**: Enforce strict exclusive FIFO leasing. While any non-`'stream'` channel holds an active, unmuted lease with positive volume, `'stream'` automatically ducks to that channel's `duck` (**35%** unless set, `STREAM_DUCK_FACTOR = 0.35`) and restores to 100% once idle. Master volume and mute in `src/shell/Timeline.tsx` scale all channels together. A channel's volume, mute and duck are set with `host.audio.setChannel` and saved (`src/shell/persistChannels.ts`). `'team_radio'` is registered from the start, so its duck can be read and set before any radio has played.
+- **Named channels (`'team_radio'` / `TEAM_RADIO_CHANNEL`, or any custom mod channel)**: Enforce strict exclusive FIFO leasing. While any non-`'stream'` channel holds an active, unmuted lease with positive volume, `'stream'` automatically ducks to that channel's `duck` (**35%** unless set, `STREAM_DUCK_FACTOR = 0.35`) and restores to 100% once idle. Master volume and mute in `src/shell/timeline.tsx` scale all channels together. A channel's volume, mute and duck are set with `host.audio.setChannel` and saved (`src/shell/persist-channels.ts`). `'team_radio'` is registered from the start, so its duck can be read and set before any radio has played.
 
 When `speechStart` fires, playback begins immediately without waiting for `speechEnd`:
 
@@ -191,12 +191,12 @@ When `speechStart` fires, playback begins immediately without waiting for `speec
 
 ```mermaid
 sequenceDiagram
-    participant VER as "team_radio (VER)"
+    participant VER as "team-radio (VER)"
     participant CH as "Channel 'team_radio' (FIFO)"
-    participant HAM as "team_radio (HAM)"
+    participant HAM as "team-radio (HAM)"
     participant STR as "Channel 'stream' (F1 LIVE)"
 
-    VER->>CH: takes a turn on 'team_radio' on speechStart
+    VER->>CH: takes a turn on 'team-radio' on speechStart
     CH-->>VER: state = 'active' (position 0)
     CH->>STR: Duck stream volume to 35%
     Note over VER: Streams pre-roll + live audio immediately (ON AIR / AUD)
@@ -223,8 +223,8 @@ sequenceDiagram
 ```mermaid
 flowchart TD
     subgraph CONSUMERS["Consumers (import ONLY 'omfv' & 'omfv/kit')"]
-        C1["Built-in: team_radio<br/>(src/components/team_radio)"]
-        MOD["Agent-built Mods (/build)<br/>(.types/src/host/index.d.ts + modGuide.ts)"]
+        C1["Built-in: team-radio<br/>(src/components/team-radio)"]
+        MOD["Agent-built Mods (/build)<br/>(.types/src/host/index.d.ts + mod-guide.ts)"]
         SHELL["Shell: Timeline & GridSurface<br/>(master volume, mute, AUD/WAIT titlebar)"]
     end
 
@@ -235,9 +235,9 @@ flowchart TD
     end
 
     subgraph CORE["Renderer Core (src/data)"]
-        AC["audioChannels.ts<br/>(FIFO leases, ducking, channel gains)"]
-        RM["radioMonitor.ts<br/>(ref-counted per-driver monitors, utterance buffers)"]
-        RG["radioAudioGraph.ts<br/>(shared AudioContext, tap multiplexer, player sinks)"]
+        AC["audio-channels.ts<br/>(FIFO leases, ducking, channel gains)"]
+        RM["radio-monitor.ts<br/>(ref-counted per-driver monitors, utterance buffers)"]
+        RG["radio-audio-graph.ts<br/>(shared AudioContext, tap multiplexer, player sinks)"]
         SR["session.ts & stream.ts<br/>(clock sync, video↔audioOnly handoff)"]
     end
 
@@ -264,7 +264,7 @@ flowchart TD
     SVC --> WRK
 ```
 
-Everything is re-exported from `src/host/index.ts`, emitted into `.types/src/host/index.d.ts` by `npm run build:types`, and documented in `docs/HOST.md`, `docs/COMPONENTS.md`, and `shared/modGuide.ts`:
+Everything is re-exported from `src/host/index.ts`, emitted into `.types/src/host/index.d.ts` by `npm run build:types`, and documented in `docs/HOST.md`, `docs/COMPONENTS.md`, and `shared/mod-guide.ts`:
 
 Listening, reading and playing are separate, so a tile takes only what it shows:
 
@@ -324,5 +324,5 @@ function RadioLog({ props }: { props: { driver: number } }) {
 
 ## Verification
 
-- **Unit tests**: `npm run check` covers `electron/radio/models.test.ts`, `electron/radio/pipeline.test.ts`, `electron/radio/utterances.test.ts`, `src/host/radio.test.ts`, `src/data/audioChannels.test.ts`, `src/data/radioMonitor.test.ts`, `src/components/team_radio/model.test.ts`, `electron/mods/installed.test.ts`, `src/components/charts.test.ts`, and `tests/layers.test.ts`.
+- **Unit tests**: `npm run check` covers `electron/radio/models.test.ts`, `electron/radio/pipeline.test.ts`, `electron/radio/utterances.test.ts`, `src/host/radio.test.ts`, `src/data/audio-channels.test.ts`, `src/data/radio-monitor.test.ts`, `src/components/team-radio/model.test.ts`, `electron/mods/installed.test.ts`, `src/components/charts.test.ts`, and `tests/layers.test.ts`.
 - **Optional real-audio integration tests**: Set `OMFV_RADIO_TEST_AUDIO_DIR` to a folder containing 48 kHz stereo `sample_engine_only.wav` and `sample_onboard_jargon.wav` (with `dpdfnet2.onnx` and `ten-vad.onnx` in `OMFV_MODELS_DIR` or `~/.cache/omfv-models/radio`) and run `npx vitest run electron/radio/pipeline.test.ts` to verify 0 false positives on pure engine noise and real onboard speech detection.

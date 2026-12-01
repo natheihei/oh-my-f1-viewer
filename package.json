@@ -9,7 +9,7 @@
   "scripts": {
     "build:libs": "tsc -b tsconfig.libs.json",
     "typecheck": "npm run build:libs && npm run typecheck --workspaces --if-present",
-    "test": "npm run test --workspaces --if-present && vitest run tests/dependencies.test.ts",
+    "test": "npm run test --workspaces --if-present && vitest run tests/dependencies.test.ts tests/naming.test.ts",
     "check": "npm run typecheck && npm test"
   },
   "devDependencies": {

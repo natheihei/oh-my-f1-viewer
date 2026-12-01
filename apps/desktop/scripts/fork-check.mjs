@@ -46,19 +46,19 @@ try {
 
   // The installed sources, copied on start.
   const installed = folders(path.join(modsDir, '.installed', 'builtin'));
-  check('the app copied every installed component into .installed/builtin', installed.length === 16 && installed.includes('timing_tower'), installed.join(', '));
-  const original = readFileSync(path.resolve('src/components/timing_tower/main.tsx'), 'utf8');
-  const copy = () => readFileSync(path.join(modsDir, '.installed/builtin/timing_tower/main.tsx'), 'utf8');
+  check('the app copied every installed component into .installed/builtin', installed.length === 16 && installed.includes('timing-tower'), installed.join(', '));
+  const original = readFileSync(path.resolve('src/components/timing-tower/main.tsx'), 'utf8');
+  const copy = () => readFileSync(path.join(modsDir, '.installed/builtin/timing-tower/main.tsx'), 'utf8');
   check('its copy is the source the app runs', copy() === original);
   const origins = await live(() => Object.fromEntries(window.read().components.map((c) => [c.name, c.origin])));
-  check('live.components says the app\'s own are installed', Object.values(origins).every((o) => o === 'installed') && origins.timing_tower === 'installed', JSON.stringify(origins));
+  check('live.components says the app\'s own are installed', Object.values(origins).every((o) => o === 'installed') && origins['timing-tower'] === 'installed', JSON.stringify(origins));
 
   const race = await openRace(page, { sessionKey, year });
   log(`opened ${race.title}`);
   await live(() => window.host.audio.setVolume({ volume: 0 }));
   await seekToLap(page, race.start, LAP);
   await live(() => {
-    window.host.layout.add({ items: [{ type: 'timing_tower', props: {} }] });
+    window.host.layout.add({ items: [{ type: 'timing-tower', props: {} }] });
     window.host.layout.autoLayout();
   });
   await page.waitForTimeout(3000);
@@ -92,7 +92,7 @@ try {
     log(`reply: ${reply}`);
     check('the agent forked it', tools.includes('fork_component'));
   } else {
-    const made = await forkComponent(modsDir, 'timing_tower', 'timing_tower_pits', 'Timing · pits');
+    const made = await forkComponent(modsDir, 'timing-tower', 'timing_tower_pits', 'Timing · pits');
     log(`forked: ${JSON.stringify(made)}`);
     await page.waitForFunction(() => window.read().mods.find((m) => m.name === 'timing_tower_pits')?.state === 'ready', null, { timeout: 30_000 });
     // The profile has no agent: its notice would cover the strip.
@@ -101,7 +101,7 @@ try {
   await page.waitForTimeout(3000);
 
   const mods = folders(modsDir);
-  const fork = mods.find((name) => readFileSync(path.join(modsDir, name, 'main.tsx'), 'utf8').startsWith('// A fork of the installed component timing_tower'));
+  const fork = mods.find((name) => readFileSync(path.join(modsDir, name, 'main.tsx'), 'utf8').startsWith('// A fork of the installed component timing-tower'));
   check('into a new mod that says what it was forked from', !!fork, mods.join(', '));
   check('the installed source is unchanged', copy() === original);
   const state = await live((fork) => {
@@ -116,7 +116,7 @@ try {
   }, fork);
   log(`state: ${JSON.stringify(state)}`);
   check('the fork loaded, as a local component', state.mod?.state === 'ready' && state.origin === 'local', JSON.stringify(state.mod));
-  check('the tower\'s tile is still the installed one', state.tiles.includes('timing_tower'));
+  check('the tower\'s tile is still the installed one', state.tiles.includes('timing-tower'));
   check('the fork is in the strip', state.drafts.includes(fork), state.drafts.join(', '));
   check('the build counts it as added', state.changes.some((c) => c.name === fork && c.change === 'added'), JSON.stringify(state.changes));
   if (withAgent) check('the reply says it is a fork', /fork|cop(y|ied)/i.test(reply), reply);
@@ -134,7 +134,7 @@ try {
   }, fork);
   await page.waitForTimeout(3000);
   const both = await live(() => window.read().layout.tiles.map((t) => `${t.component.type}:${t.component.key}:${t.component.label}`));
-  check('the fork goes on screen beside the original, with a key of its own', both.includes('timing_tower:timing_tower:Timing') && both.some((t) => t.startsWith(`${fork}:${fork}:`)), both.join(', '));
+  check('the fork goes on screen beside the original, with a key of its own', both.includes('timing-tower:timing-tower:Timing') && both.some((t) => t.startsWith(`${fork}:${fork}:`)), both.join(', '));
   check('and a label of its own', !both.includes(`${fork}:${fork}:Timing`), both.join(', '));
   await shot('fork-04-side-by-side');
 } catch (e) {

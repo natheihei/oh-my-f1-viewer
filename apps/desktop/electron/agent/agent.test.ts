@@ -7,10 +7,10 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Conversation as DurableConversation, Harness } from '@earendil-works/pi-durable';
 import type { AgentEvent, AgentToolCall, AgentToolDefinition } from '../../shared/api';
-import { BUILD_PROMPT } from '../../shared/buildPrompt';
+import { BUILD_PROMPT } from '../../shared/build-prompt';
 import type { PlaceHealth } from '../../shared/health';
-import { PICK_PROMPT, VIEW_PROMPT } from '../../shared/viewPrompt';
-import { EXAMPLE_CUSTOM_MODELS } from '../../shared/customModels';
+import { PICK_PROMPT, VIEW_PROMPT } from '../../shared/view-prompt';
+import { EXAMPLE_CUSTOM_MODELS } from '../../shared/custom-models';
 import { RECOMMENDED } from './supported';
 
 const host = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ vi.mock('../windows', () => ({
     if (channel === 'ai:toolCall') host.onToolCall(payload);
   },
 }));
-vi.mock('./keyWindow', () => ({
+vi.mock('./key-window', () => ({
   askForKey: (title: string, message: string, signal: AbortSignal) => {
     host.keyTitles.push(title);
     return host.askForKey(title, message, signal);
@@ -676,19 +676,19 @@ describe('build mode', () => {
     const { agent, requests, script } = setup();
     attach(agent);
     script(
-      fauxAssistantMessage([fauxToolCall('write', { path: 'lap_stepper/main.tsx', content: 'const a = 1;' })]),
-      fauxAssistantMessage([fauxToolCall('edit', { path: 'lap_stepper/main.tsx', edits: [{ oldText: 'a = 1', newText: 'a = 2' }] })]),
-      fauxAssistantMessage([fauxToolCall('read', { path: 'lap_stepper/main.tsx' })]),
-      fauxAssistantMessage([fauxToolCall('mod_status', { mod: 'lap_stepper' })]),
-      fauxAssistantMessage([fauxToolCall('delete_path', { path: 'lap_stepper' })]),
+      fauxAssistantMessage([fauxToolCall('write', { path: 'lap-stepper/main.tsx', content: 'const a = 1;' })]),
+      fauxAssistantMessage([fauxToolCall('edit', { path: 'lap-stepper/main.tsx', edits: [{ oldText: 'a = 1', newText: 'a = 2' }] })]),
+      fauxAssistantMessage([fauxToolCall('read', { path: 'lap-stepper/main.tsx' })]),
+      fauxAssistantMessage([fauxToolCall('mod_status', { mod: 'lap-stepper' })]),
+      fauxAssistantMessage([fauxToolCall('delete_path', { path: 'lap-stepper' })]),
       fauxAssistantMessage('Done.'),
     );
     await agent.send('build it', 'state', [], '', 'build');
-    expect(requests[1].history).toContain('lap_stepper loaded.');
+    expect(requests[1].history).toContain('lap-stepper loaded.');
     expect(requests[3].history).toContain('const a = 2;');
     expect(requests[4].history).toContain('drew');
-    expect(existsSync(path.join(modsDir(), 'lap_stepper'))).toBe(false);
-    expect(notes()).toEqual(['wrote lap_stepper/main.tsx · loaded', 'edited lap_stepper/main.tsx · loaded', 'removed lap_stepper']);
+    expect(existsSync(path.join(modsDir(), 'lap-stepper'))).toBe(false);
+    expect(notes()).toEqual(['wrote lap-stepper/main.tsx · loaded', 'edited lap-stepper/main.tsx · loaded', 'removed lap-stepper']);
     expect(events().at(-1)).toMatchObject({ type: 'turn_end', acted: true });
   });
 
@@ -760,10 +760,10 @@ describe('build mode', () => {
     it("doesn't say again what a save's result just said", async () => {
       const { agent, requests, script } = setup();
       attach(agent);
-      screen = [[place({ scope: 'preview:lap_stepper', where: 'strip', type: 'lap_stepper', state: 'needs_props', missing: ['driver'], message: 'Needs driver' })]];
-      script(fauxAssistantMessage([fauxToolCall('write', { path: 'lap_stepper/main.tsx', content: 'const a = 1;' })]), fauxAssistantMessage('Whose?'), fauxAssistantMessage('Extra.'));
+      screen = [[place({ scope: 'preview:lap-stepper', where: 'strip', type: 'lap-stepper', state: 'needs_props', missing: ['driver'], message: 'Needs driver' })]];
+      script(fauxAssistantMessage([fauxToolCall('write', { path: 'lap-stepper/main.tsx', content: 'const a = 1;' })]), fauxAssistantMessage('Whose?'), fauxAssistantMessage('Extra.'));
       await agent.send('build it', 'state', [], '', 'build');
-      expect(requests[1].history).toContain('Draft lap_stepper in the strip: needs driver.');
+      expect(requests[1].history).toContain('Draft lap-stepper in the strip: needs driver.');
       expect(requests).toHaveLength(2);
     });
 
@@ -803,30 +803,30 @@ describe('build mode', () => {
     it('tells a save what of that mod is not drawing, and mod_status where it shows', async () => {
       const { agent, requests, script } = setup();
       attach(agent);
-      const draft = place({ scope: 'preview:lap_stepper', where: 'strip', type: 'lap_stepper', state: 'needs_props', missing: ['driver'], message: 'Needs driver' });
+      const draft = place({ scope: 'preview:lap-stepper', where: 'strip', type: 'lap-stepper', state: 'needs_props', missing: ['driver'], message: 'Needs driver' });
       screen = [[draft, threw]];
       script(
-        fauxAssistantMessage([fauxToolCall('write', { path: 'lap_stepper/main.tsx', content: 'const a = 1;' })]),
-        fauxAssistantMessage([fauxToolCall('mod_status', { mod: 'lap_stepper' })]),
+        fauxAssistantMessage([fauxToolCall('write', { path: 'lap-stepper/main.tsx', content: 'const a = 1;' })]),
+        fauxAssistantMessage([fauxToolCall('mod_status', { mod: 'lap-stepper' })]),
         fauxAssistantMessage('Whose?'),
         fauxAssistantMessage('Still whose?'),
       );
       await agent.send('build it', 'state', [], '', 'build');
-      expect(requests[1].history).toContain('lap_stepper loaded. Draft lap_stepper in the strip: needs driver.');
+      expect(requests[1].history).toContain('lap-stepper loaded. Draft lap-stepper in the strip: needs driver.');
       // Another mod's trouble isn't a save's to report.
       expect(requests[1].history).not.toContain('lap is undefined');
-      expect(requests[2].history).toContain('On screen:\\nDraft lap_stepper in the strip: needs driver.');
-      expect(notes()).toEqual(['wrote lap_stepper/main.tsx · loaded · not drawing']);
+      expect(requests[2].history).toContain('On screen:\\nDraft lap-stepper in the strip: needs driver.');
+      expect(notes()).toEqual(['wrote lap-stepper/main.tsx · loaded · not drawing']);
     });
   });
 
   it('shows the build agent a picture of a draft', async () => {
     const { agent, requests, script } = setup();
     attach(agent, Buffer.from('PNGDATA'));
-    script(fauxAssistantMessage([fauxToolCall('look_at', { mod: 'lap_stepper' })]), fauxAssistantMessage('Looks right.'));
+    script(fauxAssistantMessage([fauxToolCall('look_at', { mod: 'lap-stepper' })]), fauxAssistantMessage('Looks right.'));
     await agent.send('check it', 'state', [], '', 'build');
     expect(requests[1].history).toContain(Buffer.from('PNGDATA').toString('base64'));
-    expect(notes()).toEqual(['looked at lap_stepper']);
+    expect(notes()).toEqual(['looked at lap-stepper']);
   });
 
   it('keeps what a build read out of later build turns only by ending: nothing is collapsed', async () => {

@@ -32,7 +32,7 @@ https://github.com/npanu420/F1OpenViewer
 
   - electron/vendor/f1ov/ (vendored, with its own copy of this license)
   - src/data/vendor/ (vendored)
-  - src/data/stream.ts, src/data/syncEngine.ts, src/data/timeMap.ts (ported)
+  - src/data/stream.ts, src/data/sync-engine.ts, src/data/time-map.ts (ported)
 
   MIT License
 
@@ -59,7 +59,7 @@ https://github.com/npanu420/F1OpenViewer
 pi
 https://github.com/earendil-works/pi
 
-  - electron/agent/extensions/modFiles.ts: the output limits and edit matching
+  - electron/agent/extensions/mod-files.ts: the output limits and edit matching
     are ported from pi's core/tools/truncate.js and core/tools/edit-diff.js
 
   MIT License

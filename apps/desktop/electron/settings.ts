@@ -1,6 +1,6 @@
 /**
  * The app's settings: one JSON file in the profile, `<userData>/omfv-settings.json`, that main owns. The
- * agent's are under `agent` (shared/agentSettings.ts) and the renderer's small UI state, such as the volume,
+ * agent's are under `agent` (shared/agent-settings.ts) and the renderer's small UI state, such as the volume,
  * under `ui`. Every build of the app that runs on a profile shares them, however its page is served. Edit
  * it by hand only while the app is closed: the app writes what it holds over it. One it can't parse is moved
  * aside to `omfv-settings.json.bad` at the first change, not written over.

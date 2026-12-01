@@ -5,7 +5,7 @@
  * host itself, in its own turn. See docs/DESIGN.md (Leaving a session).
  */
 import { host, read } from '../host';
-import { lookAhead } from './lookAhead';
+import { lookAhead } from './look-ahead';
 import { palette, usePalette } from './palette';
 
 export async function goHome(): Promise<void> {

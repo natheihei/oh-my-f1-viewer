@@ -12,7 +12,7 @@ const { askAgent, describeAppState, describeComponents } = await import('./bridg
 const { driversOf, resolveDriver } = await import('./matching');
 const { defineComponent, Displayed, Driver, Highlighted, host, keyPart, read } = await import('../host');
 const { useSession } = await import('../data/session');
-const { useSessionData } = await import('../data/sessionData');
+const { useSessionData } = await import('../data/session-data');
 const { useBuild } = await import('../host/build');
 const { usePlaces } = await import('../host/places');
 const { layout } = await import('../layout/store');
@@ -190,17 +190,17 @@ describe('suggesting charts', () => {
 
   it('offers the telemetry charts in a live session, now that the live feed has telemetry', async () => {
     useSession.setState({ session: { ...race, status: 'live' }, channels });
-    await expect(runTool('suggest_tiles', { components: [{ component: 'car_telemetry', props: { driver: 'HAM' } }] })).resolves.toContain('Suggested: Telemetry HAM');
+    await expect(runTool('suggest_tiles', { components: [{ component: 'car-telemetry', props: { driver: 'HAM' } }] })).resolves.toContain('Suggested: Telemetry HAM');
   });
 
   it('needs the driver a one-driver chart is about, and never picks one', async () => {
-    for (const chart of ['pedal_barcode', 'speed_ribbon', 'car_telemetry', 'pit_window']) {
+    for (const chart of ['pedal-barcode', 'speed-ribbon', 'car-telemetry', 'pit-window']) {
       await expect(runTool('suggest_tiles', { components: [{ component: chart }] }), chart).rejects.toThrow(`${chart} needs driver, and none was given: ask the user which driver`);
     }
-    await expect(runTool('suggest_tiles', { components: [{ component: 'pedal_barcode', props: { driver: 'HAM' } }] })).resolves.toContain('Suggested: Pedals HAM');
+    await expect(runTool('suggest_tiles', { components: [{ component: 'pedal-barcode', props: { driver: 'HAM' } }] })).resolves.toContain('Suggested: Pedals HAM');
     // A list given to a one-driver prop is one too many.
-    await expect(runTool('suggest_tiles', { components: [{ component: 'pedal_barcode', props: { driver: ['HAM', 'VER'] } }] })).rejects.toThrow(/driver is one driver, and 2 were given/);
-    expect(props()).toEqual([{ type: 'pedal_barcode', props: { driver: 44 } }]);
+    await expect(runTool('suggest_tiles', { components: [{ component: 'pedal-barcode', props: { driver: ['HAM', 'VER'] } }] })).rejects.toThrow(/driver is one driver, and 2 were given/);
+    expect(props()).toEqual([{ type: 'pedal-barcode', props: { driver: 44 } }]);
   });
 
   it('suggests a chart next to the onboards, with drivers as car numbers', async () => {
@@ -271,27 +271,27 @@ describe('suggesting charts', () => {
 
   it('offers the viewing agent only the charts that fit the open session, and the build agent every one', async () => {
     const send = vi.spyOn(host.agent, 'send').mockResolvedValue();
-    const lines = () => send.mock.lastCall![3].split('\n').filter((l) => l.startsWith('test_') || /^car_telemetry[ ,]/.test(l));
+    const lines = () => send.mock.lastCall![3].split('\n').filter((l) => l.startsWith('test_') || /^car-telemetry[ ,]/.test(l));
     const offered = () => lines().map((l) => l.split(',')[0]).sort();
     const enumOf = () =>
       (toolDefinitions().find((t) => t.name === 'suggest_tiles')?.parameters as { properties: { components: { items: { properties: { component: { enum: string[] } } } } } })
         .properties.components.items.properties.component.enum;
     try {
       await askAgent('charts?');
-      expect(offered()).toEqual(['car_telemetry', 'test_field', 'test_gap', 'test_pit', 'test_weather']);
+      expect(offered()).toEqual(['car-telemetry', 'test_field', 'test_gap', 'test_pit', 'test_weather']);
 
       // A race chart isn't offered in qualifying, in the list or the tool.
       useSession.setState({ session: { ...race, type: 'qualifying' } });
       await askAgent('charts?');
       expect(offered()).toEqual(['test_field', 'test_pit', 'test_weather']);
-      expect(enumOf()).toEqual(['test_pit', 'test_field', 'test_weather', 'team_radio']);
+      expect(enumOf()).toEqual(['test_pit', 'test_field', 'test_weather', 'team-radio']);
       // It's told what it can't suggest here, and why, so it can say so when asked.
       expect(send.mock.lastCall![3]).toMatch(/Not offered in this session, so not in suggest_tiles: .*test_gap \(Test gap\) is for race, sprint sessions, and this is qualifying/);
 
       // While a race is live, the telemetry charts are offered too: the live feed has telemetry.
       useSession.setState({ session: { ...race, status: 'live' } });
       await askAgent('charts?');
-      expect(offered()).toEqual(['car_telemetry', 'test_field', 'test_gap', 'test_pit', 'test_weather']);
+      expect(offered()).toEqual(['car-telemetry', 'test_field', 'test_gap', 'test_pit', 'test_weather']);
 
       // With no session open, the message goes to the picking agent, which suggests nothing.
       useSession.setState({ session: null });
@@ -302,7 +302,7 @@ describe('suggesting charts', () => {
       useSession.setState({ session: { ...race, type: 'qualifying' } });
       useBuild.setState({ active: true, changes: [], enteredAtSec: 0 });
       await askAgent('charts?');
-      expect(offered()).toEqual(['car_telemetry (installed)', 'test_field (local)', 'test_gap (local)', 'test_pit (local)', 'test_weather (local)']);
+      expect(offered()).toEqual(['car-telemetry (installed)', 'test_field (local)', 'test_gap (local)', 'test_pit (local)', 'test_weather (local)']);
       expect(send.mock.lastCall![3]).toContain('Each name is followed by (installed), read-only with its source in .installed/builtin/<name>/, or (local), a mod in the folder <name>/.');
     } finally {
       useBuild.setState({ active: false, changes: [], enteredAtSec: null });
@@ -517,29 +517,29 @@ describe('following a place in the running order', () => {
     const out = await runTool('suggest_tiles', {
       components: [
         { component: 'test_pit', props: { driver: 'P2' } },
-        { component: 'car_telemetry', props: { driver: 'leader' } },
+        { component: 'car-telemetry', props: { driver: 'leader' } },
         { component: 'test_field', props: { drivers: ['P1', 'p3', 'HAM'] } },
       ],
     });
     expect(out).toContain('Suggested: Pit P2, Telemetry P1, Field all/P1-P3-44.');
     expect(props()).toEqual([
       { type: 'test_pit', props: { driver: 'P2' } },
-      { type: 'car_telemetry', props: { driver: 'P1' } },
+      { type: 'car-telemetry', props: { driver: 'P1' } },
       { type: 'test_field', props: { drivers: ['P1', 'P3', 44] } },
     ]);
     const telemetry = read().suggestions.items[1];
-    expect(telemetry).toMatchObject({ key: 'car_telemetry:P1', title: { name: 'Telemetry', drivers: ['P1'] } });
+    expect(telemetry).toMatchObject({ key: 'car-telemetry:P1', title: { name: 'Telemetry', drivers: ['P1'] } });
   });
 
   it('refuses a place past the last car, and the same place twice in a chart of two', async () => {
     await expect(runTool('suggest_tiles', { components: [{ component: 'test_pit', props: { driver: 'P4' } }] })).rejects.toThrow(
       '"P4" is no place in this session: there are P1 to P3. Nothing was suggested.',
     );
-    await expect(runTool('suggest_tiles', { components: [{ component: 'gap_evolution', props: { driver_a: 'P1', driver_b: 'leader' } }] })).rejects.toThrow(
+    await expect(runTool('suggest_tiles', { components: [{ component: 'gap-evolution', props: { driver_a: 'P1', driver_b: 'leader' } }] })).rejects.toThrow(
       /needs two different drivers/,
     );
     // A place and a car are two drivers, even when that car holds the place.
-    await expect(runTool('suggest_tiles', { components: [{ component: 'gap_evolution', props: { driver_a: 'P1', driver_b: 'VER' } }] })).resolves.toContain('Suggested: Gap P1 · VER');
+    await expect(runTool('suggest_tiles', { components: [{ component: 'gap-evolution', props: { driver_a: 'P1', driver_b: 'VER' } }] })).resolves.toContain('Suggested: Gap P1 · VER');
   });
 
   it("suggests a place's onboard as a stream that follows it", async () => {
@@ -564,11 +564,11 @@ describe('following a place in the running order', () => {
   });
 
   it('tells the agent who holds each place a tile follows, as of the playhead', () => {
-    host.layout.add({ items: [{ type: 'car_telemetry', props: { driver: 'P1' } }, { type: 'video', props: { driver: 'P2' } }] });
+    host.layout.add({ items: [{ type: 'car-telemetry', props: { driver: 'P1' } }, { type: 'video', props: { driver: 'P2' } }] });
     const [a, b] = layout.tiles().map((t) => t.id);
-    expect(describeAppState()).toContain(`${a} Telemetry P1 (car_telemetry, props {"driver":"P1"})`);
+    expect(describeAppState()).toContain(`${a} Telemetry P1 (car-telemetry, props {"driver":"P1"})`);
     usePlaces.setState({ order: [1, 44, 10] });
-    expect(describeAppState()).toContain(`${a} Telemetry P1 VER (car_telemetry, props {"driver":"P1"})`);
+    expect(describeAppState()).toContain(`${a} Telemetry P1 VER (car-telemetry, props {"driver":"P1"})`);
     expect(describeAppState()).toContain(`${b} P2 HAM (stream, following P2)`);
   });
 });

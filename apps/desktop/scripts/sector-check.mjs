@@ -126,7 +126,7 @@ async function shoot(name, items, squeeze) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height, find]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'sector_table');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'sector-table');
       const el = eval(find).closest('.view-frame');
       const cw = el.clientWidth / t.w;
       const chh = (el.clientHeight + 25) / t.h;
@@ -140,14 +140,14 @@ async function shoot(name, items, squeeze) {
 }
 
 const pair = [1, 3];
-const table = { type: 'sector_table', props: { driver_a: pair[0], driver_b: pair[1] } };
+const table = { type: 'sector-table', props: { driver_a: pair[0], driver_b: pair[1] } };
 for (const lap of targetLaps) {
   let count = await seekTo(start + lap * 95);
   if (count?.current && count.current !== lap) count = await seekTo(start + (lap - 0.5) * ((lap * 95) / count.current));
   console.log(`at lap ${JSON.stringify(count)}`);
   const rows = await page.evaluate(async (pair) => {
     const { host } = await import('/src/host/index.ts');
-    const s = await import('/src/components/sector_table/main.tsx');
+    const s = await import('/src/components/sector-table/main.tsx');
     const m = s.sectorTable((await host.data.sql({ sql: s.SQL, params: pair })).rows, pair);
     const f = (v) => (v === null ? '·' : v.toFixed(3));
     return {
@@ -157,7 +157,7 @@ for (const lap of targetLaps) {
   }, pair);
   console.log(JSON.stringify(rows, null, 1));
   await shoot(`L${lap}-1-beside-video`, [table]);
-  await shoot(`L${lap}-2-with-pit-and-pace`, [{ type: 'pit_window', props: { drivers: [pair[0]] } }, { type: 'tyre_deg', props: {} }, table]);
+  await shoot(`L${lap}-2-with-pit-and-pace`, [{ type: 'pit-window', props: { drivers: [pair[0]] } }, { type: 'tyre-deg', props: {} }, table]);
   // Below its least size.
   await shoot(`L${lap}-3-squeezed`, [table], [260, 200]);
 }

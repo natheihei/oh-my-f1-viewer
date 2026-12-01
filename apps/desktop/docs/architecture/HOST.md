@@ -2,7 +2,7 @@
 
 `src/host` (imported by components and mods as `omfv`) is the single read/write surface for every consumer in the desktop app: built-in tile components, user/agent-built [mods](MODS.md), the shell, and the agent. `tests/layers.test.ts` enforces that no consumer imports from `src/data` or `src/layout` directly. See [DESIGN.md](DESIGN.md) for the layering rationale.
 
-> **Source of truth:** Exact `LiveState` fields, op names, argument schemas, and return types live in code and should be read directly from `src/host/index.ts` and its op modules (`layoutOps.ts`, `suggestions.ts`, `components.ts`, `sync.ts`, `health.ts`, `backgrounds.ts`, `radio.ts`, `audioChannels.ts`).
+> **Source of truth:** Exact `LiveState` fields, op names, argument schemas, and return types live in code and should be read directly from `src/host/index.ts` and its op modules (`layout-ops.ts`, `suggestions.ts`, `components.ts`, `sync.ts`, `health.ts`, `backgrounds.ts`, `radio.ts`, `audio-channels.ts`).
 
 ## Three-surface model
 
@@ -14,7 +14,7 @@ Everything the host exposes falls into three deliberate buckets:
 
 ## Architectural invariants
 
-- **No gates in the host:** The host never checks *who* is calling or *whether* an action should be allowed (e.g., `host.playback.seek` seeks anywhere, forward included). Policy belongs to the caller: the spoiler check lives in the agent's tool wrapper (`src/agent/tools.ts` + `src/agent/spoilerGate.ts`), not in the host.
+- **No gates in the host:** The host never checks *who* is calling or *whether* an action should be allowed (e.g., `host.playback.seek` seeks anywhere, forward included). Policy belongs to the caller: the spoiler check lives in the agent's tool wrapper (`src/agent/tools.ts` + `src/agent/spoiler-gate.ts`), not in the host.
 - **Tile `id` vs. component `key`:**
   - A tile's `id` (`tile-1`, `tile-2`, …) is stable across moves, resizes, re-tiles, prop edits, and mod reloads until the tile is closed. Health reports, look-ahead approvals, and mutations address tiles by `id`. Ids reset per app run and are never persisted.
   - A component's `key` (built from type + props) only deduplicates identical views on screen and changes whenever props change; it never identifies a tile.

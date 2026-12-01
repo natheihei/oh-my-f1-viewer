@@ -46,7 +46,7 @@ vi.mock('./stream', () => ({
     }
   },
 }));
-vi.mock('./sessionData', () => ({ openSessionData: () => ({ update() {}, destroy() {}, videoTimeOf: () => null }) }));
+vi.mock('./session-data', () => ({ openSessionData: () => ({ update() {}, destroy() {}, videoTimeOf: () => null }) }));
 
 const { openSession, closeSession, sessionControl, useSession } = await import('./session');
 

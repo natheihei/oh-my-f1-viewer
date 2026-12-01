@@ -126,7 +126,7 @@ async function shoot(name, items, squeeze) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'speed_ribbon');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'speed-ribbon');
       // The only chart on screen here.
       const el = document.querySelector('.chart-canvas').closest('.view-frame');
       const cw = el.clientWidth / t.w;
@@ -140,11 +140,11 @@ async function shoot(name, items, squeeze) {
   console.log(`${name}: ${JSON.stringify(await measure())} -> ${file}`);
 }
 
-const ribbon = { type: 'speed_ribbon', props: { driver: CAR } };
+const ribbon = { type: 'speed-ribbon', props: { driver: CAR } };
 console.log(`lap ${moment.lap}: ${JSON.stringify(await seekToMs(moment.at))}`);
 await shoot('1-alone', [ribbon]);
-await shoot('2-leader', [{ type: 'speed_ribbon', props: {} }]);
-await shoot('3-crowded', [ribbon, { type: 'car_telemetry', props: { drivers: [CAR] } }, { type: 'timing_tower', props: {} }]);
+await shoot('2-leader', [{ type: 'speed-ribbon', props: {} }]);
+await shoot('3-crowded', [ribbon, { type: 'car-telemetry', props: { drivers: [CAR] } }, { type: 'timing-tower', props: {} }]);
 await shoot('0-fit', [ribbon], [560, 420]);
 await shoot('4-least', [ribbon], [300, 240]);
 await shoot('5-squeezed', [ribbon], [220, 140]);

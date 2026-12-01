@@ -4,7 +4,7 @@ How a component should look and behave in a tile: the choices we've made, and wh
 mod. [DESIGN.md](DESIGN.md) covers how a component is wired to the host, and [MODS.md](MODS.md) how one is loaded.
 
 > **Changing this file?** The rules here that a mod's author must follow are restated, without their reasons, in
-> `shared/modGuide.ts`. That text is the build agent's instructions. It isn't
+> `shared/mod-guide.ts`. That text is the build agent's instructions. It isn't
 > generated from this file: when a rule here is added or changed, adopt it there by hand, in the same change.
 
 Each rule has the date it was decided. One marked **not built yet** is agreed but the app doesn't do it, so it isn't in the mod guide.
@@ -35,28 +35,28 @@ Each rule has the date it was decided. One marked **not built yet** is agreed bu
   never picks a driver from the data itself, or from which onboards are on screen, unless following one is its job, and then its
   label says so. Following a place, like whoever leads, isn't a component's job: the agent gives it the place as a prop, below.
   (2026-11-13, #77. Before, a chart given no drivers picked its own at every render: the top three reshuffled under the viewer,
-  and a key such as `speed_ribbon:leader` never said who.)
+  and a key such as `speed-ribbon:leader` never said who.)
 - **Driver props are named for what they hold,** so the agent fills them in by name. `src/host/props.ts` has the schemas.
-  - `driver`: the one driver a chart or view is about. Required: `car_telemetry`, `pit_window`, `speed_ribbon`, `pedal_barcode`, `chase`.
-  - `driver_a`, `driver_b`: the two a comparison is about. Required: `gap_evolution`, where which is which only sets the colours,
-    and `sector_table`, where each difference is a's against b's.
-  - `drivers`: those to highlight among everyone drawn, a lifted row and a bold code. Optional: `track_map`, `timing_tower`,
-    `tyre_strategy`, `tyre_deg`, `pit_windows`.
+  - `driver`: the one driver a chart or view is about. Required: `car-telemetry`, `pit-window`, `speed-ribbon`, `pedal-barcode`, `chase`.
+  - `driver_a`, `driver_b`: the two a comparison is about. Required: `gap-evolution`, where which is which only sets the colours,
+    and `sector-table`, where each difference is a's against b's.
+  - `drivers`: those to highlight among everyone drawn, a lifted row and a bold code. Optional: `track-map`, `timing-tower`,
+    `tyre-strategy`, `tyre-deg`, `pit-windows`.
   - `drivers_to_display`: those to draw, when a chart of the field can show just some. Left out, everyone. Optional:
-    `tyre_strategy`, `tyre_deg`, `pit_windows`, where `drivers` then picks who stands out among those drawn.
-  `team_radio`'s `drivers` is required and is who it listens to: it draws nobody else.
+    `tyre-strategy`, `tyre-deg`, `pit-windows`, where `drivers` then picks who stands out among those drawn.
+  `team-radio`'s `drivers` is required and is who it listens to: it draws nobody else.
   The agent leaves `drivers_to_display` out unless the viewer asked to see only some, and puts who the request is about in `drivers`:
   "how is VER doing" gets every car's tyres with VER highlighted. (2026-11-18. Before, it often drew the one driver alone, which
   gave a chart of the field with nothing to compare against.)
   A name starting `driver_` or `drivers_` is a driver prop too, one driver or a list, so a component can add its own.
 - **A driver prop can hold a place instead of a car:** `"P1"` is whoever leads at the playhead, and the tile follows the place as
   the order changes. "The onboards of the top three" is three onboards following P1 to P3, and "telemetry for the leader" is
-  `car_telemetry` with `driver: "P1"`. A list can mix them, `["P1", 44]`. (2026-11-24.)
+  `car-telemetry` with `driver: "P1"`. A list can mix them, `["P1", 44]`. (2026-11-24.)
   - **The host resolves it, and the component never sees one.** Just before a tile draws, `src/host/places.ts` swaps each place for
     the car in it, from the latest `position` row of each car still running (a car that has retired holds no place), read as of the
     playhead like any chart's data. So every chart and mod follows a place with no code of its own, and when the order changes it
     is drawn again with the new car's number, as if the agent had edited it.
-  - **The props, key and title keep the place.** `car_telemetry:P1` and `car_telemetry:1` are two tiles, so P1's telemetry and VER's
+  - **The props, key and title keep the place.** `car-telemetry:P1` and `car-telemetry:1` are two tiles, so P1's telemetry and VER's
     can both be on screen. To check the props against the args and build the spec, the host stands in a number no car has for each
     place, in the places' order, and turns it back into the place in the key, label and drivers. A spec that sorts its drivers or
     tells two apart does so for places too: `driver_a: "P1", driver_b: "P1"` is refused like two of the same car.
@@ -253,7 +253,7 @@ Any component can show feeds: `video` is just the one that shows one feed and no
 ### Battle
 
 - **For watching fights, not measuring them.** Two onboards stacked, and the fights at the playhead to pick from. How a gap moves is
-  `gap_evolution`'s question, so the battle shows each fight's gap as one number and nothing over time.
+  `gap-evolution`'s question, so the battle shows each fight's gap as one number and nothing over time.
 - **A fight is two cars next to each other on the road,** the one behind within the chase aid of the one ahead: DRS, or Overtake
   from 2026. A train of three is two fights. Lapped and retired cars aren't in one.
 - **No props.** It starts on the closest fight, and the viewer picks another in the list. It keeps the pair after they drift apart,
@@ -270,7 +270,7 @@ Any component can show feeds: `video` is just the one that shows one feed and no
 ## Team radio
 
 Components built on the team radio hooks (`src/host/radio.ts`): `useDriverRadio` to listen, `useRadioUtterances` to read what was said,
-`useRadioPlayback` and `host.radio.replay` to play it. [HOST.md](HOST.md) lists them. Unlike the race-only charts, `team_radio` omits
+`useRadioPlayback` and `host.radio.replay` to play it. [HOST.md](HOST.md) lists them. Unlike the race-only charts, `team-radio` omits
 `sessions` so it works in practice, qualifying, sprint and race sessions, and stays idle inside `<PreviewScope>` with no downloads,
 streams or sound.
 
@@ -283,7 +283,7 @@ streams or sound.
 - **Radio that waits has a limit.** A view that queues gives `maxDelaySec`, so a message that waited behind two others is dropped
   instead of playing half a minute behind the picture. (2026-11-25.)
 
-### Team radio (`team_radio`)
+### Team radio (`team-radio`)
 
 Rebuilt 2026-11-25, from a design drawn first. The tile before it was one driver per tile, from the prototype.
 
@@ -397,7 +397,7 @@ Polished 2026-11-13.
 - **No props.** A run of blue flags between other lines is always counted on one. (A `blue_flags` prop that put each on its own
   line was taken out in #77.)
 - **Fewer words, read from F1's wording.** The feed fills its structured columns only for flags. Deleted laps, the stewards'
-  cases, penalties, the red flag and the restart order are plain text, so `kit/raceControl.ts` reads them with a pattern for
+  cases, penalties, the red flag and the restart order are plain text, so `kit/race-control.ts` reads them with a pattern for
   each: "ALB lap 34 deleted · T1 limits" for "CAR 23 (ALB) TIME 1:18.737 DELETED - TRACK LIMITS AT TURN 1 LAP 34 14:50:00". A
   message no pattern knows is shown as sent, less car numbers and clock times. The patterns are tested on real messages from São
   Paulo and Mexico City 2026.
@@ -464,10 +464,10 @@ Polished 2026-11-13.
 
 ### Pedal barcode
 
-Added 2026-11-13, from direction A of the `car_telemetry` proposals.
+Added 2026-11-13, from direction A of the `car-telemetry` proposals.
 
 - **Its question: is he driving every lap the same, and where did this one differ.** One car, a row per lap, the lap in progress on
-  top and six in all. `car_telemetry` is the numbers right now; this gives that up for the comparison between laps.
+  top and six in all. `car-telemetry` is the numbers right now; this gives that up for the comparison between laps.
 - **x is distance from the line,** from the car's positions projected onto the circuit's outline, so each turn sits in one column
   on every lap, whatever the lap's time. By time, a slow corner pushed everything after it right. A lap without positions is placed
   by time instead, scaled to the last completed lap's. The turn numbers along the top are the circuit's corners, at their own
@@ -490,8 +490,8 @@ Added 2026-11-13, from direction A of the `car_telemetry` proposals.
 
 Added 2026-11-13, from direction B of the pit window proposals.
 
-- **Its own component, not a form of `pit_window`.** `pit_window` plays out one driver's stop and needs that driver;
-  `pit_windows` needs no driver and answers who in the field could stop now, and for how much. One name drawing two charts
+- **Its own component, not a form of `pit-window`.** `pit-window` plays out one driver's stop and needs that driver;
+  `pit-windows` needs no driver and answers who in the field could stop now, and for how much. One name drawing two charts
   would leave the agent unable to tell them apart. Each description points at the other.
 - **The same stop as the ring.** Each row is `pitWindowModel` run for that car, so the two charts never disagree about a
   rejoin, a gap or clear air.
@@ -512,10 +512,10 @@ Added 2026-11-13, from direction B of the pit window proposals.
 
 ### Speed ribbon
 
-Added 2026-11-13, from direction B of the `car_telemetry` proposals.
+Added 2026-11-13, from direction B of the `car-telemetry` proposals.
 
-- **Its question: where on the track one driver is fast, and where they brake.** Its neighbours answer others: `track_map` where
-  every car is, `car_telemetry` one car's pedals and revs over time, `pedal_barcode` whether every lap is driven the same.
+- **Its question: where on the track one driver is fast, and where they brake.** Its neighbours answer others: `track-map` where
+  every car is, `car-telemetry` one car's pedals and revs over time, `pedal-barcode` whether every lap is driven the same.
 - **One lap, on the circuit.** The car's positions over a window as long as its latest lap time, kept within 60 and 120 seconds,
   drawn on the faint outline turned by the circuit's `rotation`, as the track map is. Each position takes the speed and pedals of the
   latest `car_data` sample at or before it. Positions more than 2 s apart break the ribbon.
@@ -547,16 +547,16 @@ Removed 2026-11-13.
   away from their lines or left off. Proposals to polish it (11px labels tied to their lines, the interval beside each code, faded
   history, quieter pit laps, labelling only the battles) and three other directions (battles in words, small multiples of the gap
   ahead, the field on a ruler with trails) were drawn from São Paulo 2026, and none was good enough to keep. A battle between two
-  drivers is `gap_evolution`'s question.
+  drivers is `gap-evolution`'s question.
 - A saved layout with a `race_trace` tile draws nothing in it, as for a mod's component that is gone.
 
 ### Race status
 
 Added 2026-11-13, from direction A of the race control proposals.
 
-- **Its question: what race control has in force now, and who has what against them.** `race_control` is what was said and
+- **Its question: what race control has in force now, and who has what against them.** `race-control` is what was said and
   when; this gives up the order and the wording for where things stand. Each description points at the other.
-- **The same reading as the log.** It extends `standing()` in `kit/raceControl.ts` rather than reading the messages again,
+- **The same reading as the log.** It extends `standing()` in `kit/race-control.ts` rather than reading the messages again,
   so the two never disagree about a red flag, a case or a deleted lap.
 - **A red flag, safety car or VSC takes the top of the board:** a band across the tile in the flag's toned colour (`brake` for
   red, `flagYellow` for yellow) with black text, "RED FLAG · since lap 45". The lap is the one it began on; a safety car's end
@@ -682,7 +682,7 @@ Added 2026-11-13, in place of `field_pace`, from direction C of the Pace proposa
 
 - **Its question: how fast is each car's tyre fading.** `field_pace` ranked the field by the median of its last five clean laps,
   which said who was quick but not why, and mixed inters with slicks around a stop. The bars and a pace column were tried here and
-  left out. `tyre_strategy` is which tyres and when they stopped; this is what the set is doing now. A saved layout with a
+  left out. `tyre-strategy` is which tyres and when they stopped; this is what the set is doing now. A saved layout with a
   `field_pace` tile draws nothing in it.
 - **One row per running car, its current set laid out by tyre age,** from fresh at the left, so cars line up at the same age and
   a drop-off after 20 laps sits in one column. Earlier sets aren't drawn.
@@ -707,7 +707,7 @@ Added 2026-11-13, in place of `field_pace`, from direction C of the Pace proposa
 Removed 2026-11-13.
 
 - **Lap times for one to four drivers, lap by lap with a trend through each stint, was taken out.** Whose pace is better between
-  two drivers is `sector_table`'s question, sector by sector, and how a battle moves over laps is `gap_evolution`'s, so it didn't
+  two drivers is `sector-table`'s question, sector by sector, and how a battle moves over laps is `gap-evolution`'s, so it didn't
   answer anything those two don't. Polishing it was proposed from São Paulo 2026 (a pace range per stint, so a stint on inters
   isn't dropped from the scale, pit laps marked at their laps, the slope only over the latest laps, names under the pointer), and
   so were a pace card, the field as a ruler and small multiples. None was needed beside those two.
@@ -720,8 +720,8 @@ Removed 2026-11-13.
 Removed 2026-11-13.
 
 - **The list of stops made so far, newest first, with lap, tyre fitted, time in the lane and time stationary, was taken out.**
-  It didn't feel core: which stops were made and on what tyres is already `tyre_strategy`'s, and what a stop now would cost is
-  `pit_windows`' and `pit_window`'s. Polishing it was proposed from São Paulo 2026 (rows to a floor with the host's mark in place
+  It didn't feel core: which stops were made and on what tyres is already `tyre-strategy`'s, and what a stop now would cost is
+  `pit-windows`' and `pit-window`'s. Polishing it was proposed from São Paulo 2026 (rows to a floor with the host's mark in place
   of its own "N earlier" note, stationary time first with the lane second, long stops and missing times marked, the watched
   driver lifted), and so were a stop-time strip, a lap-by-lap timeline and per-team medians.
 - The feed's stationary time can't be trusted on its own: in São Paulo 2026 ALO's lap 46 stop reads 13.1 s stationary in a 24.4 s
@@ -731,7 +731,7 @@ Removed 2026-11-13.
 
 ### Track map
 
-Polished 2026-11-13, from the `track_map` proposals 1, 2, 4, 5, 6, 10, 11 and 12.
+Polished 2026-11-13, from the `track-map` proposals 1, 2, 4, 5, 6, 10, 11 and 12.
 
 - **Its question: where every car is on the track now.** One dot per running car, in its team colour; retired cars are left off.
 - **A car in the pit lane is a hollow ring,** with its code in grey. MultiViewer has no pit lane, so it's any car more than 10 m off
@@ -759,24 +759,24 @@ Polished 2026-11-13, from the `track_map` proposals 1, 2, 4, 5, 6, 10, 11 and 12
 
 | Piece | File |
 | --- | --- |
-| The rules as a mod's author reads them | `shared/modGuide.ts` |
-| The build agent's prompt, which includes them | `shared/buildPrompt.ts` |
-| The host's overflow check and mark | `src/host/overflow.ts`, `src/host/Grid.tsx` |
+| The rules as a mod's author reads them | `shared/mod-guide.ts` |
+| The build agent's prompt, which includes them | `shared/build-prompt.ts` |
+| The host's overflow check and mark | `src/host/overflow.ts`, `src/host/grid.tsx` |
 | The size declaration | `src/host/components.ts` |
-| Holding and drawing a video, and its title bar slots | `src/host/Video.tsx` |
-| Team radio hooks and ops, and named audio output channels | `src/host/radio.ts`, `src/host/radioSlots.ts`, `src/host/audioChannels.ts` |
-| Built-in team radio player component | `src/components/team_radio/main.tsx` |
+| Holding and drawing a video, and its title bar slots | `src/host/video.tsx` |
+| Team radio hooks and ops, and named audio output channels | `src/host/radio.ts`, `src/host/radio-slots.ts`, `src/host/audio-channels.ts` |
+| Built-in team radio player component | `src/components/team-radio/main.tsx` |
 | What a component says its title bar shows, and the state it keeps with its tile | `src/host/tile.ts` |
 | Who is fighting whom, and the car ahead | `src/kit/fights.ts` |
 | The battle and the chase in the real app, with one feed in two tiles and where the sound goes | `scripts/battle-check.mjs` |
 | Auto-layout: what is tried and how it is scored. See [AUTO_LAYOUT.md](AUTO_LAYOUT.md) | `src/layout/solve.ts` |
 | The layout tree and what a node asks of the solver | `src/layout/model.ts` |
 | Every built-in chart at its least size in common arrangements | `src/components/charts.test.ts` |
-| A chart drawing past its tile | `src/kit/ChartCanvas.tsx` (`extent`) |
-| The pointer over a chart, for naming what's under it | `src/kit/ChartCanvas.tsx` (`onPointer`) |
-| A click on a chart | `src/kit/ChartCanvas.tsx` (`onClick`) |
+| A chart drawing past its tile | `src/kit/chart-canvas.tsx` (`extent`) |
+| The pointer over a chart, for naming what's under it | `src/kit/chart-canvas.tsx` (`onPointer`) |
+| A click on a chart | `src/kit/chart-canvas.tsx` (`onClick`) |
 | The timing tower in the real app, fitted and squeezed | `scripts/tower-check.mjs` |
-| Reading race control's messages | `src/kit/raceControl.ts` |
+| Reading race control's messages | `src/kit/race-control.ts` |
 | The race status board in the real app, at chosen messages, at its least size and squeezed | `scripts/status-check.mjs` |
 | Car telemetry in the real app, beside its onboard and squeezed | `scripts/telemetry-check.mjs` |
 | The pedal barcode in the real app, fitted, at its least size and squeezed | `scripts/pedal-check.mjs` |

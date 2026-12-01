@@ -133,7 +133,7 @@ export class BuildSnapshot {
   }
 }
 
-/** "Built lap_stepper, edited lap_form, removed old_one.", or null when nothing changed. Written by the app, never the model. */
+/** "Built lap-stepper, edited lap-form, removed old-one.", or null when nothing changed. Written by the app, never the model. */
 export function describeChanges(changes: BuildChange[]): string | null {
   const names = (kind: BuildChange['change']) => changes.filter((c) => c.change === kind).map((c) => c.name);
   const parts = [

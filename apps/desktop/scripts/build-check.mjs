@@ -22,7 +22,7 @@ const profile = prepareProfile(process.env.OMFV_BUILD_PROFILE ?? mkdtempSync(pat
 console.log(`profile: ${profile}`);
 const modsDir = path.join(profile, 'mods');
 const snapshotDir = path.join(profile, 'mods-snapshot');
-const LAP_FORM = readFileSync(path.resolve('examples/mods/lap_form/main.tsx'), 'utf8');
+const LAP_FORM = readFileSync(path.resolve('examples/mods/lap-form/main.tsx'), 'utf8');
 
 const modFolders = () =>
   existsSync(modsDir) ? readdirSync(modsDir).filter((n) => !n.startsWith('.') && statSync(path.join(modsDir, n)).isDirectory()).sort() : [];
@@ -214,10 +214,10 @@ async function partSave() {
   await launch(5187);
   await openRace();
   // A mod from before the build, on screen: the build will edit it.
-  mkdirSync(path.join(modsDir, 'lap_form'), { recursive: true });
-  writeFileSync(path.join(modsDir, 'lap_form', 'main.tsx'), LAP_FORM);
-  await until('lap_form loads', async () => (await modState('lap_form'))?.state === 'ready');
-  await live(() => window.host.layout.add({ items: [{ type: 'lap_form', props: {} }] }));
+  mkdirSync(path.join(modsDir, 'lap-form'), { recursive: true });
+  writeFileSync(path.join(modsDir, 'lap-form', 'main.tsx'), LAP_FORM);
+  await until('lap-form loads', async () => (await modState('lap-form'))?.state === 'ready');
+  await live(() => window.host.layout.add({ items: [{ type: 'lap-form', props: {} }] }));
   await live(() => {
     window.host.playback.seekToStart();
     window.host.playback.play();
@@ -308,7 +308,7 @@ async function partSave() {
   const ahead = (await aheadSlot.isVisible()) ? plain(await aheadSlot.innerText()) : '(hidden)';
   check('6 its header says "ahead"', ahead === 'ahead', ahead);
   // A draft's header is lit in build mode's yellow with a black title, as a pointed tile's is in white; others keep theirs.
-  const formId = (await tilesNow()).find((t) => t.type === 'lap_form').id;
+  const formId = (await tilesNow()).find((t) => t.type === 'lap-form').id;
   const headerOf = (id) =>
     titleOf(id).evaluate((el) => ({ bar: getComputedStyle(el.closest('.tile-titlebar')).backgroundColor, title: getComputedStyle(el).color }));
   const [mine, other] = await Promise.all([tileId, formId].map(headerOf));
@@ -342,16 +342,16 @@ async function partSave() {
   check('8 the tag still reads 1 change', (await tagText()).includes('build · 1 change'), await tagText());
 
   r = await say('make lap form show the last 12 laps instead of 8');
-  check('9 lap_form was edited on disk', source('lap_form') !== LAP_FORM && /12/.test(source('lap_form') ?? ''));
-  check('9 its tile is marked edited', (await tile('lap_form').getAttribute('data-tile-mark')) === 'edited');
-  const lit = await tile('lap_form').evaluate((el) => {
+  check('9 lap-form was edited on disk', source('lap-form') !== LAP_FORM && /12/.test(source('lap-form') ?? ''));
+  check('9 its tile is marked edited', (await tile('lap-form').getAttribute('data-tile-mark')) === 'edited');
+  const lit = await tile('lap-form').evaluate((el) => {
     const item = document.querySelector(`.grid-stack-item[gs-id="${el.dataset.tile}"]`);
     const frame = item && getComputedStyle(item.querySelector('.grid-stack-item-content'), '::before');
     return { marked: item?.classList.contains('tile-marked'), frame: frame && `${frame.borderTopWidth} ${frame.borderTopStyle} ${frame.borderTopColor}` };
   });
   check('9 framed with its header lit, as a pointed tile is, in yellow', lit.marked === true && lit.frame === '2px solid rgb(255, 209, 46)', JSON.stringify(lit));
   check('9 the tag reads "build · 2 changes"', (await tagText()).includes('build · 2 changes'), await tagText());
-  check('9 it is not in the strip, being on screen', (await draft('lap_form').count()) === 0);
+  check('9 it is not in the strip, being on screen', (await draft('lap-form').count()) === 0);
   await shot('build-06-edited.png');
 
   // A save that doesn't compile: the tile keeps running what last loaded, and the agent has to get past it.
@@ -524,11 +524,11 @@ async function partUndo(stepper) {
     window.host.playback.seekToDate({ dateMs });
     window.host.playback.play();
   }, laps.find((l) => l.lap === LAP).start);
-  await until('the saved mods load', async () => (await modState(stepper))?.state === 'ready' && (await modState('lap_form'))?.state === 'ready');
-  await live((type) => window.host.layout.add({ items: [{ type: 'lap_form', props: {} }, { type, props: {} }] }), stepper);
+  await until('the saved mods load', async () => (await modState(stepper))?.state === 'ready' && (await modState('lap-form'))?.state === 'ready');
+  await live((type) => window.host.layout.add({ items: [{ type: 'lap-form', props: {} }, { type, props: {} }] }), stepper);
   await tile(stepper).waitFor({ state: 'visible', timeout: 10_000 });
   await page.waitForTimeout(3000);
-  const savedForm = source('lap_form');
+  const savedForm = source('lap-form');
   const savedStepper = source(stepper);
   const folders = modFolders();
 
@@ -556,16 +556,16 @@ async function partUndo(stepper) {
   await shot('build-12-before-undo.png');
 
   section('Leaving by Undo all');
-  const formVersion = (await modState('lap_form')).version;
+  const formVersion = (await modState('lap-form')).version;
   const stay = await where();
   await page.locator('[data-testid=build-undo]').click();
   await until('15 the tag goes', async () => (await page.locator('[data-testid=build-tag]').count()) === 0);
-  await until('15 the mods settle', async () => (await modState('lap_form'))?.version > formVersion && (await modState(stepper))?.state === 'ready' && (added ? (await modState(added)) == null : true));
+  await until('15 the mods settle', async () => (await modState('lap-form'))?.version > formVersion && (await modState(stepper))?.state === 'ready' && (added ? (await modState(added)) == null : true));
   await page.waitForTimeout(1500);
   check("15 the new mod's folder is gone", added != null && source(added) == null, modFolders().join(' '));
   check('15 and its tile', added != null && (await tile(added).count()) === 0);
-  check('15 the edited mod has its old code', source('lap_form') === savedForm);
-  check('15 on screen too', (await modState('lap_form')).state === 'ready' && (await tile('lap_form').count()) === 1 && (await tile('lap_form').getAttribute('data-tile-mark')) == null);
+  check('15 the edited mod has its old code', source('lap-form') === savedForm);
+  check('15 on screen too', (await modState('lap-form')).state === 'ready' && (await tile('lap-form').count()) === 1 && (await tile('lap-form').getAttribute('data-tile-mark')) == null);
   check('15 the deleted mod is back', source(stepper) === savedStepper && (await modState(stepper))?.state === 'ready');
   check('15 the folder is as it was on entry', JSON.stringify(modFolders()) === JSON.stringify(folders), modFolders().join(' '));
   check('15 the snapshot folder is gone', !existsSync(snapshotDir));
@@ -582,12 +582,12 @@ async function partUndo(stepper) {
 // ---------------------------------------------------------------------------------------------------
 // Part c: quitting in the middle of a build. No agent needed, but /build is only offered with a session open.
 async function partQuit() {
-  if (!existsSync(path.join(modsDir, 'lap_form'))) {
-    mkdirSync(path.join(modsDir, 'lap_form'), { recursive: true });
-    writeFileSync(path.join(modsDir, 'lap_form', 'main.tsx'), LAP_FORM);
+  if (!existsSync(path.join(modsDir, 'lap-form'))) {
+    mkdirSync(path.join(modsDir, 'lap-form'), { recursive: true });
+    writeFileSync(path.join(modsDir, 'lap-form', 'main.tsx'), LAP_FORM);
   }
   const folders = modFolders();
-  const form = source('lap_form');
+  const form = source('lap-form');
 
   section('Quitting mid-build');
   await launch(5189);
@@ -597,9 +597,9 @@ async function partQuit() {
   check('2 /build alone enters with a plain "build ×"', (await tagText()).trim() === 'build ×', await tagText());
   check('17 a snapshot is open', existsSync(path.join(snapshotDir, 'complete')));
   // Written by hand, not the agent: the tag follows the folder, whoever changes it.
-  cpSync(path.join(modsDir, 'lap_form'), path.join(modsDir, 'quit_test'), { recursive: true });
-  writeFileSync(path.join(modsDir, 'quit_test', 'main.tsx'), LAP_FORM.replaceAll('lap_form', 'quit_test'));
-  writeFileSync(path.join(modsDir, 'lap_form', 'main.tsx'), LAP_FORM.replace('const LAPS = 8;', 'const LAPS = 3;'));
+  cpSync(path.join(modsDir, 'lap-form'), path.join(modsDir, 'quit_test'), { recursive: true });
+  writeFileSync(path.join(modsDir, 'quit_test', 'main.tsx'), LAP_FORM.replaceAll('lap-form', 'quit_test'));
+  writeFileSync(path.join(modsDir, 'lap-form', 'main.tsx'), LAP_FORM.replace('const LAPS = 8;', 'const LAPS = 3;'));
   await until('the tag counts both', async () => (await tagText()).includes('build · 2 changes'));
   check('4 the tag follows the folder with no agent involved', (await tagText()).includes('build · 2 changes'), await tagText());
   await shot('build-14-before-quit.png');
@@ -611,7 +611,7 @@ async function partQuit() {
   await launch(5189);
   await page.waitForTimeout(3000);
   check('17 after a restart, the new mod is gone', source('quit_test') == null, modFolders().join(' '));
-  check('17 the edited mod is as it was on entry', source('lap_form') === form);
+  check('17 the edited mod is as it was on entry', source('lap-form') === form);
   check('17 the folder matches', JSON.stringify(modFolders()) === JSON.stringify(folders));
   check('17 the snapshot is gone', !existsSync(snapshotDir));
   check('17 the app is not in build mode', (await page.locator('[data-testid=build-tag]').count()) === 0 && !(await build()).active);
@@ -621,14 +621,14 @@ async function partQuit() {
   await new Promise((r) => setTimeout(r, 2000));
 
   // As if the app died while copying the snapshot: files, and no marker.
-  mkdirSync(path.join(snapshotDir, 'files', 'lap_form'), { recursive: true });
-  writeFileSync(path.join(snapshotDir, 'files', 'lap_form', 'main.tsx'), '// half a copy');
-  writeFileSync(path.join(modsDir, 'lap_form', 'main.tsx'), LAP_FORM.replace('const LAPS = 8;', 'const LAPS = 6;'));
+  mkdirSync(path.join(snapshotDir, 'files', 'lap-form'), { recursive: true });
+  writeFileSync(path.join(snapshotDir, 'files', 'lap-form', 'main.tsx'), '// half a copy');
+  writeFileSync(path.join(modsDir, 'lap-form', 'main.tsx'), LAP_FORM.replace('const LAPS = 8;', 'const LAPS = 6;'));
   await launch(5189);
   await page.waitForTimeout(3000);
-  check('18 a half copy is ignored: the mods folder is left alone', source('lap_form')?.includes('const LAPS = 6;') === true);
+  check('18 a half copy is ignored: the mods folder is left alone', source('lap-form')?.includes('const LAPS = 6;') === true);
   check('18 and cleared away', !existsSync(snapshotDir));
-  check('18 the mod loads', (await until('18 loads', async () => (await modState('lap_form'))?.state === 'ready')) === true);
+  check('18 the mod loads', (await until('18 loads', async () => (await modState('lap-form'))?.state === 'ready')) === true);
   await close();
 }
 

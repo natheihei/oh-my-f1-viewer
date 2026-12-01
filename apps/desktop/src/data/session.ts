@@ -7,11 +7,11 @@ import { create } from 'zustand';
 import type { Channel, SessionInfo } from '../../shared/api';
 import { joinPoint } from './join';
 import { LIVE_EDGE_OFFSET_SEC, LIVE_START_MARGIN_SEC, StreamHandle, type StreamStatus } from './stream';
-import { HAVE_METADATA, isStalled, pickReference, syncTick, type SyncEntry } from './syncEngine';
-import { openSessionData, type SessionDataHandle } from './sessionData';
+import { HAVE_METADATA, isStalled, pickReference, syncTick, type SyncEntry } from './sync-engine';
+import { openSessionData, type SessionDataHandle } from './session-data';
 import { normalizeVolume, toggledVolume } from './volume';
 import { track } from './telemetry';
-import { clearChannelLeases, effectiveChannelGain, hasAudibleChannel, STREAM_CHANNEL, syncStreamChannel, useAudioChannels } from './audioChannels';
+import { clearChannelLeases, effectiveChannelGain, hasAudibleChannel, STREAM_CHANNEL, syncStreamChannel, useAudioChannels } from './audio-channels';
 
 const TICK_MS = 200;
 /**

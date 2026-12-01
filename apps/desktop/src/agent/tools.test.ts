@@ -11,11 +11,11 @@ const { spoilerGate, sessionSql } = vi.hoisted(() => ({
   spoilerGate: vi.fn(async (_request: unknown) => ({ approved: true }) as { approved: boolean; reason?: string }),
   sessionSql: vi.fn(async (..._args: unknown[]): Promise<SqlRows> => ({ columns: [], rows: [] })),
 }));
-vi.mock('./spoilerGate', () => ({ spoilerGate }));
-vi.mock('../data/sessionData', async (original) => ({ ...(await original<object>()), sessionSql }));
+vi.mock('./spoiler-gate', () => ({ spoilerGate }));
+vi.mock('../data/session-data', async (original) => ({ ...(await original<object>()), sessionSql }));
 
 const { AGENT_TOOLS, BUILD_TOOLS, PICKING_TOOLS, readsPastPlayhead, runTool, toolDefinitions } = await import('./tools');
-const { beginTurn, DATA_WAIT_MS, OPEN_WAIT_MS, setWaitNotifier } = await import('./dataWait');
+const { beginTurn, DATA_WAIT_MS, OPEN_WAIT_MS, setWaitNotifier } = await import('./data-wait');
 const { resolveChannel } = await import('./matching');
 const { closeViewingSession, startCountdown, useCountdown } = await import('../host/viewing');
 const { useSession } = await import('../data/session');
@@ -174,7 +174,7 @@ describe('suggested tiles', () => {
   it("says why a component named as a stream isn't offered, rather than that no stream matches", async () => {
     useSession.setState({ session: { ...open, type: 'practice' } });
     await expect(runTool('suggest_tiles', { streams: ['timing tower'] })).rejects.toThrow(
-      /"timing tower" is the timing_tower component, not a stream, and it is for race, sprint sessions, and this is practice/,
+      /"timing tower" is the timing-tower component, not a stream, and it is for race, sprint sessions, and this is practice/,
     );
     await expect(runTool('suggest_tiles', { streams: ['timing tower'] })).rejects.not.toThrow(/Not found/);
     await expect(runTool('suggest_tiles', { streams: ['nobody'] })).rejects.toThrow(/Not found: nobody\. Use list_streams/);
@@ -471,7 +471,7 @@ describe('upcoming sessions', () => {
 });
 
 const { sessionControl } = await import('../data/session');
-const { useSessionData } = await import('../data/sessionData');
+const { useSessionData } = await import('../data/session-data');
 const { askAgent, describeAppState } = await import('./bridge');
 
 describe('seeking to a moment', () => {

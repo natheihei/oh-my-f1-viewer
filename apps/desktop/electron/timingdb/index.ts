@@ -42,7 +42,7 @@ import {
   type LiveBackfillSnapshot,
   type LiveManifestOptions,
   type LiveStreamBackfillOptions,
-} from './liveBackfill';
+} from './live-backfill';
 import { parseResults, parseStartingGrid, resultPages } from './results';
 import { fromSeasonIndex, fromUpcoming, mergeSchedule } from './schedule';
 import type { WorkerOperations } from './worker';

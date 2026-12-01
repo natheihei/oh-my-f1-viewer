@@ -27,20 +27,20 @@ import type {
   CustomModelsFile,
   ThinkingLevel,
 } from '../../shared/api';
-import { parseAgentSettings, THINKING_LEVELS, type AgentSettings } from '../../shared/agentSettings';
-import { CUSTOM_MODELS_DOCS, CUSTOM_MODELS_EXAMPLE_FILE, CUSTOM_MODELS_FILE, CUSTOM_MODELS_SCHEMA_FILE, EXAMPLE_CUSTOM_MODELS, parseCustomModelsText } from '../../shared/customModels';
-import { BUILD_PROMPT } from '../../shared/buildPrompt';
-import { PICK_PROMPT, VIEW_PROMPT } from '../../shared/viewPrompt';
+import { parseAgentSettings, THINKING_LEVELS, type AgentSettings } from '../../shared/agent-settings';
+import { CUSTOM_MODELS_DOCS, CUSTOM_MODELS_EXAMPLE_FILE, CUSTOM_MODELS_FILE, CUSTOM_MODELS_SCHEMA_FILE, EXAMPLE_CUSTOM_MODELS, parseCustomModelsText } from '../../shared/custom-models';
+import { BUILD_PROMPT } from '../../shared/build-prompt';
+import { PICK_PROMPT, VIEW_PROMPT } from '../../shared/view-prompt';
 import { appSettings, type Settings } from '../settings';
 import { sendToRenderer } from '../windows';
 import { credentialStore, installId } from './credentials';
 import { track } from '../telemetry';
-import { forgetForSummary, forgetTurn, readAheadIn, SUMMARY_SYSTEM_PROMPT, summaryRequest } from './extensions/forgetReadAhead';
-import { modFilesExtension, type ModFilesHost } from './extensions/modFiles';
-import { renderCheck, type RenderCheck } from './extensions/renderCheck';
+import { forgetForSummary, forgetTurn, readAheadIn, SUMMARY_SYSTEM_PROMPT, summaryRequest } from './extensions/forget-read-ahead';
+import { modFilesExtension, type ModFilesHost } from './extensions/mod-files';
+import { renderCheck, type RenderCheck } from './extensions/render-check';
 import { customEntry, customProvider, type CustomParts } from './custom';
-import { customModelsSchema } from './modelsSchema';
-import { askForKey, askForPrompt } from './keyWindow';
+import { customModelsSchema } from './models-schema';
+import { askForKey, askForPrompt } from './key-window';
 import { RECOMMENDED, type SupportedProvider } from './supported';
 
 const MAX_TOOL_ROUNDS = 10;
@@ -224,7 +224,7 @@ export class Agent {
     private readonly store?: Settings,
   ) {}
 
-  /** The agent's part of the app's settings file: see shared/agentSettings.ts. Read at each use, so a change applies at once. */
+  /** The agent's part of the app's settings file: see shared/agent-settings.ts. Read at each use, so a change applies at once. */
   private get settings(): AgentSettings {
     return parseAgentSettings((this.store ?? appSettings()).get('agent'));
   }
@@ -318,7 +318,7 @@ export class Agent {
   }
 
   /**
-   * Advanced's providers, registered with pi-ai to match models.json (shared/customModels.ts). The file is read at
+   * Advanced's providers, registered with pi-ai to match models.json (shared/custom-models.ts). The file is read at
    * each use, and the providers are made again whenever its text has changed, so an edit applies at the next thing
    * the agent does. A file with anything wrong in it is used not at all, and Advanced says why.
    */

@@ -63,13 +63,13 @@ try {
   const race = await openRace(page);
   await page.evaluate(async () => {
     const { host } = await import('/src/host/index.ts');
-    host.layout.add({ items: [{ type: 'timing_tower', props: {} }] });
+    host.layout.add({ items: [{ type: 'timing-tower', props: {} }] });
   });
   await waitFor('the tiles', () => names().filter((n) => n === 'tile_added').length >= 2);
   const opened = counted().find((c) => c.event === 'session_opened');
   check(`opening ${race.title} counts its type, year and that it's a replay, not its title`, opened && opened.props.session_type === 'race' && opened.props.live === false && opened.props.year === 2026 && !JSON.stringify(opened.props).includes(race.title), JSON.stringify(opened?.props));
   const tiles = counted().filter((c) => c.event === 'tile_added').map((c) => c.props.tile);
-  check('the tiles are counted by component', tiles.includes('video') && tiles.includes('timing_tower'), tiles.join(', '));
+  check('the tiles are counted by component', tiles.includes('video') && tiles.includes('timing-tower'), tiles.join(', '));
 
   await run('/settings-usage');
   check('/settings-usage thanks the viewer while they are on', (await paletteText()).includes('Thanks for helping me see how OMFV is used.'));

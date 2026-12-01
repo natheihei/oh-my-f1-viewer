@@ -121,7 +121,7 @@ async function layout(items) {
 async function squeeze([width, height]) {
   await page.evaluate(async ([width, height]) => {
     const { host, read, tilesOf } = await import('/src/host/index.ts');
-    const t = tilesOf(read().layout).find((x) => x.component.type === 'tyre_strategy');
+    const t = tilesOf(read().layout).find((x) => x.component.type === 'tyre-strategy');
     const el = document.querySelector('.chart-canvas').closest('.view-frame');
     const cw = el.clientWidth / t.w;
     const chh = (el.clientHeight + 25) / t.h;
@@ -138,14 +138,14 @@ async function shot(name) {
   if (box) await page.screenshot({ path: tileShot, clip: box });
   console.log(`${name}: ${JSON.stringify(await measure())} -> ${file}`);
 }
-const tyres = { type: 'tyre_strategy', props: {} };
+const tyres = { type: 'tyre-strategy', props: {} };
 const out = { title: opened.title, moments: {} };
 const LAPS = (args[3] ?? '39,57').split(',').map(Number);
 for (const lap of LAPS) {
   const count = await gotoLap(lap);
   const got = await page.evaluate(async () => {
     const { host, read } = await import('/src/host/index.ts');
-    const { sqlFor } = await import('/src/components/tyre_strategy/main.tsx');
+    const { sqlFor } = await import('/src/components/tyre-strategy/main.tsx');
     const r = await host.data.sql({ sql: sqlFor(0) });
     const sd = read().sessionData;
     return { rows: r.rows ?? r, lapCount: sd.lapCount, drivers: sd.drivers.map((d) => ({ n: d.driver_number, code: d.name_acronym, colour: d.team_colour, team: d.team_name })) };
@@ -156,7 +156,7 @@ for (const lap of LAPS) {
   {
     await layout([tyres]);
     await shot(`L${lap}-1-beside-video`);
-    await layout([tyres, { type: 'timing_tower', props: {} }, { type: 'gap_evolution', props: { driver_a: 3, driver_b: 44 } }, { type: 'tyre_deg', props: {} }]);
+    await layout([tyres, { type: 'timing-tower', props: {} }, { type: 'gap-evolution', props: { driver_a: 3, driver_b: 44 } }, { type: 'tyre-deg', props: {} }]);
     await shot(`L${lap}-2-crowded`);
     await layout([tyres]);
     await squeeze([364, 374]);

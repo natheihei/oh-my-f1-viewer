@@ -138,7 +138,7 @@ const measure = () =>
 // title bar, which carries the tile's id. Run in the page.
 const FRAME = `(async () => {
   const { read, tilesOf } = await import('/src/host/index.ts');
-  const t = tilesOf(read().layout).find((x) => x.component.type === 'pedal_barcode');
+  const t = tilesOf(read().layout).find((x) => x.component.type === 'pedal-barcode');
   const bar = t && document.querySelector('.tile-titlebar[data-tile-id="' + t.id + '"]');
   if (!bar) return null;
   const b = bar.getBoundingClientRect();
@@ -160,7 +160,7 @@ async function shoot(name, items, squeeze) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height, FRAME]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'pedal_barcode');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'pedal-barcode');
       const el = await eval(FRAME);
       const cw = el.clientWidth / t.w;
       const chh = (el.clientHeight + 25) / t.h;
@@ -173,13 +173,13 @@ async function shoot(name, items, squeeze) {
   console.log(`${name}: ${JSON.stringify(await measure())} -> ${file}`);
 }
 
-const pedals = (driver) => ({ type: 'pedal_barcode', props: { driver } });
+const pedals = (driver) => ({ type: 'pedal-barcode', props: { driver } });
 const onboard = opened.feeds.find((f) => f.kind === 'onboard' && f.number === car);
 const watched = onboard ? [{ type: 'video', props: { feed: onboard.id } }] : [];
 console.log(`onboard on screen: ${onboard?.id ?? 'none found'}`);
 
 await shoot('1-fit', [pedals(car), ...watched]);
-await shoot('2-with-telemetry', [pedals(car), { type: 'car_telemetry', props: { driver: car } }, { type: 'timing_tower', props: { drivers: [car] } }]);
+await shoot('2-with-telemetry', [pedals(car), { type: 'car-telemetry', props: { driver: car } }, { type: 'timing-tower', props: { drivers: [car] } }]);
 // The grid rounds to its cells: these land at the least size, 300 by 150, or just over it.
 await shoot('3-least', [pedals(car), ...watched], [300, 175]);
 await shoot('4-squeezed', [pedals(car), ...watched], [220, 100]);

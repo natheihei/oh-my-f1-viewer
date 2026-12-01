@@ -28,7 +28,7 @@ until they've happened.
 
 The circuit comes from our static `omfv-refdata` R2 bucket (`https://refdata.oh-my-f1-viewer.yueyao.run/v1/circuits/{circuitKey}.json`, overridable via `OMFV_REFDATA_URL`), generated from Formula 1's own `livetiming.formula1.com` archives plus optional curated overlays in [refdata/](REFDATA.md). The main process fetches it with `If-None-Match` (ETag), validates its `v1` schema (`shared/circuitRefdata.ts`), and stores it in `t_kv` under `circuit:<key>`. When a session opens, the cached copy is published at once, then refreshed.
 
-If no hosted file exists yet (404 / offline) or the hosted file omits `outline`, the client still publishes a `ready` circuit with empty optional fields (`corners: []`, `rotation: 0`, `pitLoss` nulls, `marshalSectors: null`) so non-outline charts degrade gracefully, and derives `outline` on the fly from the session's `location` telemetry (`shared/circuitDerive.ts`) once available.
+If no hosted file exists yet (404 / offline) or the hosted file omits `outline`, the client still publishes a `ready` circuit with empty optional fields (`corners: []`, `rotation: 0`, `pitLoss` nulls, `marshalSectors: null`) so non-outline charts degrade gracefully, and derives `outline` on the fly from the session's `location` telemetry (`shared/circuit-derive.ts`) once available.
 
 The key is F1's own. The schedule's meeting has it once the meeting has happened; before that, it comes from the live feed's
 `SessionInfo` (`Meeting.Circuit.Key`). Until it's known, the circuit is `loading`.
@@ -178,7 +178,7 @@ The database knows nothing about video. Three things connect them:
 | Link | How | Where |
 | --- | --- | --- |
 | **Which session** | F1 TV's listing carries F1's own `meetingKey` and `sessionKey`, which are also the archive's and OpenF1's keys | `archiveQuery`, `resolveSessionPath` |
-| **Which moment** | The video's position becomes a feed offset, then a UTC playhead, which is compared with `visible_from` | `timeMap.ts` |
+| **Which moment** | The video's position becomes a feed offset, then a UTC playhead, which is compared with `visible_from` | `time-map.ts` |
 | **Which driver** | An onboard feed's `Channel.number` is `driver_number` | No code needed yet: any consumer can join on it |
 
 The moment is the hard one, because neither timeline starts at the race start. The video always plays, and the data waits until the frame
@@ -223,7 +223,7 @@ isn't named `t_…`, so a schema change, which drops every cached table, keeps i
 at once and keeps it while statuses sent before it was saved arrive.
 
 All streams share one clock, kept in step by the sync engine, so one playhead serves every tile. Per-channel offsets aren't applied. The link also runs the other way: `host.playback.seekToDate` turns a row's time into a video position, through
-`videoTimeOf` in `timeMap.ts`. A marked replay inverts the map exactly. A live session moves by the difference from the frame on screen. The
+`videoTimeOf` in `time-map.ts`. A marked replay inverts the map exactly. A live session moves by the difference from the frame on screen. The
 agent's `seek_to` uses it. `scripts/seek-check.mjs` checked it on a replay with curated sync data; on Las Vegas FP2 live it landed within 0.5s of the frame asked for, 1 and 5 minutes back.
 
 A session F1 TV lists without keys falls back to matching by name and type, which could find the wrong session. See "Known limits".
@@ -240,7 +240,7 @@ Optional historical live backfill is served directly as static files (e.g. from 
   - Polling continues until both timing and telemetry chunks cover up to the viewer's join timestamp `T1` (or `manifest.status === 'finished'`), eliminating flush-lag gaps even when the ingestor is delayed.
 - **Agent status:** When backfill is configured on a live session, `DataStatus.backfill` / `SessionDataView.backfill` exposes `catching-up` / `complete` / `unavailable` to `describeAppState` so the agent knows whether earlier session history is still filling in or unavailable.
 - **Security & forward compatibility:** Every request sends `X-OMFV-Client-Version`, enforces same-origin chunk URLs and redirect origins, caps compressed (16 MiB) and decompressed (32 MiB) payloads, requires `protocol_version === 1`, ignores unknown fields/topics, and skips malformed NDJSON lines or unsupported encodings. Clock skew is estimated from `server_now_ms` or the HTTP `Date` response header.
-- **Availability waterfall & post-race fallback:** Opening a VOD replay before F1 publishes its official static archive checks the configured static replay host automatically (never attaching F1's global live SignalR socket on a VOD open). If a full capture exists with an observed `ExtrapolatedClock` `false -> true` start transition, OMFV derives `FeedClock` so MultiViewer's `session_start` lines up with the VOD and keeps polling F1's archive every 5 minutes to upgrade to `complete`. Playhead alignment ([timeMap.ts](../apps/desktop/src/data/timeMap.ts)) always prefers a real DASH `wallClockMs` (`wallClockMs - (liveLeadMs ?? 7_600)`) on live/DVR streams so VOD offsets never spoil live streams, falling back to curated MultiViewer `session_start` + `FeedClock` on VODs (`wallClockMs === null`).
+- **Availability waterfall & post-race fallback:** Opening a VOD replay before F1 publishes its official static archive checks the configured static replay host automatically (never attaching F1's global live SignalR socket on a VOD open). If a full capture exists with an observed `ExtrapolatedClock` `false -> true` start transition, OMFV derives `FeedClock` so MultiViewer's `session_start` lines up with the VOD and keeps polling F1's archive every 5 minutes to upgrade to `complete`. Playhead alignment ([time-map.ts](../apps/desktop/src/data/time-map.ts)) always prefers a real DASH `wallClockMs` (`wallClockMs - (liveLeadMs ?? 7_600)`) on live/DVR streams so VOD offsets never spoil live streams, falling back to curated MultiViewer `session_start` + `FeedClock` on VODs (`wallClockMs === null`).
 
 Without backfill configured (or when no ingestor ran for the session), the database holds only what this instance captured. The main process records when the capture began and any gaps, though `sessionData` doesn't show gaps yet.
 

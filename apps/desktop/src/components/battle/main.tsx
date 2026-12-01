@@ -90,7 +90,7 @@ const PICTURE = { width: 320, height: 180 };
 export default defineComponent({
   name: 'battle',
   title: 'Battle',
-  description: `Watching the fights on track: the onboards of the two cars in a fight, beside a list of every fight at the moment, cars within DRS range of the car ahead (Overtake from 2026). It starts on the closest fight and the viewer picks another in the tile, so it takes no drivers. Suggest it when the user wants to watch battles without naming who. For two named drivers, suggest their onboards instead, with gap_evolution for how their gap moves.`,
+  description: `Watching the fights on track: the onboards of the two cars in a fight, beside a list of every fight at the moment, cars within DRS range of the car ahead (Overtake from 2026). It starts on the closest fight and the viewer picks another in the tile, so it takes no drivers. Suggest it when the user wants to watch battles without naming who. For two named drivers, suggest their onboards instead, with gap-evolution for how their gap moves.`,
   args: Type.Object({}),
   sessions: ['race', 'sprint'],
   needs: NEEDS,

@@ -9,7 +9,7 @@ import { create } from 'zustand';
 import { list, notDrawing, problemKey, type ErrorReport, type Moment, type PlaceHealth } from '../../shared/health';
 import { modsLink } from '../data/mods';
 import { useSession } from '../data/session';
-import { useSessionData } from '../data/sessionData';
+import { useSessionData } from '../data/session-data';
 import { allTiles } from '../layout/model';
 import { useLayout } from '../layout/store';
 import { componentOf } from './components';

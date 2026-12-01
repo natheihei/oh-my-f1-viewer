@@ -5,10 +5,10 @@
  */
 import type { HelpLink } from '../../shared/release';
 import { FIRST_SEASON, host, read } from '../host';
-import { enterBuild } from './buildMode';
+import { enterBuild } from './build-mode';
 import { agentFix, eventsFix, f1tvFix } from './fixes';
 import { goHome } from './home';
-import { onboarding, useOnboarding } from './onboardingState';
+import { onboarding, useOnboarding } from './onboarding-state';
 import { palette } from './palette';
 import { runTelemetryCommand } from './telemetry';
 import { restartAction } from './updates';

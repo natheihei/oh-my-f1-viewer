@@ -59,11 +59,11 @@ try {
   await page.screenshot({ path: path.join(outDir, '0-opened.png') });
 
   const items = [
-    { type: 'timing_tower', props: {} },
-    { type: 'gap_evolution', props: { driver_a: pair[0], driver_b: pair[1] } },
-    { type: 'race_control', props: {} },
-    { type: 'tyre_strategy', props: {} },
-    { type: 'track_map', props: { drivers: pair } },
+    { type: 'timing-tower', props: {} },
+    { type: 'gap-evolution', props: { driver_a: pair[0], driver_b: pair[1] } },
+    { type: 'race-control', props: {} },
+    { type: 'tyre-strategy', props: {} },
+    { type: 'track-map', props: { drivers: pair } },
   ];
   for (const [i, item] of items.entries()) {
     const before = (await state()).rects;
@@ -85,9 +85,9 @@ try {
   check('a mouse edit makes the layout manual', handArranged.manual);
   await page.screenshot({ path: path.join(outDir, '6-hand-arranged.png') });
 
-  await addSuggestion({ type: 'sector_table', props: { driver_a: pair[0], driver_b: pair[1] } });
+  await addSuggestion({ type: 'sector-table', props: { driver_a: pair[0], driver_b: pair[1] } });
   s = await state();
-  console.log('  after sector_table:', JSON.stringify(s.rects));
+  console.log('  after sector-table:', JSON.stringify(s.rects));
   const kept = Object.entries(handArranged.rects).every(([label, r]) => JSON.stringify(s.rects[label]) === JSON.stringify(r));
   check('in a hand-arranged layout, adding leaves the other tiles where they were', s.manual && kept);
   await page.screenshot({ path: path.join(outDir, '7-added-in-manual.png') });

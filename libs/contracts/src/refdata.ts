@@ -9,7 +9,7 @@
  * records (for example, pit loss without an outline, or an outline without corners) remain valid
  * and the client can degrade gracefully or derive the outline on the fly.
  */
-import type { Circuit, CircuitCorner } from './sessionData.js';
+import type { Circuit, CircuitCorner } from './session-data.js';
 
 export const REFDATA_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_REFDATA_BASE_URL = 'https://refdata.oh-my-f1-viewer.yueyao.run';

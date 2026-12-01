@@ -29,7 +29,7 @@ files:
   - '!**/*.test.*'
   - '!**/*.tsbuildinfo'
 
-# The mods code copies these into the mods folder, so they sit next to app.asar as plain files: see electron/appFiles.ts.
+# The mods code copies these into the mods folder, so they sit next to app.asar as plain files: see electron/app-files.ts.
 extraResources:
   - from: dist-types
     to: dist-types

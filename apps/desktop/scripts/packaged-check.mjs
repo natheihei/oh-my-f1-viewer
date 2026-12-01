@@ -62,7 +62,7 @@ const settingsFile = path.join(userData, 'omfv-settings.json');
 const settings = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {};
 writeFileSync(settingsFile, JSON.stringify({ ...settings, ui: { ...settings.ui, volume: { level: 0, lastHeard: 1 } } }, null, 2));
 // A mod for the packaged esbuild to compile, there before the app starts.
-cpSync(path.join(root, 'examples', 'mods', 'lap_form'), path.join(userData, 'mods', 'lap_form'), { recursive: true });
+cpSync(path.join(root, 'examples', 'mods', 'lap-form'), path.join(userData, 'mods', 'lap-form'), { recursive: true });
 
 const cdpPort = await freePort();
 const mainLog = path.join(outDir, 'main.log');
@@ -120,8 +120,8 @@ try {
   const installed = existsSync(path.join(mods, '.installed', 'builtin')) ? readdirSync(path.join(mods, '.installed', 'builtin')) : [];
   check('components copied for the build agent', installed.length > 0, installed.join(', '));
   check('declarations copied for the build agent', existsSync(path.join(mods, '.types')));
-  const mod = await until('lap_form never compiled', async () => {
-    const m = (await page.evaluate(() => window.omfv.mods.list())).find((x) => x.name === 'lap_form');
+  const mod = await until('lap-form never compiled', async () => {
+    const m = (await page.evaluate(() => window.omfv.mods.list())).find((x) => x.name === 'lap-form');
     return m && m.state !== 'loading' ? m : null;
   }).catch(() => null);
   check('a mod compiles and loads', mod?.state === 'ready' && mod.version > 0, JSON.stringify(mod && { state: mod.state, version: mod.version, error: mod.error }));

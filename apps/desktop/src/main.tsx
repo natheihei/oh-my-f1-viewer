@@ -10,12 +10,12 @@ import * as kit from './kit';
 import { components } from './components/registry';
 import * as omfv from './host';
 import { host, startBuild, startHealth, startMods, startPictures } from './host';
-import { App } from './shell/App';
-import { restoreBackground } from './shell/persistBackground';
-import { restorePaletteKey } from './shell/paletteKey';
-import { restorePaletteHeight } from './shell/persistPaletteHeight';
-import { restoreChannels } from './shell/persistChannels';
-import { restoreVolume } from './shell/persistVolume';
+import { App } from './shell/app';
+import { restoreBackground } from './shell/persist-background';
+import { restorePaletteKey } from './shell/palette-key';
+import { restorePaletteHeight } from './shell/persist-palette-height';
+import { restoreChannels } from './shell/persist-channels';
+import { restoreVolume } from './shell/persist-volume';
 
 // Before the first render: the grid and the agent read components from the host. The app's own are installed: read-only, and forked to change.
 host.components.register({ components, origin: 'installed' });

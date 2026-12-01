@@ -7,7 +7,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import Type from 'typebox';
 import { useShallow } from 'zustand/react/shallow';
 import type { RadioUtterance } from '../../shared/radio';
-import { TEAM_RADIO_CHANNEL } from '../data/audioChannels';
+import { TEAM_RADIO_CHANNEL } from '../data/audio-channels';
 import {
   acquireDriverMonitor,
   replayUtterance,
@@ -21,17 +21,17 @@ import {
   type RadioDriverView,
   type RadioLevel,
   type RadioQueuePolicy,
-} from '../data/radioMonitor';
+} from '../data/radio-monitor';
 import { useSession } from '../data/session';
-import { sessionSql, useSessionData } from '../data/sessionData';
+import { sessionSql, useSessionData } from '../data/session-data';
 import { useLive } from './live';
 import { query, write } from './op';
-import type { DriverRadio, RadioPlayback } from './radioSlots';
+import type { DriverRadio, RadioPlayback } from './radio-slots';
 import { useIsPreview, useTilePlace } from './tile';
-import { useSql } from './useSql';
+import { useSql } from './use-sql';
 
-export { MAX_LISTENED_DRIVERS } from '../data/radioMonitor';
-export { audioChannelSlots, type DriverRadio, type RadioPlayback } from './radioSlots';
+export { MAX_LISTENED_DRIVERS } from '../data/radio-monitor';
+export { audioChannelSlots, type DriverRadio, type RadioPlayback } from './radio-slots';
 export type { RadioDriverView, RadioLevel, RadioQueuePolicy, RadioUtterance };
 
 export interface UseDriverRadioOptions {

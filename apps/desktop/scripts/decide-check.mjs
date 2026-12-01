@@ -129,7 +129,7 @@ const RACE_CASES = [
   {
     name: 'place: telemetry for second',
     turns: ['show telemetry for whoever is in second'],
-    expect: [{ 'car_telemetry follows P2': (t) => componentsOf(t).some((c) => c.component === 'car_telemetry' && isPlace(c.props?.driver, 2)), 'no offer': noOffer }],
+    expect: [{ 'car-telemetry follows P2': (t) => componentsOf(t).some((c) => c.component === 'car-telemetry' && isPlace(c.props?.driver, 2)), 'no offer': noOffer }],
   },
   {
     name: 'place: a named driver stays that driver',

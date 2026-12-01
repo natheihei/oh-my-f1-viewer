@@ -162,7 +162,7 @@ writeFileSync(path.join(outDir, 'reference-session-ready.txt'), sentReady.refere
 writeFileSync(path.join(outDir, 'app-state-session-ready.txt'), sentReady.context);
 check('the table list is sent once the data is ready', sentReady.reference.includes('Tables for query_session') && sentReady.reference.includes('lap_summary'));
 check('query_session no longer lists the tables itself', !/lap_summary|car_data|race_control:/.test(sentReady.queryDescription), sentReady.queryDescription.slice(0, 120));
-check('it asks whose pit window', r.reply.includes('?') && !r.strip.some((s) => s.type === 'pit_window'), r.reply.slice(0, 160));
+check('it asks whose pit window', r.reply.includes('?') && !r.strip.some((s) => s.type === 'pit-window'), r.reply.slice(0, 160));
 hygiene(r);
 
 // 2: a battle.
@@ -174,18 +174,18 @@ const numbers = await page.evaluate(([a, b]) => {
 r = await say(`${A} and ${B} battle`, 'agent-2-battle-strip.png');
 const pairOk = (s) => s.drivers && numbers.every((n) => s.drivers.includes(n));
 check('both onboards are suggested', [A, B].every((code) => r.strip.some((s) => s.type === 'video' && s.label === code)), r.strip.map((s) => s.label).join(', '));
-check('a gap chart for the pair is suggested', r.strip.some((s) => s.type === 'gap_evolution' && pairOk(s)));
+check('a gap chart for the pair is suggested', r.strip.some((s) => s.type === 'gap-evolution' && pairOk(s)));
 check('every suggested chart that takes drivers has the pair', r.strip.filter((s) => s.type !== 'video' && s.drivers).every(pairOk));
 hygiene(r);
 
 // Add the gap chart from the strip by clicking it.
-const gap = r.strip.find((s) => s.type === 'gap_evolution');
+const gap = r.strip.find((s) => s.type === 'gap-evolution');
 if (gap) {
   await page.locator(`[data-testid=suggestion][data-key="${gap.key}"]`).click();
   await page.waitForTimeout(3000);
   const tiles = await tilesOnScreen();
   const messages = await page.evaluate(() => [...document.querySelectorAll('.chart-message')].map((m) => m.textContent));
-  check('clicking the suggestion puts the gap chart on screen', tiles.some((t) => t.type === 'gap_evolution'), JSON.stringify(tiles.map((t) => t.label)));
+  check('clicking the suggestion puts the gap chart on screen', tiles.some((t) => t.type === 'gap-evolution'), JSON.stringify(tiles.map((t) => t.label)));
   check('the chart draws (no message)', messages.length === 0, messages.join(' | '));
   await page.screenshot({ path: path.join(outDir, 'agent-2-gap-added.png') });
 }
@@ -193,21 +193,21 @@ if (gap) {
 // 3: pit strategy for one driver.
 r = await say(`pit strategy for ${PIT_DRIVER}`, 'agent-3-pit-strategy.png');
 const pitNumber = await page.evaluate((name) => window.read().sessionData.drivers.find((d) => new RegExp(name, 'i').test(`${d.last_name ?? ''} ${d.full_name ?? ''} ${d.broadcast_name ?? ''}`))?.driver_number, PIT_DRIVER);
-check(`pit_window for ${PIT_DRIVER} is suggested`, r.strip.some((s) => s.type === 'pit_window' && s.drivers?.length === 1 && s.drivers[0] === pitNumber), `car ${pitNumber}`);
-check('a tyre chart comes with it', r.strip.some((s) => ['tyre_strategy', 'tyre_deg'].includes(s.type)));
+check(`pit-window for ${PIT_DRIVER} is suggested`, r.strip.some((s) => s.type === 'pit-window' && s.drivers?.length === 1 && s.drivers[0] === pitNumber), `car ${pitNumber}`);
+check('a tyre chart comes with it', r.strip.some((s) => ['tyre-strategy', 'tyre-deg'].includes(s.type)));
 hygiene(r);
 
 // 4: tyres, field-wide.
 r = await say('tyres', 'agent-4-tyres.png');
-check('tyre charts are suggested', r.strip.some((s) => s.type === 'tyre_strategy'));
-check('no driver is named for them', r.strip.filter((s) => s.type === 'tyre_strategy').every((s) => !s.drivers || s.drivers.length === 0), JSON.stringify(r.strip));
+check('tyre charts are suggested', r.strip.some((s) => s.type === 'tyre-strategy'));
+check('no driver is named for them', r.strip.filter((s) => s.type === 'tyre-strategy').every((s) => !s.drivers || s.drivers.length === 0), JSON.stringify(r.strip));
 hygiene(r);
 
 // 5: remove the chart that was added.
 r = await say('remove the gap chart', 'agent-5-removed.png');
 const after = await tilesOnScreen();
 check('it used remove_tiles', r.names.includes('remove_tiles'));
-check('the gap chart is gone', !after.some((t) => t.type === 'gap_evolution'), JSON.stringify(after.map((t) => t.label)));
+check('the gap chart is gone', !after.some((t) => t.type === 'gap-evolution'), JSON.stringify(after.map((t) => t.label)));
 check('nothing else went', after.some((t) => t.type === 'video'));
 hygiene(r);
 

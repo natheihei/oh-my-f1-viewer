@@ -2,7 +2,7 @@
  * Mentions in the palette's prompt: `@` and a few letters pick a thing, such as a driver, and it stays in
  * the prompt as a tag. A tag is that thing, not the text typed to find it, so the agent reads it exactly.
  *
- * What can be mentioned is a list of kinds (src/shell/mentionKinds.tsx): the tiles on screen, drivers and
+ * What can be mentioned is a list of kinds (src/shell/mention-kinds.tsx): the tiles on screen, drivers and
  * teams. Each kind searches what it has, draws its tag and says it as text for the agent. This file is the
  * part without the DOM: the types, each kind's search, finding the `@` being typed, and the prompt as text.
  */

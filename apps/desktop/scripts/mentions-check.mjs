@@ -76,7 +76,7 @@ const opened = await page.evaluate(async (raceName) => {
   await host.session.open({ contentId: race.contentId, title: race.title });
   const deadline = Date.now() + 120_000;
   while (Date.now() < deadline && read().sessionData.state !== 'ready') await new Promise((r) => setTimeout(r, 500));
-  host.layout.add({ items: [{ type: 'timing_tower', props: {} }] });
+  host.layout.add({ items: [{ type: 'timing-tower', props: {} }] });
   host.layout.autoLayout();
   return { title: race.title };
 }, raceName);

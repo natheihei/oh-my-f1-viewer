@@ -1,5 +1,5 @@
 // First: it tells esbuild where its binary is, before anything requires esbuild.
-import { APP_ICON, COMPONENTS, DECLARATIONS } from './appFiles';
+import { APP_ICON, COMPONENTS, DECLARATIONS } from './app-files';
 import { app, BrowserWindow, Menu, protocol, session } from 'electron';
 import os from 'node:os';
 import path from 'node:path';
@@ -10,7 +10,7 @@ import { QUIT_FLUSH_MS, telemetry, track } from './telemetry';
 import { agent } from './agent/agent';
 import { appSettings } from './settings';
 import { MOD_SCHEME, Mods } from './mods';
-import { copyOldProfile, OLD_NAME } from './oldProfile';
+import { copyOldProfile, OLD_NAME } from './old-profile';
 import { RadioService } from './radio';
 import { createMainWindow, getMainAppUrl, getMainWindow, sendToRenderer } from './windows';
 

@@ -153,15 +153,15 @@ describe('the mods folder at start', () => {
 describe('describeChanges', () => {
   it('names what a build did, in the order built, edited, removed', () => {
     expect(describeChanges([])).toBeNull();
-    expect(describeChanges([{ name: 'lap_stepper', change: 'added' }])).toBe('Built lap_stepper.');
+    expect(describeChanges([{ name: 'lap-stepper', change: 'added' }])).toBe('Built lap-stepper.');
     expect(
       describeChanges([
         { name: 'old', change: 'deleted' },
-        { name: 'lap_form', change: 'edited' },
+        { name: 'lap-form', change: 'edited' },
         { name: 'a', change: 'added' },
         { name: 'b', change: 'added' },
       ]),
-    ).toBe('Built a, b, edited lap_form, removed old.');
-    expect(describeChanges([{ name: 'lap_form', change: 'edited' }])).toBe('Edited lap_form.');
+    ).toBe('Built a, b, edited lap-form, removed old.');
+    expect(describeChanges([{ name: 'lap-form', change: 'edited' }])).toBe('Edited lap-form.');
   });
 });

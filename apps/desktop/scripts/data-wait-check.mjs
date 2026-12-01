@@ -22,7 +22,7 @@ let failed = false;
 try {
   await page.evaluate(async () => {
     const { host, read } = await import('/src/host/index.ts');
-    const { lookAhead, useLookAhead } = await import('/src/shell/lookAhead.ts');
+    const { lookAhead, useLookAhead } = await import('/src/shell/look-ahead.ts');
     window.events = [];
     // For waitForFunction, whose test can't await an import.
     window.usePalette = (await import('/src/shell/palette.ts')).usePalette;

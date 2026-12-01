@@ -9,7 +9,7 @@ import { agent } from './agent/agent';
 import { appSettings, setUiState, uiState } from './settings';
 import type { Mods } from './mods';
 import { TimingDb } from './timingdb';
-import { fetchLiveManifest, fetchLiveStreamBackfill, resolveLiveServerUrl } from './timingdb/liveBackfill';
+import { fetchLiveManifest, fetchLiveStreamBackfill, resolveLiveServerUrl } from './timingdb/live-backfill';
 import type { PictureResult } from '../shared/mods';
 import { circuitUrl } from './timingdb/circuit';
 import { localToUtc } from '@omfv/timingdb';

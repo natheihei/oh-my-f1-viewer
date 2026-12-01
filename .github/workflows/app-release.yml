@@ -28,7 +28,7 @@ on:
       - .github/workflows/app-release.yml
       - apps/desktop/electron-builder.yml
       - apps/desktop/build/**
-      - apps/desktop/electron/appFiles.ts
+      - apps/desktop/electron/app-files.ts
       - apps/desktop/electron/updates.ts
       - apps/desktop/scripts/packaged-check.mjs
       - package.json

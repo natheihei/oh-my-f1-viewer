@@ -99,7 +99,7 @@ account: see [VMP-sign the app](docs/RELEASE.md#vmp-sign-the-app).
 
 - [F1 OpenViewer](https://github.com/npanu420/F1OpenViewer) (MIT) by npanu420. OMFV builds on its hard-won F1 TV sign-in,
   entitlement, DRM licensing, playback, stream sync and timing work. It is vendored in `libs/f1tv/vendor/f1ov` and
-  `apps/desktop/src/data/vendor`, and `apps/desktop/src/data/stream.ts`, `syncEngine.ts` and `timeMap.ts` are ported from it.
+  `apps/desktop/src/data/vendor`, and `apps/desktop/src/data/stream.ts`, `sync-engine.ts` and `time-map.ts` are ported from it.
 - [pi](https://github.com/earendil-works/pi) (MIT) runs the agent (pi-durable).
 
 ## License and disclaimer

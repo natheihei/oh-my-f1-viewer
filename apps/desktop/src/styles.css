@@ -726,7 +726,7 @@
  * The history. Each line's mark hangs in its own column, and your own lines sit on a raised band. It scrolls past
  * 7 rows, or past the cap set by dragging the palette's top edge (--palette-history-cap), up to 60% of the window. Each fix
  * block waiting on the viewer (--palette-fixes) adds 4 rows, about its height, so none is cut off, still up to 60%.
- * Keep the 7 rows and 60% in step with persistPaletteHeight.ts.
+ * Keep the 7 rows and 60% in step with persist-palette-height.ts.
  */
 .palette-history {
   @apply overflow-y-auto border-b border-line py-1;
@@ -1565,7 +1565,7 @@
 }
 
 .strip-view {
-  /* Its shape comes from the component's size hint: see src/shell/stripShape.ts. */
+  /* Its shape comes from the component's size hint: see src/shell/strip-shape.ts. */
   @apply relative w-full overflow-hidden border border-line bg-black;
   /* A stacking context of its own, so the build agent's look_at can take a picture of a draft alone: src/host/picture.ts. */
   isolation: isolate;

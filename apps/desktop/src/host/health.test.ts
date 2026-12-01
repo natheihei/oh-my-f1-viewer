@@ -5,14 +5,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('shaka-player/dist/shaka-player.compiled-es2021', () => ({ default: {} }));
 vi.mock('gridstack', () => ({ GridStack: {} }));
 
-const { useAgentTurn } = await import('./agentTurn');
+const { useAgentTurn } = await import('./agent-turn');
 const { useBuild } = await import('./build');
 const { componentOf, componentOps, defineComponent, specOf } = await import('./components');
 const { fitProps, health, healthOps, list, useHealth } = await import('./health');
 const { read } = await import('./live');
 const { useMods } = await import('./mods');
 const { useSession } = await import('../data/session');
-const { useSessionData } = await import('../data/sessionData');
+const { useSessionData } = await import('../data/session-data');
 const { layout } = await import('../layout/store');
 const { allTiles } = await import('../layout/model');
 const { useLayout } = await import('../layout/store');

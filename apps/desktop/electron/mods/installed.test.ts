@@ -118,7 +118,7 @@ describe('installed components', () => {
     const own = path.join(__dirname, '..', '..', 'src', 'components');
     const { mods, last } = await start(own);
     const names = mods.installed();
-    expect(names).toEqual(expect.arrayContaining(['video', 'battle', 'chase', 'team_radio', 'timing_tower', 'pit_window', 'pit_windows', 'race_control', 'race_status']));
+    expect(names).toEqual(expect.arrayContaining(['video', 'battle', 'chase', 'team-radio', 'timing-tower', 'pit-window', 'pit-windows', 'race-control', 'race-status']));
     expect(names).toHaveLength(17);
     for (const name of names) {
       const fork = await mods.fork(name, `${name}_fork`, `${name} fork`);
