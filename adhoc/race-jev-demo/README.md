@@ -40,8 +40,8 @@ Then preview with `npm run dev`, or render with `npm run render` (to `out/season
 | --- | --- |
 | `src/root.tsx` | Compositions and the season order |
 | `src/scenes.tsx` | Title card, final slide, and `RaceVideo` (title → steps → final) |
-| `src/run-scene.tsx` | One search step: the picture with its border, clock, Jev's answer bars, the note, and the Jev box crop |
+| `src/run-scene.tsx` | One search step: the picture with its border, clock, Jev's answer bars, the note with the step squares, the Jev box crop, and the filmstrip that zooms into the next step's range between steps |
 | `src/season.tsx` | Races in a row |
-| `src/timing.ts` | Pace (frames per picture, pause between steps, final slide) |
+| `src/timing.ts` | Pace (frames per picture, pause between steps, final slide), and `FASTER`, the steps a race plays faster (Bahrain 2–13 at 1.4×) |
 | `src/theme.ts`, `src/kit.tsx`, `src/flags.tsx` | Canvas size, colours, shared pieces, flags (from `flag-icons`) |
 | `scripts/prep.mjs` | startfinder output → `races.json` and `public/races/` |
