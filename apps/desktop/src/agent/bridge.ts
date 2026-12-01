@@ -142,8 +142,9 @@ function scopeOf(session: SessionInfo | null): AgentScope {
 /**
  * What the picking or viewing agent knows up front, least likely to change first. The picking agent has only
  * the events. The viewing one keeps them, to switch sessions, then has the components and tables.
+ * Exported for scripts/agent-charts-check.mjs, which saves it.
  */
-function referenceFor(mode: AgentMode): string {
+export function referenceFor(mode: AgentMode): string {
   const { events, sessionData } = read();
   if (mode === 'pick') return describeEvents(events);
   return [describeEvents(events), [describeComponents(offeredComponents()), describeUnoffered()].filter(Boolean).join('\n'), describeTables(sessionData)]
