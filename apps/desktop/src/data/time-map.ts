@@ -3,12 +3,12 @@
  * session type from F1 TV's catalog:
  *   1. Real DASH UTC wall clock (`wallClockMs`) — carried by live/DVR dynamic streams whose
  *      `video.currentTime` counts from `availabilityStartTime` (not VOD 0s). Accurate to 7.6-8.0s
- *      ahead of the picture (`liveLeadMs` from the viewer's live mark, else `LIVE_FRAME_LEAD_MS`).
+ *      ahead of the picture (`liveLeadMs` from the viewer's live mark, else a published lead, else `LIVE_FRAME_LEAD_MS`).
  *      Must outrank a replay mark so a live/DVR stream never applies a VOD offset to an
  *      availabilityStartTime-based `currentTime`.
- *   2. The viewer's mark of the start on a VOD replay (whose DASH manifests carry no UTC wall clock) +
- *      feed `clock`: as exact as the frame they marked, for official archives and full static backfill
- *      captures alike.
+ *   2. The viewer's mark of the start on a VOD replay (whose DASH manifests carry no UTC wall clock), else
+ *      the start OMFV publishes for the video, + feed `clock`: as exact as the frame marked, for official
+ *      archives and full static backfill captures alike.
  *   3. Otherwise wait: briefly (`awaiting-video`) while the video has not loaded media yet, or
  *      `no-anchor` / `no-feed-clock` once a loaded video proves it carries no UTC wall clock.
  */

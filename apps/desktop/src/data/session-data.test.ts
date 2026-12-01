@@ -183,6 +183,68 @@ describe('session data', () => {
     handle.destroy();
   });
 
+  const publishedStart = { replayMs: 520_000, liveLeadMs: null, name: 'lights out', by: 'light', precisionMs: 20 };
+
+  it("places a replay by OMFV's published start until the viewer marks one, and falls back to it when they remove theirs", async () => {
+    const handle = openSessionData(session, false);
+    emit({ ...unmarked, published: publishedStart });
+    handle.update(520, null);
+    await flush();
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 });
+    expect(useSync.getState()).toMatchObject({ mark: null, needed: false, fallback: true, published: publishedStart, source: 'published' });
+    expect(sessionSync()!.startVideoSec()).toBeCloseTo(520);
+
+    // The viewer's mark overrides it.
+    await sessionSync()!.setMark(510_000);
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_010_000 });
+    expect(useSync.getState()).toMatchObject({ mark: { kind: 'replay', ms: 510_000 }, source: 'mark', fallback: true });
+
+    // Removing it goes back to the published start, not to waiting.
+    await sessionSync()!.setMark(null);
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 });
+    expect(useSync.getState()).toMatchObject({ mark: null, source: 'published' });
+    handle.destroy();
+  });
+
+  it('waits again when a published start is withdrawn, and keeps the viewer\'s mark whatever is published', async () => {
+    const handle = openSessionData(session, false);
+    emit({ ...unmarked, published: publishedStart });
+    handle.update(520, null);
+    await flush();
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready' });
+    emit({ ...unmarked, published: null });
+    await flush();
+    expect(useSessionData.getState()).toMatchObject({ state: 'waiting', reason: 'Not lined up with the video yet' });
+    expect(useSync.getState()).toMatchObject({ needed: true, fallback: false, published: null, source: null });
+    emit({ ...ready, published: publishedStart });
+    handle.update(510, null);
+    await flush();
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_010_000 });
+    handle.destroy();
+  });
+
+  it("places a live stream by a published lead over the default, and the viewer's live mark over both", async () => {
+    const handle = openSessionData({ ...session, status: 'live' }, true);
+    emit({ ...unmarked, published: { ...publishedStart, replayMs: null, liveLeadMs: 7_000 } });
+    handle.update(100, BASE + 2_000_000 + 7_000);
+    await flush();
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 });
+    expect(useSync.getState()).toMatchObject({ kind: 'live', source: 'published', fallback: true });
+    await sessionSync()!.setMark(8_000);
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 - 1_000 });
+    handle.destroy();
+  });
+
+  it("uses only the published start of the video's kind: a replay start does nothing for a live stream", async () => {
+    const handle = openSessionData({ ...session, status: 'live' }, true);
+    emit({ ...unmarked, published: publishedStart });
+    handle.update(100, BASE + 2_000_000 + 7_600);
+    await flush();
+    expect(useSync.getState()).toMatchObject({ kind: 'live', source: 'default', published: null });
+    expect(useSessionData.getState()).toMatchObject({ state: 'ready', playheadMs: BASE + 2_000_000 });
+    handle.destroy();
+  });
+
   it('marks a live stream by its frame time: the lead over when the feed\'s clock started', async () => {
     const handle = openSessionData({ ...session, status: 'live' }, true);
     emit(unmarked);

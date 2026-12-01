@@ -4,7 +4,7 @@
  * See src/host/sync.ts.
  */
 import { useEffect, useRef, useState } from 'react';
-import { FRAME_SEC, host, useLive, type SessionInfo } from '../host';
+import { FRAME_SEC, host, useLive, type SessionInfo, type SyncState } from '../host';
 
 /**
  * The steps on both sides of the strip, in seconds: they move the paused video while finding the start, and the
@@ -148,6 +148,25 @@ export function SyncStrip() {
   );
 }
 
+/** What places the video now, in a line: the viewer's mark, OMFV's published start, or a live stream's default lead. */
+export function syncSourceNote(sync: Pick<SyncState, 'source' | 'published'>): string | null {
+  switch (sync.source) {
+    case 'mark':
+      return 'Lined up by your mark.';
+    case 'published': {
+      const p = sync.published;
+      const what = p?.name ?? 'the start';
+      const by = p?.by ? `, found by the ${p.by}` : '';
+      const within = p?.precisionMs != null && p.precisionMs >= 500 ? `, to within ${Math.round(p.precisionMs / 1000)} s` : '';
+      return `Lined up by OMFV's start: ${what}${by}${within}.`;
+    }
+    case 'default':
+      return "Lined up by the stream's usual delay.";
+    default:
+      return null;
+  }
+}
+
 /** SYNC ± beside the timeline: the one place the sync is changed. Lit while the data waits for a mark. */
 export function SyncSlot() {
   const sync = useLive((s) => s.sync);
@@ -172,6 +191,7 @@ export function SyncSlot() {
   }, [menu]);
 
   if (!sync.open) return null;
+  const note = syncSourceNote(sync);
   const begin = () => {
     setMenu(false);
     try {
@@ -210,8 +230,13 @@ export function SyncSlot() {
                 void host.sync.remove().catch(() => {});
               }}
             >
-              Remove manual mark
+              {sync.published ? "Use OMFV's start" : 'Remove manual mark'}
             </button>
+          ) : null}
+          {note ? (
+            <div className="sync-menu-note" data-testid="sync-source">
+              {note}
+            </div>
           ) : null}
           {sync.blocked ? <div className="sync-menu-note">{sync.blocked}</div> : null}
         </div>

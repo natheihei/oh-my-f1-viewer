@@ -12,6 +12,7 @@ import type {
   DataStatus,
   Dataset,
   DatasetState,
+  PublishedStart,
   Schedule,
   ScheduleView,
   SessionDataView,
@@ -42,8 +43,9 @@ export const useSessionData = create<SessionDataView>(() => ({ state: 'idle' }))
 /** The open session's circuit, which the main process fetches when the session opens. */
 export const useCircuit = create<CircuitView>(() => ({ state: 'idle' }));
 /**
- * Lining the open session's data up with its video by hand: whether the viewer can mark the start now, and the
- * mark they made. The mark is kept per video in the session database.
+ * Lining the open session's data up with its video: whether the viewer can mark the start now, the mark they made,
+ * and what places the video without it. The mark is kept per video in the session database. In order, the viewer's
+ * mark, then the start OMFV publishes for the video (found by startfinder), then a live stream's default lead.
  */
 export interface SyncState {
   /** A session's data is open with a feed clock, so a mark could place its frames. */
@@ -56,11 +58,18 @@ export interface SyncState {
   needed: boolean;
   /** The viewer's mark of that kind, or null without one. */
   mark: SyncMark | null;
-  /** OMFV has a placing of its own to fall back on if the mark is removed: a live stream's frame time, less a default lead. */
+  /**
+   * OMFV has a placing of its own to fall back on if the mark is removed: the start it publishes for this video, or a
+   * live stream's frame time, less a default lead.
+   */
   fallback: boolean;
+  /** OMFV publishes a start of this kind for this video, which places it when the viewer hasn't marked one. */
+  published: PublishedStart | null;
+  /** What places the video now: the viewer's mark, OMFV's published start, the default lead, or nothing yet. */
+  source: 'mark' | 'published' | 'default' | null;
 }
 
-const NO_SYNC: SyncState = { open: false, kind: 'replay', blocked: null, needed: false, mark: null, fallback: false };
+const NO_SYNC: SyncState = { open: false, kind: 'replay', blocked: null, needed: false, mark: null, fallback: false, published: null, source: null };
 
 export const useSync = create<SyncState>(() => NO_SYNC);
 
@@ -203,6 +212,8 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
   let marks: SyncMark[] = [];
   /** Marks applied here that the main process hasn't confirmed: statuses sent before they were saved don't undo them. */
   let pendingMarks: { marks: SyncMark[] } | null = null;
+  /** The start OMFV publishes for this video, which places it when the viewer hasn't marked one. */
+  let published: PublishedStart | null = null;
   /** Live: the viewer's lead. Null leaves the default. */
   let liveLeadMs: number | null = null;
   /** Live/replay capture: when the capture began. Nothing before it can be shown. */
@@ -309,6 +320,7 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
     datasets = status.coverage?.datasets ?? null;
     clock = status.clock;
     if (!pendingMarks) marks = status.marks ?? [];
+    published = status.published ?? null;
     applyAnchor();
     capturedFrom = status.coverage?.capturedFrom ?? null;
     backfill = status.backfill ?? null;
@@ -332,11 +344,14 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
 
   const markOf = (kind: SyncMark['kind']): SyncMark | null => marks.find((m) => m.kind === kind) ?? null;
 
-  /** The start in use: the viewer's marks. Which applies depends on the video. */
+  /** What OMFV publishes of a kind, for when the viewer hasn't marked it: a replay's start, or a live stream's lead. */
+  const publishedOf = (kind: SyncMark['kind']): number | null => (kind === 'replay' ? published?.replayMs : published?.liveLeadMs) ?? null;
+
+  /** The start in use: the viewer's mark, else OMFV's published start. Which kind applies depends on the video. */
   const applyAnchor = () => {
-    const replay = markOf('replay');
-    map = clock ? buildTimeMap(clock, replay ? replay.ms / 1000 : null) : null;
-    liveLeadMs = markOf('live')?.ms ?? null;
+    const replayMs = markOf('replay')?.ms ?? publishedOf('replay');
+    map = clock ? buildTimeMap(clock, replayMs !== null ? replayMs / 1000 : null) : null;
+    liveLeadMs = markOf('live')?.ms ?? publishedOf('live');
   };
 
   /** A video that says what time each frame shows is placed by that, and so by a live mark. Before it loads, as opened. */
@@ -358,15 +373,20 @@ export function openSessionData(session: SessionInfo, live: boolean): SessionDat
   const publishSync = () => {
     if (destroyed) return;
     const kind = kindNow();
+    const mark = markOf(kind);
+    const own = publishedOf(kind) !== null ? published : null;
     const next: SyncState = ready
       ? {
           open: clock !== null,
           kind,
           blocked: blocked(),
           needed: waiting?.kind === 'no-anchor',
-          mark: markOf(kind),
-          // Live falls back to the default lead. A replay has nothing to place it without the mark.
-          fallback: kind === 'live',
+          mark,
+          // Without the mark, OMFV's published start places the video, and live falls back to the default lead.
+          // A replay with neither has nothing to place it by.
+          fallback: own !== null || kind === 'live',
+          published: own,
+          source: mark ? 'mark' : own ? 'published' : kind === 'live' ? 'default' : null,
         }
       : NO_SYNC;
     const serialized = JSON.stringify(next);

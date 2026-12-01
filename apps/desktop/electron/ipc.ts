@@ -12,6 +12,7 @@ import { TimingDb } from './timingdb';
 import { fetchLiveManifest, fetchLiveStreamBackfill, resolveLiveServerUrl } from './timingdb/live-backfill';
 import type { PictureResult } from '../shared/mods';
 import { circuitUrl } from './timingdb/circuit';
+import { startUrl } from './timingdb/published-start';
 import { localToUtc } from '@omfv/timingdb';
 import { HELP_LINKS, releaseName, RELEASES_URL, SITE_URL, type AppVersion } from '../shared/release';
 import { installUpdate, updateState } from './updates';
@@ -184,6 +185,16 @@ function createTimingDb(file: string): TimingDb {
       const headers: Record<string, string> = { Accept: 'application/json' };
       if (etag) headers['If-None-Match'] = etag;
       const res = await fetch(circuitUrl(circuitKey), { headers, signal: AbortSignal.timeout(30_000) });
+      if (res.status === 304) return { status: 'not-modified' };
+      if (res.status === 404) return { status: 'not-found' };
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { status: 'ok', data: await res.json(), etag: res.headers.get('etag') };
+    },
+    // The same bucket's start of a video, found by startfinder: conditional GET with ETag.
+    fetchStart: async (contentId, etag) => {
+      const headers: Record<string, string> = { Accept: 'application/json' };
+      if (etag) headers['If-None-Match'] = etag;
+      const res = await fetch(startUrl(contentId), { headers, signal: AbortSignal.timeout(30_000) });
       if (res.status === 304) return { status: 'not-modified' };
       if (res.status === 404) return { status: 'not-found' };
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

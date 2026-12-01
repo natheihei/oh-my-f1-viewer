@@ -25,6 +25,7 @@ import {
 } from '@omfv/contracts/session';
 import type { UtteranceIndex } from '../radio/utterances';
 import { emptyCircuit, refreshCircuit, type CircuitFetchResult } from './circuit';
+import { refreshStart, START_RETRY_MS, usableStart, type CachedStart, type StartFetchResult } from './published-start';
 import {
   archiveMissing,
   LIVE_FEEDS,
@@ -77,6 +78,10 @@ export interface TimingDbDeps {
   listUpcoming(): Promise<{ upcoming: Parameters<typeof fromUpcoming>[0]; events: Parameters<typeof fromUpcoming>[1] }>;
   /** Circuit JSON from `omfv-refdata` (supports ETag / 304 / 404). Throws on network or 5xx errors. */
   fetchCircuit(circuitKey: number, etag: string | null): Promise<CircuitFetchResult>;
+  /** A video's start JSON from `omfv-refdata` (supports ETag / 304 / 404). Throws on network or 5xx errors. */
+  fetchStart(contentId: number, etag: string | null): Promise<StartFetchResult>;
+  /** How often an open video with no start looks for a published one again (default `START_RETRY_MS`). */
+  startRetryMs?: number;
   send(channel: string, payload: unknown): void;
 }
 
@@ -159,6 +164,8 @@ export class TimingDb {
   private live: LiveSessionState | null = null;
   /** The open session's video, which the viewer's marks of the start belong to. Null without one. */
   private contentId: number | null = null;
+  /** The start published for the open video: cached at once, revalidated on open, and looked for again while it has none. */
+  private start: { contentId: number; cached: CachedStart | null; timer: ReturnType<typeof setTimeout> | null } | null = null;
   /** The open session's circuit: fetched from `omfv-refdata` once its key is known, with on-the-fly outline fallback. */
   private circuit: {
     generation: number;
@@ -261,6 +268,7 @@ export class TimingDb {
       coverage,
       clock,
       marks,
+      published: this.publishedFor(sessionKey),
       tables,
       ...(backfill ? { backfill } : {}),
     } satisfies DataStatus);
@@ -277,6 +285,7 @@ export class TimingDb {
     this.fallbackGeneration++;
     this.endLive();
     this.resetSession();
+    if (contentId !== null) this.openStart(contentId);
     const year = query.year ?? new Date().getUTCFullYear();
     this.circuit = {
       generation,
@@ -315,6 +324,61 @@ export class TimingDb {
     if (this.archiveTimer) clearTimeout(this.archiveTimer);
     this.archiveTimer = null;
     this.readyKey = null;
+    if (this.start?.timer) clearTimeout(this.start.timer);
+    this.start = null;
+  }
+
+  // --- The published start ---
+
+  /** The open video's published start for `sessionKey`, if one is found and published for that session. */
+  private publishedFor(sessionKey: number): DataStatus['published'] {
+    return this.start && this.start.contentId === this.contentId ? usableStart(this.start.cached?.record, sessionKey) : null;
+  }
+
+  /** Sends the ready status again, when the start in use may have changed. */
+  private async resendReady(state: NonNullable<TimingDb['start']>): Promise<void> {
+    const sessionKey = this.readyKey;
+    if (this.start === state && sessionKey !== null) await this.status(sessionKey, 'ready').catch(() => {});
+  }
+
+  /** Uses the cached start at once, then asks for it again: a fix or a withdrawal arrives the next time the video opens. */
+  private openStart(contentId: number): void {
+    const state: NonNullable<TimingDb['start']> = { contentId, cached: null, timer: null };
+    this.start = state;
+    void (async () => {
+      state.cached = await this.call('publishedStart', contentId).catch(() => null);
+      if (this.start !== state) return;
+      if (state.cached) await this.resendReady(state);
+      await this.checkStart(state);
+    })();
+  }
+
+  private async checkStart(state: NonNullable<TimingDb['start']>): Promise<void> {
+    const { next, changed } = await refreshStart(state.contentId, state.cached, (etag) => this.deps.fetchStart(state.contentId, etag));
+    if (this.start !== state) return;
+    if (changed) {
+      state.cached = next;
+      await this.call('savePublishedStart', state.contentId, next).catch((e: Error) => console.warn('[timingdb] start not saved:', e.message));
+      await this.resendReady(state);
+    }
+    this.scheduleStartCheck(state);
+  }
+
+  /** While the video has no start, published or marked, looks for a published one now and then. */
+  private scheduleStartCheck(state: NonNullable<TimingDb['start']>): void {
+    if (this.start !== state) return;
+    state.timer = setTimeout(() => {
+      state.timer = null;
+      void (async () => {
+        if (this.start !== state) return;
+        const sessionKey = this.readyKey;
+        const lined =
+          sessionKey !== null &&
+          (usableStart(state.cached?.record, sessionKey) !== null || (await this.call('marks', sessionKey, state.contentId).catch(() => [])).length > 0);
+        if (lined) this.scheduleStartCheck(state);
+        else await this.checkStart(state);
+      })();
+    }, this.deps.startRetryMs ?? START_RETRY_MS);
   }
 
   // --- Lining up with the video ---
