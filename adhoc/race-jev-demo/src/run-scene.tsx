@@ -3,7 +3,7 @@ import { AbsoluteFill, Img, staticFile, useCurrentFrame } from 'remotion';
 import { Abs, BarRow, Brand } from './kit';
 import { Flag } from './flags';
 import { C } from './theme';
-import { readStarts, spacing, type Pace } from './timing';
+import { schedule, spacing, type Pace } from './timing';
 import type { Frame, LightRead, Race, Step } from './types';
 
 const LIGHT_ROWS = (r: LightRead) => [
@@ -17,7 +17,7 @@ const LIGHT_ROWS = (r: LightRead) => [
 const ReadPanel: React.FC<{ st: Step; f: Frame; w?: number }> = ({ st, f, w = 392 }) => {
   const grow = 1;
   const head = (text: string) => (
-    <div style={{ fontSize: 17, color: C.dim, letterSpacing: '0.08em', height: 28, display: 'flex', alignItems: 'center' }}>{text}</div>
+    <div style={{ fontSize: 17, color: C.ink, letterSpacing: '0.08em', height: 28, display: 'flex', alignItems: 'center' }}>{text}</div>
   );
   if (st.kind === 'scan') {
     const c = f.read.counter ?? { first: 0, later: 0, none: 0 };
@@ -174,6 +174,72 @@ const JevBox: React.FC<{ f: Frame }> = ({ f }) => {
   );
 };
 
+const ease = (x: number) => (x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2);
+const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
+
+// The filmstrip under the picture, right of the handle: one thumbnail per picture of the step.
+const STRIP = { x: 380, y: 878, w: 1020, tw: 120, th: 58 };
+const UNREAD = 0.5;
+
+/**
+ * The step's pictures as a time axis: each thumbnail sits at its time, the one on screen outlined and each one
+ * already read underlined in its border colour. Between steps (`gp`, 0 to 1) the two pictures the next step lies
+ * between are picked out, the strip zooms until they reach the ends, and the next step's pictures grow in between
+ * them. Where the next range isn't between two of them (the start-light search after the lap counter), the old
+ * pictures fade as the strip zooms.
+ */
+const Strip: React.FC<{ race: Race; si: number; fi: number; gp: number | null }> = ({ race, si, fi, gp }) => {
+  const green = race.startName.includes('green');
+  const W = STRIP.w - STRIP.tw;
+  const st = race.steps[si];
+  const under = (s: Step, f: Frame) => callOf(s, f, green).edge ?? C.rule;
+  const out: React.ReactNode[] = [];
+  const thumb = (key: string, f: Frame, x: number, o: number, outline: boolean, line: string | null, scale = 1) => {
+    if (o <= 0.01 || x < -STRIP.tw - 20 || x > STRIP.w + 20) return;
+    out.push(
+      <div key={key} style={{ position: 'absolute', left: x, top: 0, width: STRIP.tw, transform: `scale(${scale})` }}>
+        <Img
+          src={staticFile(f.full)}
+          style={{ width: '100%', height: STRIP.th, objectFit: 'cover', display: 'block', opacity: o, outline: outline ? `3px solid ${C.ink}` : 'none', outlineOffset: -3 }}
+        />
+        {line && <div style={{ position: 'absolute', left: 0, right: 0, bottom: 0, height: 5, background: line }} />}
+      </div>,
+    );
+  };
+  const a = st.frames[0].time;
+  const b = st.frames[st.frames.length - 1].time;
+  if (gp === null) {
+    st.frames.forEach((f, i) => thumb(`o${i}`, f, ((f.time - a) / (b - a || 1)) * W, i > fi ? UNREAD : 1, i === fi, i < fi ? under(st, f) : null));
+  } else {
+    const nx = race.steps[si + 1];
+    const na = nx.frames[0].time;
+    const nb = nx.frames[nx.frames.length - 1].time;
+    const near = (time: number) => st.frames.findIndex((f) => Math.abs(f.time - time) < 0.005);
+    const ends = [near(na), near(nb)].filter((i) => i >= 0);
+    const pick = clamp01(gp / 0.2); // the pair is picked out
+    const z = ease(clamp01((gp - 0.15) / 0.6)); // the strip zooms to the next range
+    const grow = ease(clamp01((gp - 0.45) / 0.45)); // the next step's pictures grow in
+    const done = gp > 0.92;
+    const va = a + (na - a) * z;
+    const vb = b + (nb - b) * z;
+    const X = (time: number) => ((time - va) / (vb - va || 1)) * W;
+    st.frames.forEach((f, i) => {
+      const picked = ends.includes(i);
+      const o = done ? 0 : picked ? 1 : (1 - 0.65 * pick) * (ends.length ? 1 : 1 - z);
+      thumb(`o${i}`, f, X(f.time), o, picked && pick > 0.3, under(st, f));
+    });
+    nx.frames.forEach((f, i) => {
+      // Where a pair was picked, the next step's first and last pictures are that pair: they take over at the end.
+      const isEnd = ends.length > 0 && (i === 0 || i === nx.frames.length - 1);
+      if (isEnd) thumb(`n${i}`, f, X(f.time), done ? UNREAD : 0, false, null);
+      else thumb(`n${i}`, f, X(f.time), UNREAD * grow, false, null, 0.5 + 0.5 * grow);
+    });
+  }
+  return (
+    <Abs style={{ left: STRIP.x, top: STRIP.y, width: STRIP.w, height: STRIP.th + 8, overflow: 'hidden' }}>{out}</Abs>
+  );
+};
+
 const PANEL: React.CSSProperties = { background: 'rgba(0,0,0,0.84)', boxShadow: `inset 0 0 0 1px ${C.rule}` };
 
 const two = (n: number) => String(n).padStart(2, '0');
@@ -185,28 +251,31 @@ export const longClock = (s: number) => {
   return `${two(Math.floor(sec / 3600))}:${two(Math.floor(sec / 60) % 60)}:${two(sec % 60)}.${two(cs % 100)}`;
 };
 
-/** One screen of the search: the picture Jev was shown, its read bottom-left, and a note in the middle. */
-export const Shot: React.FC<{ race: Race; si: number; st: Step; f: Frame; note: React.ReactNode; edge?: string | null }> = ({
-  race,
-  si,
-  st,
-  f,
-  note,
-  edge,
-}) => {
+/** The steps as a row of squares at the top of the note: done in grey, the current one white, the rest dark. */
+export const Stepper: React.FC<{ race: Race; si: number; center?: boolean }> = ({ race, si, center }) => (
+  <div style={{ display: 'flex', gap: 6, marginBottom: 12, justifyContent: center ? 'center' : 'flex-start' }}>
+    {race.steps.map((s, i) => (
+      <span key={s.n} style={{ width: 14, height: 14, background: i < si ? C.rule : i === si ? C.ink : C.line }} />
+    ))}
+  </div>
+);
+
+/** One screen of the search: the picture Jev was shown, its read bottom-left (hidden when `read` is false), and a note beside it. */
+export const Shot: React.FC<{
+  race: Race;
+  st: Step;
+  f: Frame;
+  note: React.ReactNode;
+  edge?: string | null;
+  read?: boolean;
+  below?: React.ReactNode; // under the picture, right of the handle
+}> = ({ race, st, f, note, edge, read = true, below }) => {
   const e = edge === undefined ? callOf(st, f, race.startName.includes('green')).edge : edge;
   return (
     <AbsoluteFill style={{ background: C.black }}>
-      <Abs style={{ left: 40, top: 28, right: 40, display: 'flex', justifyContent: 'space-between', fontSize: 24, color: C.dim, letterSpacing: '0.06em' }}>
-        <span style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-          <Flag title={race.title} height={22} />
-          {race.title.toUpperCase()}
-        </span>
-        <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          {race.steps.map((s, i) => (
-            <span key={s.n} style={{ width: 14, height: 14, background: i < si ? C.rule : i === si ? C.ink : C.line }} />
-          ))}
-        </span>
+      <Abs style={{ left: 40, top: 28, right: 40, display: 'flex', alignItems: 'center', gap: 14, fontSize: 24, color: C.dim, letterSpacing: '0.06em' }}>
+        <Flag title={race.title} height={22} />
+        {race.title.toUpperCase()}
       </Abs>
       <Abs style={{ left: 0, right: 0, top: 76, height: 1, background: C.line }} />
 
@@ -219,13 +288,15 @@ export const Shot: React.FC<{ race: Race; si: number; st: Step; f: Frame; note: 
         </div>
         {/* Jev's read, and beside it where the search stands: always here, over whatever is behind. */}
         <div style={{ position: 'absolute', left: 20, bottom: 20, display: 'flex', alignItems: 'flex-end', gap: 16 }}>
-          <div style={{ ...PANEL, padding: '12px 18px 8px' }}>
+          {/* Hidden rather than removed, so the note stays where it was on the steps before. */}
+          <div style={{ ...PANEL, padding: '12px 18px 8px', visibility: read ? 'visible' : 'hidden' }}>
             <ReadPanel st={st} f={f} />
           </div>
           <div style={{ ...PANEL, padding: '14px 28px 16px' }}>{note}</div>
         </div>
       </Abs>
 
+      {below}
       <Brand />
     </AbsoluteFill>
   );
@@ -238,12 +309,18 @@ export const Shot: React.FC<{ race: Race; si: number; st: Step; f: Frame; note: 
 export const RunScene: React.FC<{ race: Race; pace: Pace }> = ({ race, pace }) => {
   const t = useCurrentFrame();
   const all = reading(race);
-  const starts = readStarts(race, pace);
+  const { starts, ends, gaps } = schedule(race, pace);
   let j = 0;
   while (j + 1 < starts.length && starts[j + 1] <= t) j++;
   const { si, st, f } = all[j];
+  const fi = st.frames.indexOf(f);
+  // After a step's last picture comes the pause before the next step.
+  const gapAt = ends[j];
+  const inGap = fi === st.frames.length - 1 && si < race.steps.length - 1 && t >= gapAt;
+  const gp = inGap ? clamp01((t - gapAt) / gaps[si]) : null;
   const note = (
     <>
+      <Stepper race={race} si={si} />
       <div style={{ fontSize: 22, color: C.dim, lineHeight: 1.4, marginBottom: 4, fontVariantNumeric: 'tabular-nums' }}>
         {longClock(st.frames[0].time)} – {longClock(st.frames[st.frames.length - 1].time)}
       </div>
@@ -254,5 +331,5 @@ export const RunScene: React.FC<{ race: Race; pace: Pace }> = ({ race, pace }) =
       </div>
     </>
   );
-  return <Shot race={race} si={si} st={st} f={f} note={note} />;
+  return <Shot race={race} st={st} f={f} note={note} below={<Strip race={race} si={si} fi={fi} gp={gp} />} />;
 };

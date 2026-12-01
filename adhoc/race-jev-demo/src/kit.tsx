@@ -57,7 +57,19 @@ export const BarRow: React.FC<{
   const bh = Math.round(size * 0.75);
   return (
     <div style={{ display: 'flex', alignItems: 'center', height: size * 1.75, width, fontSize: size, fontFamily: MONO }}>
-      <div style={{ width: lw, color: strong ? C.ink : C.dim, whiteSpace: 'nowrap' }}>{label}</div>
+      <div style={{ width: lw, whiteSpace: 'nowrap' }}>
+        {/* A choice Jev picked (0.5 or more) is boxed. Every label keeps the same padding, pulled back to line up with
+            the heading, so none shifts when the box comes and goes. */}
+        <span
+          style={{
+            marginLeft: -6,
+            padding: '0 6px',
+            ...(value >= 0.5 ? { background: C.ink, color: C.black } : { color: strong ? C.ink : C.dim }),
+          }}
+        >
+          {label}
+        </span>
+      </div>
       <div style={{ position: 'relative', width: barW, height: bh, background: C.quiet, boxShadow: `inset 0 0 0 1px ${C.line}` }}>
         <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: barW * value * grow, background: color }} />
       </div>

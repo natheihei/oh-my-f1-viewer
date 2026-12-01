@@ -1,7 +1,7 @@
 import React from 'react';
 import { AbsoluteFill, Sequence } from 'remotion';
 import { Abs, Brand } from './kit';
-import { RunScene, Shot, longClock } from './run-scene';
+import { RunScene, Shot, Stepper, longClock } from './run-scene';
 import { Flag } from './flags';
 import { C } from './theme';
 import { runDuration, type Pace } from './timing';
@@ -40,18 +40,20 @@ export const FinalScene: React.FC<{ race: Race }> = ({ race }) => {
   const after = check.frames[check.frames.length - 1];
   const line = (value: string, label: string) => (
     <div style={{ fontSize: 32, lineHeight: 1.45, fontVariantNumeric: 'tabular-nums' }}>
-      <span style={{ color: C.ink }}>{value}</span>
-      <span style={{ color: C.dim }}> {label}</span>
+      <span style={{ background: C.ink, color: C.black, padding: '0 10px' }}>{value}</span>
+      <span style={{ color: C.ink }}> {label}</span>
     </div>
   );
   const note = (
-    <>
-      <div style={{ fontSize: 64, color: C.ink, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', marginBottom: 6 }}>{longClock(race.startS)}</div>
+    <div style={{ textAlign: 'center' }}>
+      <Stepper race={race} si={si + 1} center />
+      <div style={{ fontSize: 24, color: C.dim, lineHeight: 1.2 }}>race start at</div>
+      <div style={{ fontSize: 64, color: C.dim, lineHeight: 1.2, fontVariantNumeric: 'tabular-nums', marginBottom: 6 }}>{longClock(race.startS)}</div>
       {line(String(race.requests), 'Jev calls')}
       {line(`$${race.usd.toFixed(4)}`, 'Jev API cost')}
-    </>
+    </div>
   );
-  return <Shot race={race} si={si + 1} st={check} f={after} note={note} edge={C.green} />;
+  return <Shot race={race} st={check} f={after} note={note} edge={C.green} read={false} />;
 };
 
 export const RaceVideo: React.FC<{ race: Race; pace: Pace }> = ({ race, pace }) => {
