@@ -128,7 +128,7 @@ that trying again in the turn won't help:
 | --- | --- |
 | `loading` | Waits, up to 30s. Then it's refused, and the agent tells the viewer to ask again in a moment |
 | `waiting` with `brief`: a live video that hasn't said what time it shows | Waits, the same |
-| `waiting` otherwise: a replay whose start the viewer hasn't marked, a feed with no clock, a live video behind where the capture began | Refused at once. `asOf: 'session'` still reads |
+| `waiting` otherwise: a replay whose start is neither published nor marked, a feed with no clock, a live video behind where the capture began | Refused at once. `asOf: 'session'` still reads |
 | `failed`, `unsupported` | Refused at once |
 
 `load_session` waits too, up to 20s and without ever failing for it: the conversation for the session starts from what's there when it

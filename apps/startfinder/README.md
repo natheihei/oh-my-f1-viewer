@@ -2,7 +2,7 @@
 
 Finds the exact start frame of an F1 TV replay by looking at its video frames: **lights out** for a race or sprint (or the green light behind a safety car), and the pit-exit **green light** (falling back to the session countdown clock) for qualifying, sprint qualifying, and practice.
 
-It runs a fixed search procedure in code and uses [Jev](https://docs.typesafe.ai) (TypeSafe's judgment model) to answer closed visual questions about frames. Nothing in the desktop app consumes its output yet.
+It runs a fixed search procedure in code and uses [Jev](https://docs.typesafe.ai) (TypeSafe's judgment model) to answer closed visual questions about frames. Found starts are published to `omfv-refdata/v1/starts/`, where the desktop app reads them to line a replay's data up with its video until the viewer marks the start themselves.
 
 ## Prerequisites
 
@@ -49,6 +49,29 @@ npm run batch -- --year 2024 --retry-not-found                # re-run sessions 
 - Batch mode reconciles `starts/*.json` under the output directory on startup (skipping both `found: true` and `found: false` unless `--retry-not-found` or `--force` is passed), reuses one window cleanly by default (`--concurrency 1`), and lets you limit concurrency with `--concurrency <n>` (or `-j <n>`). Runtime errors leave `starts/{contentId}.json` unwritten so resuming retries them automatically.
 - Pass `--keep-open` to leave the window open, `--frames 100,533.6` to dump JPEGs without calling Jev, or `--help` for all options.
 - `npm run login` also accepts `-- --paste`, `-- --status`, and `-- --logout`.
+
+## Publishing (Cloudflare R2)
+
+Starts go to the same `omfv-refdata` bucket as refdata's circuits, under `v1/starts/{contentId}.json` (format in [docs/REFDATA.md](../../docs/REFDATA.md)). Add the bucket's R2 credentials (the same three as refdata's) to `~/.config/omfv-startfinder/config.env`:
+
+```text
+OMFV_R2_ACCOUNT_ID=<account-id>
+OMFV_R2_ACCESS_KEY_ID=<access-key-id>
+OMFV_R2_SECRET_ACCESS_KEY=<secret-access-key>
+```
+
+```bash
+npm run publish -- --dry-run                       # what would be uploaded, against what's live
+npm run publish                                     # back up v1/starts/, then upload new or changed found starts
+npm run publish -- --content-id 1000010442          # only these
+npm run publish -- --withdraw 1000010442 --reason "picked the formation lap"
+npm run batch -- --year 2026 --publish              # publish what the run found when it ends
+npm run rollback -- --list
+npm run rollback -- --snapshot <YYYYMMDD-HHMMSSZ> --dry-run
+```
+
+- A start is never deleted. `--withdraw` publishes it again with no start, so a client that downloaded it stops using it. The next `publish` leaves it withdrawn, until a rerun with `--force` finds it again.
+- Only starts that are new or changed are uploaded, so republishing everything is cheap and doesn't make clients download again.
 
 ## Output
 

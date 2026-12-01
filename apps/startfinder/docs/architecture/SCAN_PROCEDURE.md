@@ -34,7 +34,7 @@ Every run writes `trace.json` alongside `frames/` (using paths relative to the r
 
 ## Known limits & open work
 
-- **Not consumed by `apps/desktop` yet:** Start files are written locally; publishing and auto-alignment in the desktop app are deferred.
+- **Live streams:** Only replays are scanned. A live stream is placed by its frame time less a lead, which a replay's start can't give; measuring that lead live is natheihei/oh-my-f1-viewer#266.
 - **Small qualifying/practice sample size:** Thresholds and initial windows come from 5 measured sessions.
 - **Unobserved starts:** Races where the start lights are never broadcast or where the lap counter stays hidden >30 s past the start cannot be recovered from the lap counter alone.
 - **Safety-car start alignment:** The green light is detected visually, but whether F1's timing feed `ExtrapolatedClock` starts at that exact moment hasn't been cross-checked yet (see [../../../../docs/SESSION_DATA.md](../../../../docs/SESSION_DATA.md)).
