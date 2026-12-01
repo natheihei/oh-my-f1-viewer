@@ -14,7 +14,7 @@ import { rosterOf, type DriverEntry } from '@omfv/contracts/session';
 import { driverStyles, labelText as plainLabel, partsText as plainParts, styleOf, type CodeLook, type DriverStyle, type Part } from './codes';
 // The data stores themselves, not `live`: the host's own modules import this, and `live` imports them.
 import { useSession } from '../data/session';
-import { useSessionData } from '../data/sessionData';
+import { useSessionData } from '../data/session-data';
 import { carIn, usePlaces, useRunningOrder, type DriverRef, type Place } from './places';
 
 export { CODE_BAR, CODE_WEIGHT, driverStyles, styleOf, type CodeLook, type CodeTone, type CodeVariant, type DriverStyle, type Part } from './codes';

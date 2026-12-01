@@ -3,7 +3,7 @@ import type { AgentHandoff, AgentMode, AgentScope, AgentToolCall, AgentToolDefin
 import { describePlace, notDrawing } from '../../shared/health';
 import { rosterOf, type SessionDataView } from '@omfv/contracts/session';
 import { FIRST_SEASON, host, labelText, misfit, read, STREAM_CHANNEL, tilesOf, type ComponentInfo, type EventIndex, type Live, type Tile } from '../host';
-import { beginTurn } from './dataWait';
+import { beginTurn } from './data-wait';
 import { describeChannel, formatClock, offeredComponents, propsText, readsPastPlayhead, runTool, toolDefinitions } from './tools';
 
 /**
@@ -303,7 +303,7 @@ export function describeTables(data: SessionDataView): string {
 /** What became of build mode, for the viewing agent's next message: a saved build's changes, the one line of it that agent ever sees, or an offer turned down. */
 let buildNote: string | null = null;
 
-/** `line` is the app's own account, such as "the user left it having saved this. Built lap_stepper." */
+/** `line` is the app's own account, such as "the user left it having saved this. Built lap-stepper." */
 export function tellViewingAgent(line: string): void {
   buildNote = line;
 }

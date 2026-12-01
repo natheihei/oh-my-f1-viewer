@@ -28,9 +28,9 @@ the same renderer. There's no sandbox: a mod is trusted like anything else the u
     mod.log                       written by the app: the mod's last 300 lines of console output and render errors
 ```
 
-The folder's name is the mod's: lower-case letters, digits, `_` and `-`, starting with a letter. While a mod defines one component, the
+The folder's name is the mod's: lower-case letters, digits, `_` and `-`, starting with a letter. Name it in kebab-case, like the installed components; `_` still loads, for mods made before. While a mod defines one component, the
 component's name must match it, and can't be the name of an installed component.
-[examples/mods/lap_form](../../examples/mods/lap_form/main.tsx) is a complete one. In short:
+[examples/mods/lap-form](../../examples/mods/lap-form/main.tsx) is a complete one. In short:
 
 ```tsx
 import { useMemo } from 'react';
@@ -106,7 +106,7 @@ Agreed on 2026-11-17. Every component can be changed, but not in place: an insta
 - **Local** components are mods, the folders in the mods folder: the user's, and the build agent's to edit. `origin: 'local'`.
 - **A fork** is a mod copied from a component, to change it. `Mods.fork(component, name, title)` copies the folder from `.installed`, or
   from another mod, into `mods/<name>/`. In every source file it renames each string that is the old name or starts a key with it
-  (`'timing_tower'`, `` `timing_tower:${drivers}` ``), so the fork's name matches its folder and its tiles' keys differ from the
+  (`'timing-tower'`, `` `timing-tower:${drivers}` ``), so the fork's name matches its folder and its tiles' keys differ from the
   original's. It sets the title in `defineComponent`, and the label `spec` gives its tiles, wherever a title bar shows that label, to
   a new one (the title, unless it's given another), so a fork's tile can be told from the original's on screen. It puts a line at the
   top of `main` saying what it was forked from and when. It
@@ -158,7 +158,7 @@ this folder and everything it changes can be undone as one. See [BUILD_MODE.md](
 
 `npm run build:electron` also runs `build:types`, which writes declarations for the host and the kit to `dist-types`. On every start
 the app copies them to `mods/.types`, where the build agent reads them. The guide the build agent gets in its prompt is
-`shared/modGuide.ts`. The rules in it are decided, with their reasons, in [COMPONENTS.md](COMPONENTS.md), and adopted into the
+`shared/mod-guide.ts`. The rules in it are decided, with their reasons, in [COMPONENTS.md](COMPONENTS.md), and adopted into the
 guide by hand.
 
 The app writes nothing for a coding agent or an editor working in the folder from outside: no `AGENTS.md`, no `tsconfig.json`.
@@ -183,7 +183,7 @@ compiling, imports, errors, logs and waiting for a save.
 | The bridge to main | `src/data/mods.ts` |
 | Importing, checking, registering and `live.mods` | `src/host/mods.ts` |
 | The modules a mod shares with the app | `src/main.tsx` |
-| The error boundary on every tile | `src/host/Grid.tsx` |
+| The error boundary on every tile | `src/host/grid.tsx` |
 | Status and log types | `shared/mods.ts` |
-| The guide in the build agent's prompt | `shared/modGuide.ts` |
-| An example | `examples/mods/lap_form/main.tsx` |
+| The guide in the build agent's prompt | `shared/mod-guide.ts` |
+| An example | `examples/mods/lap-form/main.tsx` |

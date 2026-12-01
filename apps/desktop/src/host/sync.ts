@@ -2,14 +2,14 @@
  * Lining the session's data up with its video by hand. The viewer opens the sync strip from SYNC ± beside the
  * timeline, or from a chart waiting on it, steps the video to the start (lights out, or the green light) and marks
  * it, then nudges the mark if it's off. The mark is all that places a replay, and is kept per video in the session
- * database: see `sessionSync` in data/sessionData.ts for what it does to the data.
+ * database: see `sessionSync` in data/session-data.ts for what it does to the data.
  *
  * Not an agent tool: the agent can't see the picture, so it can only point the viewer here.
  */
 import Type from 'typebox';
 import { create } from 'zustand';
 import { sessionControl, useSession } from '../data/session';
-import { sessionSync, useSync } from '../data/sessionData';
+import { sessionSync, useSync } from '../data/session-data';
 import { write } from './op';
 
 /** F1 TV's streams run at 50 frames a second, so this is one frame. */

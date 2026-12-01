@@ -51,27 +51,27 @@ console.log(`opened ${opened.title}, lights out at video ${opened.start}s`);
 
 // Two teammates, so the dashed second driver shows wherever lines are drawn.
 const pair = [1, 81].every((n) => opened.drivers.includes(n)) ? [1, 81] : opened.drivers.slice(0, 2);
-const tower = { type: 'timing_tower', props: {} };
+const tower = { type: 'timing-tower', props: {} };
 // A few at a time, so tiles are the size they'd be on screen. The tower stays beside them to check against.
 // A front-runner for the pit window: whoever runs second at the first moment shot, kept after that.
 let front = null;
 const allGroups = {
-  pit: () => [{ type: 'pit_window', props: { driver: front } }],
+  pit: () => [{ type: 'pit-window', props: { driver: front } }],
   basics: [
-    { type: 'gap_evolution', props: { driver_a: pair[0], driver_b: pair[1] } },
-    { type: 'tyre_strategy', props: {} },
+    { type: 'gap-evolution', props: { driver_a: pair[0], driver_b: pair[1] } },
+    { type: 'tyre-strategy', props: {} },
   ],
   deg: [
-    { type: 'tyre_deg', props: {} },
+    { type: 'tyre-deg', props: {} },
   ],
   small: [
-    { type: 'sector_table', props: { driver_a: pair[0], driver_b: pair[1] } },
-    { type: 'race_control', props: {} },
-    { type: 'race_status', props: {} },
+    { type: 'sector-table', props: { driver_a: pair[0], driver_b: pair[1] } },
+    { type: 'race-control', props: {} },
+    { type: 'race-status', props: {} },
   ],
   telemetry: [
-    { type: 'track_map', props: { drivers: pair } },
-    { type: 'car_telemetry', props: { driver: pair[0] } },
+    { type: 'track-map', props: { drivers: pair } },
+    { type: 'car-telemetry', props: { driver: pair[0] } },
   ],
 };
 const groups = Object.fromEntries(Object.entries(allGroups).filter(([name]) => !only || only.includes(name)));
@@ -145,7 +145,7 @@ async function shoot(moment) {
       const check = await page.evaluate(async (driver) => {
         const { host, read } = await import('/src/host/index.ts');
         const pit = await import('/src/kit/index.ts');
-        const tower = await import('/src/components/timing_tower/main.tsx');
+        const tower = await import('/src/components/timing-tower/main.tsx');
         const circuit = read().circuit;
         const m = pit.pitWindowModel((await host.data.sql({ sql: pit.PIT_WINDOW_SQL })).rows, driver, circuit.state === 'ready' ? circuit.pitLoss.normal : null);
         const gaps = tower.towerModel((await host.data.sql({ sql: tower.SQL })).rows).map((r) => `${r.position}:${r.driver} ${r.gap}`);
@@ -157,9 +157,9 @@ async function shoot(moment) {
       // The gap chart's sides and the sectors in numbers, beside the tower's rows for the pair, to check by hand.
       const check = await page.evaluate(async (pair) => {
         const { host, read } = await import('/src/host/index.ts');
-        const gap = await import('/src/components/gap_evolution/main.tsx');
-        const tower = await import('/src/components/timing_tower/main.tsx');
-        const sectors = await import('/src/components/sector_table/main.tsx');
+        const gap = await import('/src/components/gap-evolution/main.tsx');
+        const tower = await import('/src/components/timing-tower/main.tsx');
+        const sectors = await import('/src/components/sector-table/main.tsx');
         const { points: _points, ...b } = gap.gapModel((await host.data.sql({ sql: gap.SQL, params: pair })).rows, pair);
         const s = sectors.sectorTable((await host.data.sql({ sql: sectors.SQL, params: pair })).rows, pair);
         const t = tower.towerModel((await host.data.sql({ sql: tower.SQL })).rows).filter((r) => pair.includes(r.driver));
@@ -172,8 +172,8 @@ async function shoot(moment) {
       // tower, to check by hand.
       const check = await page.evaluate(async () => {
         const { host, read } = await import('/src/host/index.ts');
-        const map = await import('/src/components/track_map/main.tsx');
-        const tower = await import('/src/components/timing_tower/main.tsx');
+        const map = await import('/src/components/track-map/main.tsx');
+        const tower = await import('/src/components/timing-tower/main.tsx');
         const { playheadMs } = read().sessionData;
         const circuit = read().circuit;
         const cars = map.trackModel((await host.data.sql({ sql: map.SQL, params: [playheadMs] })).rows);
@@ -222,8 +222,8 @@ const timings = await page.evaluate(
     const playhead = read().sessionData.playheadMs ?? Number.MAX_SAFE_INTEGER;
     const [tower, gap, tyres, deg, pit, sectors, control] = await Promise.all(
       [
-        'timing_tower', 'gap_evolution', 'tyre_strategy', 'tyre_deg', '../kit',
-        'sector_table', 'race_control',
+        'timing-tower', 'gap-evolution', 'tyre-strategy', 'tyre-deg', '../kit',
+        'sector-table', 'race-control',
       ].map((name) => import(name === '../kit' ? '/src/kit/index.ts' : `/src/components/${name}/main.tsx`)),
     );
     const time = async (sql, params, at = Number.MAX_SAFE_INTEGER) => {
@@ -238,18 +238,18 @@ const timings = await page.evaluate(
       return { medianMs: Math.round(runs[2] * 10) / 10, rows };
     };
     return {
-      timing_tower: await time(tower.SQL, []),
-      gap_evolution: await time(gap.SQL, pair),
-      tyre_strategy: await time(tyres.sqlFor(0), []),
-      tyre_deg: await time(deg.SQL, []),
-      pit_window: await time(pit.PIT_WINDOW_SQL, []),
-      sector_table: await time(sectors.SQL, pair),
-      race_control: await time(control.SQL, []),
+      'timing-tower': await time(tower.SQL, []),
+      'gap-evolution': await time(gap.SQL, pair),
+      'tyre-strategy': await time(tyres.sqlFor(0), []),
+      'tyre-deg': await time(deg.SQL, []),
+      'pit-window': await time(pit.PIT_WINDOW_SQL, []),
+      'sector-table': await time(sectors.SQL, pair),
+      'race-control': await time(control.SQL, []),
       ...(await (async () => {
-        const [map, live] = await Promise.all(['track_map', 'car_telemetry'].map((name) => import(`/src/components/${name}/main.tsx`)));
+        const [map, live] = await Promise.all(['track-map', 'car-telemetry'].map((name) => import(`/src/components/${name}/main.tsx`)));
         return {
-          track_map: await time(map.SQL, [playhead], playhead),
-          car_telemetry: await time(live.SQL, [pair[0], playhead], playhead),
+          'track-map': await time(map.SQL, [playhead], playhead),
+          'car-telemetry': await time(live.SQL, [pair[0], playhead], playhead),
         };
       })()),
     };

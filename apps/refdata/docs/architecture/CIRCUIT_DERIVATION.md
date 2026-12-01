@@ -1,6 +1,6 @@
 # Refdata circuit derivation & publishing architecture
 
-High-level design decisions for `@omfv/refdata`. For the shared v1 R2 bucket & schema contract, see [../../../../docs/REFDATA.md](../../../../docs/REFDATA.md). For exact derivation math and schema fields, read `libs/timingdb/src/circuitDerive.ts`, `libs/contracts/src/refdata.ts`, and `lib/buildCircuits.ts`.
+High-level design decisions for `@omfv/refdata`. For the shared v1 R2 bucket & schema contract, see [../../../../docs/REFDATA.md](../../../../docs/REFDATA.md). For exact derivation math and schema fields, read `libs/timingdb/src/circuit-derive.ts`, `libs/contracts/src/refdata.ts`, and `lib/build-circuits.ts`.
 
 ## Design decisions
 

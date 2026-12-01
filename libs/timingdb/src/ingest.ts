@@ -7,7 +7,7 @@
  * live one the same wall clock, so a row only ever shows once the video has reached it.
  */
 import zlib from 'node:zlib';
-import { computeFeedBaseUtc, localToUtc, parseUtc, readFeedClock, type FeedClock } from './feedTime.js';
+import { computeFeedBaseUtc, localToUtc, parseUtc, readFeedClock, type FeedClock } from './feed-time.js';
 import type { Dataset, SessionResultEntry, StartingGridEntry } from '@omfv/contracts/session';
 import { telemetryRouter, TELEMETRY_FEEDS, timingRouter, TIMING_FEEDS, type Message, type SessionMeta } from './processors.js';
 import { ARCHIVE_SETTLE_MS } from './archive.js';

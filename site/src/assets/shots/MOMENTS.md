@@ -36,7 +36,7 @@ What the telemetry has, checked on every race:
 
 ## Turning UTC into video time
 
-Every `date` here is UTC milliseconds, on the same clock as the replay's playhead. From `src/data/timeMap.ts` (`buildTimeMap`,
+Every `date` here is UTC milliseconds, on the same clock as the replay's playhead. From `src/data/time-map.ts` (`buildTimeMap`,
 `playheadOf`, `videoTimeOf`), when F1 TV's sync API has the race's lights-out, which it did for all 56:
 
 ```

@@ -1,10 +1,10 @@
 /**
  * Core session database types, table schemas, feed clock, and stored radio utterance row shape.
  */
-export { FIRST_SUPPORTED_YEAR, SQL_TABLES, rosterOf } from './sessionData.js';
-export type * from './sessionData.js';
-export { DERIVED_TABLES, TABLES, TABLE_BY_NAME, rowColumns, sqlColumns, visibleColumns } from './sessionTables.js';
-export type * from './sessionTables.js';
+export { FIRST_SUPPORTED_YEAR, SQL_TABLES, rosterOf } from './session-data.js';
+export type * from './session-data.js';
+export { DERIVED_TABLES, TABLES, TABLE_BY_NAME, rowColumns, sqlColumns, visibleColumns } from './session-tables.js';
+export type * from './session-tables.js';
 
 /** What it takes to place a video frame on a feed's timeline. Read once, when a session is ingested. */
 export interface FeedClock {

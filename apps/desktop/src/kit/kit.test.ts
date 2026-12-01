@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SessionDataView } from '../host';
-import { compactSmall } from './ChartCanvas';
+import { compactSmall } from './chart-canvas';
 import { spreadLabels } from './labels';
 import { axisLaps, isCleanLap, median, neutralOf, tyreAgeNow } from './laps';
 import { linear, niceCeil, niceStep, ticks } from './scale';

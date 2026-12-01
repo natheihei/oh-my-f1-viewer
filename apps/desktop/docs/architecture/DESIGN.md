@@ -120,7 +120,7 @@ doesn't change, so opening a session only changes the end of the system prompt.
 ### Waiting for the data
 
 A request made as a session opens, such as "2026 Mexico race, jump to the start", reaches `query_session` a few seconds before the data is
-there. So the tools that need the data wait for it inside the call, rather than refuse and leave the request undone (`src/agent/dataWait.ts`,
+there. So the tools that need the data wait for it inside the call, rather than refuse and leave the request undone (`src/agent/data-wait.ts`,
 2026-11-21). What's waited for is what clears by itself in seconds, and everything else is told to the agent at once, with the reason and
 that trying again in the turn won't help:
 
@@ -182,7 +182,7 @@ strip.
 - Click or Enter adds a suggestion where auto-layout puts it. Dragging one onto the grid splits the tile under the pointer across its longer
   side, or fills the gap there. Either way it leaves the strip, and an empty strip closes.
 - A preview can be resized by hand from its right edge, bottom edge or corner, like a tile. Its size starts from the component's
-  `size.aspect` (see `src/shell/stripShape.ts`). A hand-picked size is at least 120×60, at most the strip's width and half the window's
+  `size.aspect` (see `src/shell/strip-shape.ts`). A hand-picked size is at least 120×60, at most the strip's width and half the window's
   height, and holds for that component for the rest of the app session, across turns but not restarts. Double-clicking a grip gives back
   the automatic shape. Resizing never adds or drags the card, and the size doesn't carry to the tile it becomes.
 - Suggestions belong to a turn. Another call in the same turn joins the strip, skipping what's already in it or was added from it, with no
@@ -236,15 +236,15 @@ misfired. Teams and tiles came 2026-11-16.)
   that, the agent reads `tile "Onboard HAM" (tile-3, closed)`.
 - No session, no picker: there's no roster, and no tiles. A team named before a session is plain text, which `load_session` reads as
   before. `/` commands don't take mentions.
-- What can be mentioned is a list of kinds (`src/shell/mentionKinds.tsx`): each searches what it has, draws its tag and says it as text
+- What can be mentioned is a list of kinds (`src/shell/mention-kinds.tsx`): each searches what it has, draws its tag and says it as text
   for the agent. A feed would be one more kind.
-- The input is a contenteditable box (`src/shell/PromptInput.tsx`) so a tag can be drawn as a code and stepped over as one piece. React
+- The input is a contenteditable box (`src/shell/prompt-input.tsx`) so a tag can be drawn as a code and stepped over as one piece. React
   renders it once; the prompt is read back from the DOM. Pasted text comes in plain, on one line.
 
 ### Spoiler approval
 
 The gate belongs to the agent's tools, based on the session state and playhead they read from the host. It must run before any data reaches
-the model, because the model could repeat what it read. `spoilerGate` in `src/agent/spoilerGate.ts` is asked once per tool call, before
+the model, because the model could repeat what it read. `spoilerGate` in `src/agent/spoiler-gate.ts` is asked once per tool call, before
 anything runs, in two cases:
 
 - **Reading ahead:** `query_session` with `asOf: 'session'`, which sees the whole session instead of what the feed had revealed at the
@@ -253,7 +253,7 @@ anything runs, in two cases:
   edge. The request carries the playhead and the target, for `go_live` the playhead plus how far the video is behind the edge. A backward
   seek doesn't ask, and nor does `go_live` already at the edge.
 
-The gate hands the request to an asker the shell registers (`src/shell/lookAhead.ts`), which shows a spoiler check in the palette,
+The gate hands the request to an asker the shell registers (`src/shell/look-ahead.ts`), which shows a spoiler check in the palette,
 between the history and any suggested tiles, taking focus only if the viewer is in the palette. From elsewhere it waits in the folded palette, which says so: a red `! spoiler`, then "The agent wants to look ahead of where you are.". It never shows the SQL, the
 target time or how far ahead it is, since any of those could give something away. Reading ahead and seeking forward ask the same question.
 The viewer answers:

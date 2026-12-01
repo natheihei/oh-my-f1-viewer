@@ -63,13 +63,13 @@ export interface AgentProviderOption {
   /** Absent for a provider from Advanced, whose models the app knows nothing about. */
   recommended?: { model: string; thinking: ThinkingLevel };
   /**
-   * Set for a provider from Advanced (shared/customModels.ts). It needs no connecting: it's used once one of its
+   * Set for a provider from Advanced (shared/custom-models.ts). It needs no connecting: it's used once one of its
    * models is chosen, and `active` says whether it is. `hasKey` says whether its setup has an API key, never the key.
    */
   custom?: { baseUrl: string; api: string; hasKey: boolean; active: boolean };
 }
 
-/** What Advanced shows of models.json (shared/customModels.ts). Its text is never sent: it can hold a key. */
+/** What Advanced shows of models.json (shared/custom-models.ts). Its text is never sent: it can hold a key. */
 export interface CustomModelsFile {
   /** Where the file is, to show and copy. */
   path: string;

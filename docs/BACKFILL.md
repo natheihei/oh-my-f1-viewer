@@ -99,7 +99,7 @@ Gzipped UTF-8 NDJSON (`application/x-ndjson`, `Content-Encoding: gzip`). Each li
 
 ## Publisher contract (`apps/ingest/`)
 
-Implemented in [apps/ingest/src/publisher.ts](../apps/ingest/src/publisher.ts) and [libs/r2/src/objectStore.ts](../libs/r2/src/objectStore.ts) (shared wire types in [libs/contracts/src/backfill.ts](../libs/contracts/src/backfill.ts)):
+Implemented in [apps/ingest/src/publisher.ts](../apps/ingest/src/publisher.ts) and [libs/r2/src/object-store.ts](../libs/r2/src/object-store.ts) (shared wire types in [libs/contracts/src/backfill.ts](../libs/contracts/src/backfill.ts)):
 
 - **Chunking policy:** Buffers `timing` and `telemetry` separately in memory and seals a stream whenever any threshold is reached:
   - Time since first buffered record in the stream ≥ `--chunk-interval-ms` (default `30000` ms, env `OMFV_CHUNK_INTERVAL_MS`),
@@ -113,7 +113,7 @@ Implemented in [apps/ingest/src/publisher.ts](../apps/ingest/src/publisher.ts) a
 
 ## Client contract (`apps/desktop/`)
 
-Implemented in [apps/desktop/electron/timingdb/liveBackfill.ts](../apps/desktop/electron/timingdb/liveBackfill.ts), [apps/desktop/electron/timingdb/index.ts](../apps/desktop/electron/timingdb/index.ts), and [libs/timingdb/src/ingest.ts](../libs/timingdb/src/ingest.ts):
+Implemented in [apps/desktop/electron/timingdb/live-backfill.ts](../apps/desktop/electron/timingdb/live-backfill.ts), [apps/desktop/electron/timingdb/index.ts](../apps/desktop/electron/timingdb/index.ts), and [libs/timingdb/src/ingest.ts](../libs/timingdb/src/ingest.ts):
 
 - **Configuration:** `OMFV_REPLAY_URL` (or `OMFV_LIVE_SERVER_URL`), falling back to `replayUrl` / `liveServerUrl` in settings, and finally `DEFAULT_REPLAY_URL` (`https://replay.oh-my-f1-viewer.yueyao.run`). Setting any of those to `""` / `"off"` (or `false` / `null` in settings) disables backfill with zero requests.
 - **Non-blocking live startup:** `beginLive` starts immediately from F1's direct SignalR feed and emits `data:status` (`ready`) without waiting on HTTP. Charts and live playback work immediately even if the backfill host is slow, offline, or returns 404.

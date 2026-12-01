@@ -8,11 +8,11 @@ Protection comes in layers, from the data up. Each one assumes the layer above i
 
 | Layer | What it stops | Where |
 | --- | --- | --- |
-| Data as of the playhead | Charts and queries seeing the future | `electron/timingdb/store.ts`, `src/data/sessionData.ts` |
+| Data as of the playhead | Charts and queries seeing the future | `electron/timingdb/store.ts`, `src/data/session-data.ts` |
 | What the agent is given | Spoilers arriving unasked in the agent's input | `src/agent/bridge.ts`, `src/agent/tools.ts` |
-| The spoiler check | The agent reading ahead or seeking forward unapproved | `src/agent/spoilerGate.ts`, `src/shell/lookAhead.ts` |
-| Forgetting read-ahead turns | An approved read leaking into later turns | `electron/agent/extensions/forgetReadAhead.ts` |
-| The system prompt | The agent saying what it knows from memory | `shared/viewPrompt.ts` |
+| The spoiler check | The agent reading ahead or seeking forward unapproved | `src/agent/spoiler-gate.ts`, `src/shell/look-ahead.ts` |
+| Forgetting read-ahead turns | An approved read leaking into later turns | `electron/agent/extensions/forget-read-ahead.ts` |
+| The system prompt | The agent saying what it knows from memory | `shared/view-prompt.ts` |
 
 ## Data as of the playhead
 
@@ -87,7 +87,7 @@ and can come out in a later turn or a compaction summary, long after an "Allow o
 Within the turn the agent can answer from what it read, because the viewer agreed to the peek. Once the turn is over, the history holds what the viewer asked
 and what the agent said to them, which the viewer already knows.
 
-How it works, in `electron/agent/extensions/forgetReadAhead.ts`:
+How it works, in `electron/agent/extensions/forget-read-ahead.ts`:
 
 - **Marking.** A tool that reads past the playhead says so with `pastPlayhead` on its exposure in `src/agent/tools.ts`, and the agent notes the call of each successful
   result that carries it, for as long as the turn lasts. The mark means "read past the playhead", not "the viewer was asked", so live-edge reads count too.
@@ -113,7 +113,7 @@ If the agent needs the data again, it queries again. Under "Allow once" that ask
 
 ## The system prompt
 
-The viewing prompt, `VIEW_PROMPT` in `shared/viewPrompt.ts`, covers what code can't:
+The viewing prompt, `VIEW_PROMPT` in `shared/view-prompt.ts`, covers what code can't:
 
 - Never reveal results from memory, or from anything not approved to read.
 - With approval, the agent may answer from what that read returned. It's allowed to, not required to: "Jumped to lap 30." is still a fine answer.
@@ -141,8 +141,8 @@ session or see a chart.
 ## How it's checked
 
 - `electron/timingdb/store.test.ts`: reads are limited to the playhead and direct table reads are refused.
-- `src/agent/tools.test.ts` and `src/shell/lookAhead.test.ts`: the gate and the check.
-- `electron/agent/extensions/forgetReadAhead.test.ts` and `electron/agent/agent.test.ts`: collapsing, in the request and in compaction.
+- `src/agent/tools.test.ts` and `src/shell/look-ahead.test.ts`: the gate and the check.
+- `electron/agent/extensions/forget-read-ahead.test.ts` and `electron/agent/agent.test.ts`: collapsing, in the request and in compaction.
 - `scripts/seek-check.mjs`: the check in the real palette with the real model, including later turns sent after a read-ahead turn is cut down.
 
 Compaction has only run against a fake model. See [STATUS.md](../logs/STATUS.md).

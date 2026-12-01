@@ -53,7 +53,7 @@ async function askAgent() {
   for (const c of turn.calls) log(`  tool: ${c}`);
   log(`  reply: ${turn.reply}`);
   const keys = await page.locator('[data-testid=suggestion]').evaluateAll((els) => els.map((el) => el.dataset.key));
-  const wanted = ['onboard:P1', 'onboard:P2', 'car_telemetry:P1'];
+  const wanted = ['onboard:P1', 'onboard:P2', 'car-telemetry:P1'];
   check('the agent suggests the P1 and P2 onboards and P1 telemetry', wanted.every((k) => keys.includes(k)), keys.join(', '));
   // The previews play before anything is added.
   await page.waitForTimeout(6000);
@@ -115,7 +115,7 @@ try {
       items: [
         { type: 'video', props: { driver: 'P1' } },
         { type: 'video', props: { driver: 'P2' } },
-        { type: 'car_telemetry', props: { driver: 'P1' } },
+        { type: 'car-telemetry', props: { driver: 'P1' } },
       ],
     });
   });
@@ -131,7 +131,7 @@ try {
   check('the P2 onboard is titled with the place and its car', title(p2) === `P2 ${s.codes[1]}`, title(p2));
   check('the telemetry is titled with the place and its car', title(telemetry) === `Telemetry P1 ${s.codes[0]}`, title(telemetry));
   const keys = [p1, p2, telemetry].map((id) => s.tiles.find((t) => t.id === id)?.key);
-  check('the keys name the places', keys.join(' ') === 'onboard:P1 onboard:P2 car_telemetry:P1', keys.join(' '));
+  check('the keys name the places', keys.join(' ') === 'onboard:P1 onboard:P2 car-telemetry:P1', keys.join(' '));
   const group = (id) => s.tiles.find((t) => t.id === id)?.group;
   check("P1's onboard and telemetry are one group, apart from P2's", group(p1) === 'driver-P1' && group(telemetry) === 'driver-P1' && group(p2) !== 'driver-P1', JSON.stringify(s.tiles));
   check('every tile draws', [p1, p2, telemetry].every((id) => s.health.find((h) => h.scope === id)?.state === 'drawn'), JSON.stringify(s.health));

@@ -130,7 +130,7 @@ async function shoot(name, items, squeeze) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height, find]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'pit_windows');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'pit-windows');
       const el = eval(find).closest('.view-frame');
       const cw = el.clientWidth / t.w;
       const chh = (el.clientHeight + 25) / t.h;
@@ -143,16 +143,16 @@ async function shoot(name, items, squeeze) {
   console.log(`${name}: ${JSON.stringify(await measure())} -> ${file}`);
 }
 
-const windows = { type: 'pit_windows', props: {} };
+const windows = { type: 'pit-windows', props: {} };
 // Its lifted rows are the props' drivers, here the cars whose onboards sit beside it.
-const lifted = { type: 'pit_windows', props: { drivers: [44, 1] } };
+const lifted = { type: 'pit-windows', props: { drivers: [44, 1] } };
 const onboard = (n) => opened.feeds.find((f) => f.kind === 'onboard' && f.number === n);
 const watched = [44, 1].map(onboard).filter(Boolean).map((f) => ({ type: 'video', props: { feed: f.id } }));
 console.log(`onboards on screen: ${watched.map((w) => w.props.feed).join(', ') || 'none found'}`);
 
 await shoot('1-beside-video', [windows]);
 await shoot('2-with-onboards', [lifted, ...watched]);
-await shoot('3-with-tower', [windows, { type: 'timing_tower', props: {} }]);
+await shoot('3-with-tower', [windows, { type: 'timing-tower', props: {} }]);
 // Below its least size.
 await shoot('4-squeezed', [lifted, ...watched], [260, 280]);
 

@@ -14,13 +14,13 @@
       "types": "./dist/archive.d.ts",
       "default": "./dist/archive.js"
     },
-    "./circuitDerive": {
-      "types": "./dist/circuitDerive.d.ts",
-      "default": "./dist/circuitDerive.js"
+    "./circuit-derive": {
+      "types": "./dist/circuit-derive.d.ts",
+      "default": "./dist/circuit-derive.js"
     },
-    "./feedTime": {
-      "types": "./dist/feedTime.d.ts",
-      "default": "./dist/feedTime.js"
+    "./feed-time": {
+      "types": "./dist/feed-time.d.ts",
+      "default": "./dist/feed-time.js"
     },
     "./ingest": {
       "types": "./dist/ingest.d.ts",

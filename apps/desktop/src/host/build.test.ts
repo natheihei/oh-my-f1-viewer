@@ -7,8 +7,8 @@ vi.mock('gridstack', () => ({ GridStack: {} }));
 
 const { buildOps, useBuild } = await import('./build');
 const { componentOps, defineComponent } = await import('./components');
-const { layoutOps } = await import('./layoutOps');
-const { previewScope, tileLookAhead, useTileLookAhead } = await import('./lookAhead');
+const { layoutOps } = await import('./layout-ops');
+const { previewScope, tileLookAhead, useTileLookAhead } = await import('./look-ahead');
 const { clearSuggestions, suggestionOps, useSuggestions } = await import('./suggestions');
 const { layout, useLayout } = await import('../layout/store');
 const { allTiles } = await import('../layout/model');

@@ -63,7 +63,7 @@ white. It doesn't dim the others, and the spotlight still dims it when another t
 first, which looked nothing like the spotlight.)
 
 The tag's count is the number of mods that differ. The agent's file writes show as lines in the palette's history ("wrote
-lap_stepper/main.tsx · loaded", or "· didn't load"), without version numbers.
+lap-stepper/main.tsx · loaded", or "· didn't load"), without version numbers.
 
 The comparison follows the folder, not the agent: a file saved by hand during a build counts and shows the same way. The outlines and
 marks go when the build ends.
@@ -172,7 +172,7 @@ the open session at the playhead, like any tile, so there are no fixtures.
 
 A draft's preview in the strip is wider than a suggestion's, and the mouse inside it belongs to the component. Every preview takes
 its shape from the component's `size.aspect`: the card's width is fixed and its height follows, between 98 and 179 pixels for a draft, which is
-260 wide, and 78 and 137 for a suggestion, which is 182 wide (`src/shell/stripShape.ts`). The build agent is told to declare `size` on what it builds, to draw no
+260 wide, and 78 and 137 for a suggestion, which is 182 wide (`src/shell/strip-shape.ts`). The build agent is told to declare `size` on what it builds, to draw no
 heading of its own, and to keep what matters most visible in a small tile. A component can still outgrow its tile. Its name underneath is
 what adds it, by a click or Enter, or drags it onto the grid.
 
@@ -200,7 +200,7 @@ instructions, and a separate session keeps what the build read out of the viewin
 
 - **It starts without the viewing conversation.** It gets the usual app state: the session, the playhead and what's on screen, and with
   it what the build has changed so far and every mod there is. That's enough for "make the chart I'm looking at show 12 laps".
-- **Its instructions are its own**, `shared/buildPrompt.ts`: how to work, and the mod guide in `shared/modGuide.ts`, which is what a
+- **Its instructions are its own**, `shared/build-prompt.ts`: how to work, and the mod guide in `shared/mod-guide.ts`, which is what a
   mod is, a complete example, the host in brief and the rules for a component. [COMPONENTS.md](COMPONENTS.md) is where those rules are decided.
   The chart and table lists follow them, as for the viewing agent, with each component marked `(installed)` or `(local)`. The event
   list doesn't: it can't find or open a session.
@@ -217,7 +217,7 @@ instructions, and a separate session keeps what the build read out of the viewin
 
   They refuse the app's own files (`.types`, `mod.error`, `mod.log`) and anything that isn't in a mod's folder. A write under
   `.installed` says it's an installed component's source, and to fork it.
-  All of them are the app's own (`electron/agent/extensions/modFiles.ts`), written over `fs` alone, with the descriptions, parameters and result texts pi's tools of those names had. Every path is resolved the way
+  All of them are the app's own (`electron/agent/extensions/mod-files.ts`), written over `fs` alone, with the descriptions, parameters and result texts pi's tools of those names had. Every path is resolved the way
   pi resolved it (a leading `@` stripped, `~` expanded) and then checked against the mods folder, so a refusal names the path really
   meant. `read` returns any file as text: a picture of a component comes from `look_at`. `edit` matches as pi's does:
   exactly first, then with quotes, dashes and trailing spaces made plain, keeping each line's ending and a BOM. Each piece must
@@ -237,7 +237,7 @@ instructions, and a separate session keeps what the build read out of the viewin
   - **A save's result** adds the saved mod's own places that aren't drawing: "pace loaded. Draft pace in the strip: needs driver. Call
     suggest_tiles with it and its props, or ask the user whose."
   - **Before a turn ends**, the app looks at every tile and draft. If something isn't drawing, the agent is told and goes on, so it's
-    fixed in the turn that caused it. This is pi's `agent_before_settle`, in `electron/agent/extensions/renderCheck.ts`. It's told only
+    fixed in the turn that caused it. This is pi's `agent_before_settle`, in `electron/agent/extensions/render-check.ts`. It's told only
     of problems it hasn't been told of, and at most twice for one message: some it can't fix alone, such as a draft that needs a driver
     the viewer hasn't named, and then it has to ask.
   - **The next message's `app_state`** has a "not drawing" line for anything that stopped between turns, such as a render error at a lap
@@ -246,7 +246,7 @@ instructions, and a separate session keeps what the build read out of the viewin
   "Drawn" only means it didn't throw. Whether it looks right still takes `look_at`.
 - **It gets more rounds.** A build turn may take 60 rounds of tool calls, where a viewing turn stops at 10. Being sent on to fix
   something counts toward them.
-- **On exit, the viewing agent gets one line**, such as "Built lap_stepper, edited lap_form." The app writes it from the folder
+- **On exit, the viewing agent gets one line**, such as "Built lap-stepper, edited lap-form." The app writes it from the folder
   comparison. The model doesn't, so the line can't carry anything the build read. It arrives in the `app_state` of the viewer's next
   message, once. Undo all sends nothing.
 - **Each build is stored** as its own `<time>_build.sqlite` in `<userData>/conversations`, beside the picking and viewing conversations'
@@ -399,18 +399,18 @@ and `/build` itself (`src/shell/commands.test.ts`).
 | The snapshot: taking it, restoring it and what differs | `electron/mods/snapshot.ts` |
 | Begin, Save, Undo all, the check on start, and waiting for a save to load | `electron/mods/index.ts` |
 | The build conversation beside the viewing one | `electron/agent/agent.ts` |
-| The build agent's file tools | `electron/agent/extensions/modFiles.ts` |
-| Its instructions | `shared/buildPrompt.ts`, `shared/modGuide.ts` |
-| What isn't drawing, and how it's said to the agent | `src/host/health.ts`, `shared/health.ts`, `electron/agent/extensions/renderCheck.ts` |
+| The build agent's file tools | `electron/agent/extensions/mod-files.ts` |
+| Its instructions | `shared/build-prompt.ts`, `shared/mod-guide.ts` |
+| What isn't drawing, and how it's said to the agent | `src/host/health.ts`, `shared/health.ts`, `electron/agent/extensions/render-check.ts` |
 | Its viewing tools, without the gate | `src/agent/tools.ts` |
 | Which agent a message goes to, and the line for the viewing agent | `src/agent/bridge.ts` |
 | The picture of a draft | `pictureOf` in `electron/ipc.ts` |
 | Build state in the host: `live.build` and `host.build` | `src/host/build.ts`, `src/data/build.ts` |
-| Drafts in the strip | `src/host/suggestions.ts`, `src/shell/SuggestionStrip.tsx` |
-| `asOf: 'session'` | `src/host/useSql.ts` |
+| Drafts in the strip | `src/host/suggestions.ts`, `src/shell/suggestion-strip.tsx` |
+| `asOf: 'session'` | `src/host/use-sql.ts` |
 | `looksAhead` | `src/host/components.ts` |
-| Approval per tile | `src/host/lookAhead.ts` |
-| The warning, the outline and the title's "looks ahead" | `src/host/Grid.tsx`, `src/layout/Stage.tsx`, `src/layout/GridSurface.tsx` |
-| `/build` and its warning text | `src/shell/commands.ts`, `src/shell/CommandPalette.tsx` |
-| Entering, leaving and the offer to go back | `src/shell/buildMode.ts` |
-| The tag, Undo all and Save | `src/shell/CommandPalette.tsx` |
+| Approval per tile | `src/host/look-ahead.ts` |
+| The warning, the outline and the title's "looks ahead" | `src/host/grid.tsx`, `src/layout/stage.tsx`, `src/layout/grid-surface.tsx` |
+| `/build` and its warning text | `src/shell/commands.ts`, `src/shell/command-palette.tsx` |
+| Entering, leaving and the offer to go back | `src/shell/build-mode.ts` |
+| The tag, Undo all and Save | `src/shell/command-palette.tsx` |

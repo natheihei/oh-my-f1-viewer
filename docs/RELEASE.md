@@ -29,7 +29,7 @@ Or **Actions → Release app → Run workflow**. It refuses a commit that isn't 
 
 `dry_run` stops after the builds and keeps the files as the run's artifacts, with no tag and no release. `notes` is Markdown put
 before the generated notes, for what a release needs done by hand. A pull request that changes the packaging
-(`electron-builder.yml`, `build/`, `electron/appFiles.ts`, `electron/updates.ts`, `scripts/packaged-check.mjs`,
+(`electron-builder.yml`, `build/`, `electron/app-files.ts`, `electron/updates.ts`, `scripts/packaged-check.mjs`,
 `package.json`, the lock file or the workflow) builds every platform the same way, also without releasing.
 
 electron-builder needs a semver version, so a release's package version is `20261119.1.0`. `shared/release.ts` turns it back into
@@ -225,9 +225,9 @@ gh secret delete MAC_CERT_PASSWORD
   launcher entry and the macOS dock say "OMFV".
 - **`app.asar`.** The app's code, `dist/` and `dist-electron/`, is packed into `resources/app.asar`, with the dependencies.
 - **The build agent's files** sit beside it: `resources/dist-types` and `resources/components`. The mods code copies them into the mods
-  folder on every start. `electron/appFiles.ts` says where they are, packaged or not.
+  folder on every start. `electron/app-files.ts` says where they are, packaged or not.
 - **esbuild** compiles mods by spawning its binary, which can't run from inside `app.asar`. It's unpacked into `app.asar.unpacked`, and
-  `electron/appFiles.ts` sets `ESBUILD_BINARY_PATH` to it before anything loads esbuild: `bin/esbuild` in its package, or
+  `electron/app-files.ts` sets `ESBUILD_BINARY_PATH` to it before anything loads esbuild: `bin/esbuild` in its package, or
   `esbuild.exe` on Windows. `main.ts` imports it first for that reason.
 - **The developer switches are off** (`electron/vendor/f1ov/devFlags.js`): `ELECTRON_START_URL` and the rest only work unpackaged.
 - **Electron is castLabs' build** from `node_modules/electron/dist` (`electronDist`), so each platform is packaged on its own runner.

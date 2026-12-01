@@ -131,7 +131,7 @@ async function shoot(name, items, squeeze) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height, find]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'race_status');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'race-status');
       const el = eval(find).closest('.view-frame');
       const cw = el.clientWidth / t.w;
       const chh = (el.clientHeight + 25) / t.h;
@@ -144,7 +144,7 @@ async function shoot(name, items, squeeze) {
   console.log(`${name}: ${JSON.stringify(await measure())} -> ${file}`);
 }
 
-const board = { type: 'race_status', props: {} };
+const board = { type: 'race-status', props: {} };
 let k = 0;
 for (const event of ['unhandledRejection', 'uncaughtException'])
   process.on(event, async (e) => {
@@ -156,7 +156,7 @@ for (const pattern of patterns) {
   console.log(`at ${JSON.stringify(at)}`);
   if (at.error) continue;
   const tag = `${++k}-${raceName || 'race'}-lap${at.lap}`;
-  await shoot(`${tag}-with-log`, [board, { type: 'race_control', props: {} }, { type: 'timing_tower', props: {} }]);
+  await shoot(`${tag}-with-log`, [board, { type: 'race-control', props: {} }, { type: 'timing-tower', props: {} }]);
   await shoot(`${tag}-beside-video`, [board]);
 }
 // At its least size, and below it.

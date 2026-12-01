@@ -1,6 +1,6 @@
 /** What charts share, and what components share: "omfv/kit". See docs/ARCHITECTURE.md, "Charts". */
-export { ChartCanvas, COMPACT_BELOW, compactSmall, type Box, type Draw, type Extent, type Pointer } from './ChartCanvas';
-export { ChartFrame } from './ChartFrame';
+export { ChartCanvas, COMPACT_BELOW, compactSmall, type Box, type Draw, type Extent, type Pointer } from './chart-canvas';
+export { ChartFrame } from './chart-frame';
 export { codeOf, useDriverStyles } from '../host';
 export * from './codes';
 export { colors, DASH, tyreColour } from './colors';
@@ -15,5 +15,5 @@ export * from './track';
 export * from './values';
 // Models more than one built-in component shares: the running order and fights, race control's messages, and a pit stop played out.
 export * from './fights';
-export * from './pitWindow';
-export * from './raceControl';
+export * from './pit-window';
+export * from './race-control';

@@ -27,7 +27,7 @@ await page.evaluate(async () => {
     import('/src/host/index.ts'),
     import('/src/data/session.ts'),
     import('/src/shell/palette.ts'),
-    import('/src/shell/lookAhead.ts'),
+    import('/src/shell/look-ahead.ts'),
   ]);
   const channel = (id, kind, label) => ({ id, contentId: 1, channelId: Number(id.split(':')[1]), kind, label, title: label });
   useSession.setState({

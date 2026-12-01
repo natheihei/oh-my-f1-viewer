@@ -156,7 +156,7 @@ async function shoot(name, items, squeeze, alone = false) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'track_map');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'track-map');
       // The only chart on screen here.
       const el = document.querySelector('.chart-canvas').closest('.view-frame');
       const cw = el.clientWidth / t.w;
@@ -186,10 +186,10 @@ const dotOf = (driver) =>
 /** The track tile's key, which a click must leave as it is. */
 const trackKey = () => page.evaluate(async () => {
   const { read, tilesOf } = await import('/src/host/index.ts');
-  return tilesOf(read().layout).find((t) => t.component.type === 'track_map')?.component.key;
+  return tilesOf(read().layout).find((t) => t.component.type === 'track-map')?.component.key;
 });
 
-const all = { type: 'track_map', props: {} };
+const all = { type: 'track-map', props: {} };
 console.log(`pack, lap ${JSON.stringify(await seekToMs(moments.pack))}`);
 await shoot('1-pack', [all]);
 console.log(`stops, lap ${JSON.stringify(await seekToMs(moments.stops))}`);
@@ -197,7 +197,7 @@ await shoot('2-stops', [all]);
 // The pit lane the map draws: whose stop, how many positions, and how far off the line it runs at most and at its ends, in metres.
 console.log(`lane: ${JSON.stringify(await page.evaluate(async () => {
   const { host, read } = await import('/src/host/index.ts');
-  const { STOP_SQL, LANE_SQL, lanePath } = await import('/src/components/track_map/main.tsx');
+  const { STOP_SQL, LANE_SQL, lanePath } = await import('/src/components/track-map/main.tsx');
   const [stop] = (await host.data.sql({ sql: STOP_SQL })).rows;
   if (!stop) return null;
   const { rows } = await host.data.sql({ sql: LANE_SQL, params: [stop.driver_number, stop.date, stop.lane_duration * 1000] });
@@ -210,7 +210,7 @@ const { rows: order } = await page.evaluate(async () => {
   return host.data.sql({ sql: 'SELECT driver_number, position, MAX(date) FROM position GROUP BY driver_number ORDER BY position' });
 });
 const [first, second, third] = order.map((r) => r.driver_number);
-await shoot('3-pinned', [{ type: 'track_map', props: { drivers: [first, second] } }]);
+await shoot('3-pinned', [{ type: 'track-map', props: { drivers: [first, second] } }]);
 // The name under the pointer, then a click that chooses that car, and another that drops it.
 const dot = await dotOf(third);
 await page.mouse.move(dot.x, dot.y);
@@ -237,4 +237,4 @@ await shoot('6-fit', [all], null, true);
 await shoot('7-least', [all], [360, 260]);
 await shoot('8-squeezed', [all], [300, 200]);
 // A click changes the map's own state, not the tile: its key stays the one it was added with.
-await done(added === `track_map:${first}-${second}` && dropped === added ? 0 : 1);
+await done(added === `track-map:${first}-${second}` && dropped === added ? 0 : 1);

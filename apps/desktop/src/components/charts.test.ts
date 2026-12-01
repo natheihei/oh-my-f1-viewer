@@ -4,21 +4,21 @@ import { describe, expect, it, vi } from 'vitest';
 vi.mock('shaka-player/dist/shaka-player.compiled-es2021', () => ({ default: {} }));
 vi.mock('gridstack', () => ({ GridStack: {} }));
 
-const { gapDomain, gapModel, isSigned, layoutMarks } = await import('./gap_evolution/main');
-const { tyreModel, tyreExtent } = await import('./tyre_strategy/main');
-const { towerModel, towerExtent } = await import('./timing_tower/main');
-const { degModel, degExtent, shadeOf } = await import('./tyre_deg/main');
-const { pitWindowExtent, LEAST: PIT_WINDOW_LEAST } = await import('./pit_window/main');
-const { pitWindowsModel, lossNow } = await import('./pit_windows/main');
-const { sectorTable, sectorTableMessage } = await import('./sector_table/main');
-const { messagesModel, markOf, lineText } = await import('./race_control/main');
+const { gapDomain, gapModel, isSigned, layoutMarks } = await import('./gap-evolution/main');
+const { tyreModel, tyreExtent } = await import('./tyre-strategy/main');
+const { towerModel, towerExtent } = await import('./timing-tower/main');
+const { degModel, degExtent, shadeOf } = await import('./tyre-deg/main');
+const { pitWindowExtent, LEAST: PIT_WINDOW_LEAST } = await import('./pit-window/main');
+const { pitWindowsModel, lossNow } = await import('./pit-windows/main');
+const { sectorTable, sectorTableMessage } = await import('./sector-table/main');
+const { messagesModel, markOf, lineText } = await import('./race-control/main');
 const { CLEAR_AIR, pitWindowModel, sentenceCase, shorten, signalOf, stageLabel, standing, withCars } = await import('../kit');
-type Line = import('./race_control/main').Line;
-const { boardModel, drawBoard, KEEP_DECIDED } = await import('./race_status/main');
-const { trackModel, placeLabels, inLane, toggleDriver, pinnedOf, lanePath, dotAt } = await import('./track_map/main');
-const { telemetryModel, chaseOf, corners, traceSeconds } = await import('./car_telemetry/main');
-const { lapsOf, lapColumn, pastParams, pedalModel, pedalOf, throttleShade, lapDelta } = await import('./pedal_barcode/main');
-const { cornerSpeeds, ribbonModel, ribbonWidth, windowSeconds } = await import('./speed_ribbon/main');
+type Line = import('./race-control/main').Line;
+const { boardModel, drawBoard, KEEP_DECIDED } = await import('./race-status/main');
+const { trackModel, placeLabels, inLane, toggleDriver, pinnedOf, lanePath, dotAt } = await import('./track-map/main');
+const { telemetryModel, chaseOf, corners, traceSeconds } = await import('./car-telemetry/main');
+const { lapsOf, lapColumn, pastParams, pedalModel, pedalOf, throttleShade, lapDelta } = await import('./pedal-barcode/main');
+const { cornerSpeeds, ribbonModel, ribbonWidth, windowSeconds } = await import('./speed-ribbon/main');
 const { components } = await import('./registry');
 const { addTile, allTiles, autoLayout, EMPTY_LAYOUT, measure, minCells, setMain } = await import('../layout/model');
 type ComponentSpec = import('../layout/model').ComponentSpec;
@@ -28,7 +28,7 @@ const lap = (n: number, date: number): Record<string, unknown> => ({ kind: 'lap'
 const gap = (driver: number, date: number, value: unknown) => ({ kind: 'gap', n: driver, date, gap: value });
 const end = (driver: number, n: number, value: unknown, stint: number | null = 1) => ({ kind: 'end', n: driver, date: (n + 1) * 100, gap: value, lap: n, stint });
 
-describe('gap_evolution', () => {
+describe('gap-evolution', () => {
   it("sets each driver's tyre and last lap beside the gap", () => {
     const rows = [
       lap(10, 0),
@@ -230,7 +230,7 @@ const stint = (driver: number, n: number, start: number, end: number | null, com
   position,
 });
 
-describe('tyre_strategy', () => {
+describe('tyre-strategy', () => {
   it('makes one row per driver in the order given, with the last stint open and aged', () => {
     const m = tyreModel([
       stint(1, 1, 1, 16, 'MEDIUM', 0, 1),
@@ -261,7 +261,7 @@ describe('tyre_strategy', () => {
   });
 
   describe('extent', () => {
-    const tyres = components.find((c) => c.name === 'tyre_strategy')!;
+    const tyres = components.find((c) => c.name === 'tyre-strategy')!;
     const grid = (laps: number, total: number | null = 71) => ({
       ...tyreModel(Array.from({ length: 22 }, (_, i) => stint(i + 1, 1, 1, laps, 'SOFT', 0, i + 1))),
       styles: new Map(),
@@ -291,7 +291,7 @@ describe('tyre_strategy', () => {
   });
 });
 
-describe('timing_tower', () => {
+describe('timing-tower', () => {
   const row = (driver: number, position: number, gap: unknown, interval: unknown, more: Record<string, unknown> = {}) => ({
     driver_number: driver,
     position,
@@ -342,7 +342,7 @@ describe('timing_tower', () => {
   });
 
   describe('extent', () => {
-    const tower = components.find((c) => c.name === 'timing_tower')!;
+    const tower = components.find((c) => c.name === 'timing-tower')!;
     const grid = (gains: boolean) => ({ rows: towerModel(Array.from({ length: 22 }, (_, i) => row(i + 1, i + 1, i, 1))), gains, styles: new Map(), highlighted: new Set<number>(), within: 1 });
     const box = (width: number, height: number) => ({ width, height, compact: false });
 
@@ -390,7 +390,7 @@ const ls = (driver_number: number, lap_number: number, more: Record<string, unkn
   ...more,
 });
 
-describe('tyre_deg', () => {
+describe('tyre-deg', () => {
   const laps = (driver: number, times: Array<number | null>, more: Record<string, unknown> = {}) =>
     times.map((t, i) => ls(driver, i + 2, { lap_duration: t, tyre_age: i + 1, position: 1, ...more }));
 
@@ -447,7 +447,7 @@ describe('tyre_deg', () => {
   });
 });
 
-describe('pit_window', () => {
+describe('pit-window', () => {
   // A 90 s lap. The leader has finished laps 1 to 6 and is on lap 7; everyone else shows their lap in progress.
   const T0 = 1_000_000;
   const LAP = 90_000;
@@ -554,8 +554,8 @@ describe('pit_window', () => {
   });
 });
 
-describe('pit_windows', () => {
-  // The same field as pit_window's: a 90 s lap, the leader on lap 7.
+describe('pit-windows', () => {
+  // The same field as pit-window's: a 90 s lap, the leader on lap 7.
   const T0 = 1_000_000;
   const LAP = 90_000;
   const running = (driver: number, position: number, gap: unknown, more: Record<string, unknown> = {}) =>
@@ -623,7 +623,7 @@ const sec = (driver: number, lap: number, s: [number | null, number | null, numb
   ...more,
 });
 
-describe('sector_table', () => {
+describe('sector-table', () => {
   // Car 44 is 0.2s slower in S1 and 0.1s quicker in S2 than car 1 on every lap.
   const rows: Array<Record<string, unknown>> = [];
   for (let lap = 1; lap <= 14; lap++) {
@@ -681,7 +681,7 @@ describe('sector_table', () => {
   });
 });
 
-describe('race_control', () => {
+describe('race-control', () => {
   // Real messages from the 2026 São Paulo and Mexico City races.
   const rc = (lap: number, category: string, flag: string | null, message: string, more: Record<string, unknown> = {}) => ({
     lap_number: lap,
@@ -801,7 +801,7 @@ describe('race_control', () => {
   });
 });
 
-describe('race_status', () => {
+describe('race-status', () => {
   // Real messages from the 2026 São Paulo and Mexico City races.
   const rc = (lap: number, category: string, flag: string | null, message: string, more: Record<string, unknown> = {}) => ({
     lap_number: lap,
@@ -926,7 +926,7 @@ describe('race_status', () => {
   });
 });
 
-describe('track_map', () => {
+describe('track-map', () => {
   it("keeps each car's latest position, and leaves out the feed's (0, 0) placeholder", () => {
     const rows = [
       { driver_number: 44, x: 100, y: 200, date: 1000 },
@@ -1006,7 +1006,7 @@ describe('track_map', () => {
   });
 });
 
-describe('speed_ribbon', () => {
+describe('speed-ribbon', () => {
   const at = (date: number, x: number, y: number) => ({ date, x, y, speed: null, n_gear: null, throttle: null, brake: null });
   const car = (date: number, speed: number, brake = 0, throttle = 100, n_gear = 7) => ({ date, x: null, y: null, speed, n_gear, throttle, brake });
   const point = (x: number, speed: number | null, more: Record<string, unknown> = {}) => ({ x, y: x, speed, braking: false, lifting: false, ...more });
@@ -1049,7 +1049,7 @@ describe('speed_ribbon', () => {
   });
 });
 
-describe('car_telemetry', () => {
+describe('car-telemetry', () => {
   const sample = (date: number, more: Record<string, unknown> = {}) => ({ date, speed: 300, rpm: 11420, n_gear: 8, throttle: 100, brake: 0, drs: null, ...more });
 
   it('shows the latest sample, with the window before it as a trace broken at gaps', () => {
@@ -1101,7 +1101,7 @@ describe('car_telemetry', () => {
   });
 });
 
-describe('pedal_barcode', () => {
+describe('pedal-barcode', () => {
   const lapRow = (lap_number: number, date_start: number, lap_duration: number | null) => ({ driver_number: 1, lap_number, date_start, lap_duration });
   const sample = (date: number, throttle: number, brake: number) => ({ date, throttle, brake, x: null, y: null });
 
@@ -1215,46 +1215,46 @@ describe('pedal_barcode', () => {
 describe('the registry', () => {
   it('declares the charts the agent can suggest', () => {
     const byName = Object.fromEntries(components.map((c) => [c.name, c]));
-    expect(byName.gap_evolution.sessions).toEqual(['race', 'sprint']);
-    expect(byName.tyre_strategy.sessions).toEqual(['race', 'sprint']);
-    expect(byName.gap_evolution.spec({ driver_a: 44, driver_b: 1 })).toEqual({ key: 'gap_evolution:1-44', label: 'Gap', drivers: [44, 1] });
+    expect(byName['gap-evolution'].sessions).toEqual(['race', 'sprint']);
+    expect(byName['tyre-strategy'].sessions).toEqual(['race', 'sprint']);
+    expect(byName['gap-evolution'].spec({ driver_a: 44, driver_b: 1 })).toEqual({ key: 'gap-evolution:1-44', label: 'Gap', drivers: [44, 1] });
     // Which is a only sets the colours, so either way round is the same tile.
-    expect(byName.gap_evolution.spec({ driver_a: 1, driver_b: 44 }).key).toBe('gap_evolution:1-44');
-    expect(() => byName.gap_evolution.spec({ driver_a: 44, driver_b: 44 })).toThrow(/two different drivers/);
-    expect(byName.tyre_strategy.spec({})).toEqual({ key: 'tyre_strategy:all', label: 'Tyres' });
-    expect(byName.tyre_strategy.spec({ drivers_to_display: [44, 1] })).toEqual({ key: 'tyre_strategy:44-1', label: 'Tyres', drivers: [44, 1] });
-    expect(byName.tyre_strategy.spec({ drivers: [44] })).toEqual({ key: 'tyre_strategy:all:44', label: 'Tyres', drivers: [44] });
-    expect(byName.timing_tower.spec({})).toEqual({ key: 'timing_tower', label: 'Timing' });
-    expect(byName.timing_tower.spec({ drivers: [44, 1] })).toEqual({ key: 'timing_tower:44-1', label: 'Timing', drivers: [44, 1] });
-    expect(byName.tyre_deg.sessions).toEqual(['race', 'sprint']);
-    expect(byName.tyre_deg.spec({})).toEqual({ key: 'tyre_deg', label: 'Tyre deg' });
+    expect(byName['gap-evolution'].spec({ driver_a: 1, driver_b: 44 }).key).toBe('gap-evolution:1-44');
+    expect(() => byName['gap-evolution'].spec({ driver_a: 44, driver_b: 44 })).toThrow(/two different drivers/);
+    expect(byName['tyre-strategy'].spec({})).toEqual({ key: 'tyre-strategy:all', label: 'Tyres' });
+    expect(byName['tyre-strategy'].spec({ drivers_to_display: [44, 1] })).toEqual({ key: 'tyre-strategy:44-1', label: 'Tyres', drivers: [44, 1] });
+    expect(byName['tyre-strategy'].spec({ drivers: [44] })).toEqual({ key: 'tyre-strategy:all:44', label: 'Tyres', drivers: [44] });
+    expect(byName['timing-tower'].spec({})).toEqual({ key: 'timing-tower', label: 'Timing' });
+    expect(byName['timing-tower'].spec({ drivers: [44, 1] })).toEqual({ key: 'timing-tower:44-1', label: 'Timing', drivers: [44, 1] });
+    expect(byName['tyre-deg'].sessions).toEqual(['race', 'sprint']);
+    expect(byName['tyre-deg'].spec({})).toEqual({ key: 'tyre-deg', label: 'Tyre deg' });
     // Who is drawn and who is highlighted are both in the key, so two tiles that differ in either are two tiles.
-    expect(byName.tyre_deg.spec({ drivers_to_display: [44, 1], drivers: [44] }).key).toBe('tyre_deg:44-1:44');
-    expect(byName.tyre_deg.spec({ drivers_to_display: [44, 1] }).key).toBe('tyre_deg:44-1:none');
-    expect(byName.pit_window.sessions).toEqual(['race', 'sprint']);
-    expect(byName.pit_window.spec({ driver: 44 })).toEqual({ key: 'pit_window:44', label: 'Pit window', drivers: [44] });
-    expect(byName.pit_windows.spec({})).toEqual({ key: 'pit_windows', label: 'Pit windows' });
-    expect(byName.pit_windows.spec({ drivers: [44] })).toEqual({ key: 'pit_windows:all:44', label: 'Pit windows', drivers: [44] });
-    expect(byName.sector_table.spec({ driver_a: 44, driver_b: 1 })).toEqual({ key: 'sector_table:44-1', label: 'Sectors', drivers: [44, 1] });
+    expect(byName['tyre-deg'].spec({ drivers_to_display: [44, 1], drivers: [44] }).key).toBe('tyre-deg:44-1:44');
+    expect(byName['tyre-deg'].spec({ drivers_to_display: [44, 1] }).key).toBe('tyre-deg:44-1:none');
+    expect(byName['pit-window'].sessions).toEqual(['race', 'sprint']);
+    expect(byName['pit-window'].spec({ driver: 44 })).toEqual({ key: 'pit-window:44', label: 'Pit window', drivers: [44] });
+    expect(byName['pit-windows'].spec({})).toEqual({ key: 'pit-windows', label: 'Pit windows' });
+    expect(byName['pit-windows'].spec({ drivers: [44] })).toEqual({ key: 'pit-windows:all:44', label: 'Pit windows', drivers: [44] });
+    expect(byName['sector-table'].spec({ driver_a: 44, driver_b: 1 })).toEqual({ key: 'sector-table:44-1', label: 'Sectors', drivers: [44, 1] });
     // Here which is a matters: the differences are a's against b's.
-    expect(byName.sector_table.spec({ driver_a: 1, driver_b: 44 }).key).toBe('sector_table:1-44');
-    expect(byName.race_control.spec({})).toEqual({ key: 'race_control', label: 'Race control' });
-    expect(byName.race_status.spec({})).toEqual({ key: 'race_status', label: 'Race status' });
-    for (const name of ['track_map', 'car_telemetry', 'pedal_barcode', 'speed_ribbon']) {
+    expect(byName['sector-table'].spec({ driver_a: 1, driver_b: 44 }).key).toBe('sector-table:1-44');
+    expect(byName['race-control'].spec({})).toEqual({ key: 'race-control', label: 'Race control' });
+    expect(byName['race-status'].spec({})).toEqual({ key: 'race-status', label: 'Race status' });
+    for (const name of ['track-map', 'car-telemetry', 'pedal-barcode', 'speed-ribbon']) {
       expect(byName[name].replayOnly).toBeFalsy();
       expect(byName[name].needs).toEqual(['telemetry']);
     }
-    expect(byName.track_map.spec({})).toEqual({ key: 'track_map:all', label: 'Track' });
-    expect(byName.car_telemetry.spec({ driver: 44 })).toEqual({ key: 'car_telemetry:44', label: 'Telemetry', drivers: [44] });
-    expect(byName.pedal_barcode.spec({ driver: 44 })).toEqual({ key: 'pedal_barcode:44', label: 'Pedals', drivers: [44] });
-    expect(byName.speed_ribbon.spec({ driver: 44 })).toEqual({ key: 'speed_ribbon:44', label: 'Speed ribbon', drivers: [44] });
+    expect(byName['track-map'].spec({})).toEqual({ key: 'track-map:all', label: 'Track' });
+    expect(byName['car-telemetry'].spec({ driver: 44 })).toEqual({ key: 'car-telemetry:44', label: 'Telemetry', drivers: [44] });
+    expect(byName['pedal-barcode'].spec({ driver: 44 })).toEqual({ key: 'pedal-barcode:44', label: 'Pedals', drivers: [44] });
+    expect(byName['speed-ribbon'].spec({ driver: 44 })).toEqual({ key: 'speed-ribbon:44', label: 'Speed ribbon', drivers: [44] });
     for (const gone of ['race_trace', 'speed_trace', 'lap_time_compare', 'pit_stops', 'position_chart', 'tyre_degradation', 'battle_card', 'stint_pace', 'telemetry_live', 'field_pace']) expect(byName[gone]).toBeUndefined();
     expect(byName.battle.spec({})).toEqual({ key: 'battle', label: 'Battle' });
     expect(byName.chase.spec({ driver: 44 })).toEqual({ key: 'chase:44', label: 'Chase', drivers: [44] });
-    expect(byName.team_radio.spec({ drivers: [44, 1] })).toEqual({ key: 'team_radio:44-1', label: 'Team radio' });
+    expect(byName['team-radio'].spec({ drivers: [44, 1] })).toEqual({ key: 'team-radio:44-1', label: 'Team radio' });
     expect(components).toHaveLength(17);
-    // Every chart is for races only, to start with; video and team_radio work in any session.
-    const anySession = new Set(['video', 'team_radio']);
+    // Every chart is for races only, to start with; video and team-radio work in any session.
+    const anySession = new Set(['video', 'team-radio']);
     for (const c of components) expect(c.sessions).toEqual(anySession.has(c.name) ? undefined : ['race', 'sprint']);
   });
 });
@@ -1264,18 +1264,18 @@ describe('driver props', () => {
   const props = (name: string) => Object.keys(components.find((c) => c.name === name)!.args.properties ?? {}).sort();
 
   it('names each prop for what the agent fills in, and requires the drivers a chart is about', () => {
-    for (const name of ['car_telemetry', 'pit_window', 'speed_ribbon', 'pedal_barcode']) {
+    for (const name of ['car-telemetry', 'pit-window', 'speed-ribbon', 'pedal-barcode']) {
       expect(props(name), name).toEqual(['driver']);
       expect(required(name), name).toEqual(['driver']);
     }
-    for (const name of ['gap_evolution', 'sector_table']) {
+    for (const name of ['gap-evolution', 'sector-table']) {
       expect(props(name), name).toEqual(['driver_a', 'driver_b']);
       expect(required(name).sort(), name).toEqual(['driver_a', 'driver_b']);
     }
-    for (const name of ['track_map', 'timing_tower']) expect(props(name), name).toEqual(['drivers']);
-    for (const name of ['tyre_strategy', 'tyre_deg', 'pit_windows']) expect(props(name), name).toEqual(['drivers', 'drivers_to_display']);
-    for (const name of ['track_map', 'timing_tower', 'tyre_strategy', 'tyre_deg', 'pit_windows', 'race_control', 'race_status']) expect(required(name), name).toEqual([]);
-    expect(props('race_control')).toEqual([]);
+    for (const name of ['track-map', 'timing-tower']) expect(props(name), name).toEqual(['drivers']);
+    for (const name of ['tyre-strategy', 'tyre-deg', 'pit-windows']) expect(props(name), name).toEqual(['drivers', 'drivers_to_display']);
+    for (const name of ['track-map', 'timing-tower', 'tyre-strategy', 'tyre-deg', 'pit-windows', 'race-control', 'race-status']) expect(required(name), name).toEqual([]);
+    expect(props('race-control')).toEqual([]);
   });
 });
 
@@ -1317,21 +1317,21 @@ describe('sizes', () => {
 
   it('keeps them there in the arrangements a viewer builds', () => {
     const arrangements = [
-      ['video', 'timing_tower', 'gap_evolution'],
-      ['video', 'timing_tower', 'gap_evolution', 'tyre_strategy'],
-      ['video', 'gap_evolution', 'tyre_strategy', 'timing_tower'],
-      ['video', 'video', 'video', 'timing_tower', 'gap_evolution'],
-      ['video', 'timing_tower', 'gap_evolution', 'tyre_strategy', 'sector_table', 'tyre_deg'],
-      ['video', 'track_map', 'car_telemetry'],
-      ['video', 'car_telemetry', 'pedal_barcode'],
-      ['video', 'speed_ribbon', 'car_telemetry'],
-      ['video', 'video', 'speed_ribbon', 'timing_tower'],
-      ['video', 'race_control', 'pit_windows', 'race_status'],
-      ['video', 'pit_window', 'tyre_deg', 'sector_table'],
-      ['video', 'timing_tower', 'pit_windows'],
-      ['video', 'pit_windows', 'tyre_strategy', 'race_control'],
-      ['video', 'timing_tower', 'race_status', 'race_control'],
-      ['timing_tower', 'gap_evolution', 'sector_table'],
+      ['video', 'timing-tower', 'gap-evolution'],
+      ['video', 'timing-tower', 'gap-evolution', 'tyre-strategy'],
+      ['video', 'gap-evolution', 'tyre-strategy', 'timing-tower'],
+      ['video', 'video', 'video', 'timing-tower', 'gap-evolution'],
+      ['video', 'timing-tower', 'gap-evolution', 'tyre-strategy', 'sector-table', 'tyre-deg'],
+      ['video', 'track-map', 'car-telemetry'],
+      ['video', 'car-telemetry', 'pedal-barcode'],
+      ['video', 'speed-ribbon', 'car-telemetry'],
+      ['video', 'video', 'speed-ribbon', 'timing-tower'],
+      ['video', 'race-control', 'pit-windows', 'race-status'],
+      ['video', 'pit-window', 'tyre-deg', 'sector-table'],
+      ['video', 'timing-tower', 'pit-windows'],
+      ['video', 'pit-windows', 'tyre-strategy', 'race-control'],
+      ['video', 'timing-tower', 'race-status', 'race-control'],
+      ['timing-tower', 'gap-evolution', 'sector-table'],
     ];
     for (const names of arrangements) expect(short(arrange(names)), names.join(', ')).toEqual([]);
   });
@@ -1341,7 +1341,7 @@ describe('sizes', () => {
     let state = addTile(measure(EMPTY_LAYOUT, cell), specOf('video', 0));
     state = setMain(state, state.tiles[0].id);
     for (let n = 1; n <= 22; n += 1) state = addTile(state, specOf('video', n));
-    const charts = ['timing_tower', 'tyre_strategy', 'tyre_deg', 'pit_windows', 'pit_window', 'track_map', 'car_telemetry', 'pedal_barcode', 'speed_ribbon'];
+    const charts = ['timing-tower', 'tyre-strategy', 'tyre-deg', 'pit-windows', 'pit-window', 'track-map', 'car-telemetry', 'pedal-barcode', 'speed-ribbon'];
     for (const name of charts) state = addTile(state, specOf(name, 0));
     expect(state.tiles).toHaveLength(32);
     const taken = new Set<string>();
@@ -1359,9 +1359,9 @@ describe('sizes', () => {
   });
 
   it('gives the main place to the video, and the timing tower a place beside it', () => {
-    const state = arrange(['timing_tower', 'gap_evolution', 'video']);
+    const state = arrange(['timing-tower', 'gap-evolution', 'video']);
     const by = Object.fromEntries(allTiles(state).map((t) => [t.component.type, t]));
     expect(by.video).toMatchObject({ x: 0, y: 0 });
-    expect(by.timing_tower.x).toBeGreaterThanOrEqual(by.video.w);
+    expect(by['timing-tower'].x).toBeGreaterThanOrEqual(by.video.w);
   });
 });

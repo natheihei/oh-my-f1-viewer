@@ -40,18 +40,18 @@ const until = async (what, ok, ms = 30_000) => {
   throw new Error(`timed out: ${what}`);
 };
 
-const LAP_FORM = readFileSync(path.resolve('examples/mods/lap_form/main.tsx'), 'utf8');
-const form = path.join(userData, 'mods', 'lap_form');
+const LAP_FORM = readFileSync(path.resolve('examples/mods/lap-form/main.tsx'), 'utf8');
+const form = path.join(userData, 'mods', 'lap-form');
 mkdirSync(form, { recursive: true });
 writeFileSync(path.join(form, 'main.tsx'), LAP_FORM);
 
 const race = await openRace(page);
 log(`opened ${race.title}`);
-const modReady = () => page.evaluate(async () => (await import('/src/host/index.ts')).read().mods.find((m) => m.name === 'lap_form')?.state === 'ready');
-await until('lap_form loads', modReady);
+const modReady = () => page.evaluate(async () => (await import('/src/host/index.ts')).read().mods.find((m) => m.name === 'lap-form')?.state === 'ready');
+await until('lap-form loads', modReady);
 await page.evaluate(async () => {
   const { host } = await import('/src/host/index.ts');
-  host.layout.add({ items: [{ type: 'lap_form', props: {} }, { type: 'timing_tower', props: {} }] });
+  host.layout.add({ items: [{ type: 'lap-form', props: {} }, { type: 'timing-tower', props: {} }] });
   host.layout.autoLayout();
 });
 await page.waitForTimeout(3000);
@@ -84,12 +84,12 @@ await page.screenshot({ path: path.join(outDir, 'mark-01-before.png') });
 await typeInPalette(page, '/build');
 await until('build mode is on', () => page.evaluate(async () => (await import('/src/host/index.ts')).read().build.active));
 writeFileSync(path.join(form, 'main.tsx'), LAP_FORM.replace('const LAPS = 8;', 'const LAPS = 12;'));
-await until('lap_form is marked edited', async () => (await looks()).find((t) => t.type === 'lap_form')?.marked);
+await until('lap-form is marked edited', async () => (await looks()).find((t) => t.type === 'lap-form')?.marked);
 await page.waitForTimeout(1500);
 
 const edited = await looks();
-const lap = edited.find((t) => t.type === 'lap_form');
-const others = edited.filter((t) => t.type !== 'lap_form');
+const lap = edited.find((t) => t.type === 'lap-form');
+const others = edited.filter((t) => t.type !== 'lap-form');
 check('the edited tile says "edited"', lap.slot === 'edited', lap.slot);
 const YELLOW = 'rgb(255, 209, 46)';
 const WHITE = 'rgb(231, 231, 231)';
@@ -100,12 +100,12 @@ check('the other tiles stay unmarked and undimmed', others.every((t) => !t.marke
 await page.screenshot({ path: path.join(outDir, 'mark-02-edited.png') });
 
 // Pointing at another tile: it gets the same look, and the spotlight dims everything else, the edited tile too.
-const tower = others.find((t) => t.type === 'timing_tower');
+const tower = others.find((t) => t.type === 'timing-tower');
 await page.evaluate(async (id) => (await import('/src/host/index.ts')).host.layout.point({ tile: id }), tower.id);
 await page.waitForTimeout(800);
 const pointing = await looks();
 const pt = pointing.find((t) => t.id === tower.id);
-const lap2 = pointing.find((t) => t.type === 'lap_form');
+const lap2 = pointing.find((t) => t.type === 'lap-form');
 check('the pointed tile is framed and lit white', pt.pointed && pt.frame === `2px solid ${WHITE}` && pt.bar === WHITE, `${pt.frame} ${pt.bar}`);
 check('the edited tile is dimmed under the spotlight, still marked', lap2.dimmed && lap2.marked, JSON.stringify(lap2));
 await page.screenshot({ path: path.join(outDir, 'mark-03-pointed.png') });

@@ -17,14 +17,14 @@ const sync = {
   setMark: vi.fn(async (_ms: number | null) => {}),
   startVideoSec: vi.fn((): number | null => null),
 };
-vi.mock('../data/sessionData', async () => {
+vi.mock('../data/session-data', async () => {
   const { create } = await import('zustand');
   const useSync = create(() => ({ open: true, kind: 'replay', blocked: null, needed: true, mark: null as { kind: 'replay'; ms: number } | null, fallback: false }));
   return { sessionSync: () => sync, useSync };
 });
 
 const { syncOps, useSyncStrip } = await import('./sync');
-const { useSync } = await import('../data/sessionData');
+const { useSync } = await import('../data/session-data');
 
 describe('the sync strip', () => {
   beforeEach(() => {

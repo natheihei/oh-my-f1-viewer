@@ -132,7 +132,7 @@ async function shoot(name, items, squeeze) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'car_telemetry');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'car-telemetry');
       // The only chart on screen here.
       const el = document.querySelector('.chart-canvas').closest('.view-frame');
       const cw = el.clientWidth / t.w;
@@ -146,7 +146,7 @@ async function shoot(name, items, squeeze) {
   console.log(`${name}: ${JSON.stringify(await measure())} -> ${file}`);
 }
 
-const telemetry = { type: 'car_telemetry', props: { driver: CAR } };
+const telemetry = { type: 'car-telemetry', props: { driver: CAR } };
 const feed = opened.feeds.find((f) => f.kind === 'onboard' && f.number === CAR);
 const onboard = feed ? [{ type: 'video', props: { feed: feed.id } }] : [];
 console.log(`onboard: ${feed?.id ?? 'none found'}`);
@@ -156,7 +156,7 @@ for (const [i, m] of moments.entries()) {
   await shoot(`${m.name}-1-alone`, [telemetry]);
   await shoot(`${m.name}-2-under-onboard`, [...onboard, telemetry]);
   if (i > 0) continue;
-  await shoot(`${m.name}-3-crowded`, [...onboard, telemetry, { type: 'timing_tower', props: {} }, { type: 'track_map', props: {} }]);
+  await shoot(`${m.name}-3-crowded`, [...onboard, telemetry, { type: 'timing-tower', props: {} }, { type: 'track-map', props: {} }]);
   await shoot(`${m.name}-4-least`, [...onboard, telemetry], [300, 150]);
   await shoot(`${m.name}-5-squeezed`, [...onboard, telemetry], [220, 110]);
 }

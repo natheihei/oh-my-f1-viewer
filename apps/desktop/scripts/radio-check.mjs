@@ -1,4 +1,4 @@
-// Checks team radio in the real app over a real replay race, with the volume at 0: a team_radio tile listening
+// Checks team radio in the real app over a real replay race, with the volume at 0: a team-radio tile listening
 // to the front of the field, the limit on listened drivers, its switches, the chip and slider for the main sound under radio, a message being detected and stored in
 // radio_utterances, playing it again, the same message keeping its row when the stretch is played a second
 // time, and the row staying hidden before its time. Prints what it finds and saves a screenshot of each step.
@@ -61,7 +61,7 @@ try {
         .feeds.filter((f) => f.kind === 'onboard' && f.number != null)
         .slice(0, MAX_LISTENED_DRIVERS + 1)
         .map((f) => f.number);
-      host.layout.add({ items: [{ type: 'team_radio', props: { drivers } }] });
+      host.layout.add({ items: [{ type: 'team-radio', props: { drivers } }] });
       return { drivers, cap: MAX_LISTENED_DRIVERS };
     },
     { time: Math.max(0, (race.start ?? 600) - BEFORE) },

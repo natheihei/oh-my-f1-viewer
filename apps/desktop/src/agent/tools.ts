@@ -17,8 +17,8 @@ import Type, { type Static, type TObject } from 'typebox';
 import type { AgentMode, AgentToolDefinition, Channel } from '../../shared/api';
 import { FIRST_SEASON, fitting, host, isDriverList, isDriverProp, MAX_PLACE, misfit, read, specOf, tilesOf, type AudioChannelView, type ComponentInfo, type Op, type Place } from '../host';
 import { driversOf, normalize, resolveChannel, resolveDriver, resolvePlace } from './matching';
-import { OPEN_WAIT_MS, requireData, settleData } from './dataWait';
-import { spoilerGate, type SpoilerRequest } from './spoilerGate';
+import { OPEN_WAIT_MS, requireData, settleData } from './data-wait';
+import { spoilerGate, type SpoilerRequest } from './spoiler-gate';
 import { formatClock } from '../../shared/clock';
 import { rosterOf } from '@omfv/contracts/session';
 
@@ -86,7 +86,7 @@ const sessionOpen = (): void => {
 };
 
 /**
- * The data has to be ready, and a call made while it loads waits for it: see dataWait.ts. Reading the whole
+ * The data has to be ready, and a call made while it loads waits for it: see data-wait.ts. Reading the whole
  * session, `asOf: "session"`, only needs it to be there: it doesn't depend on the frame on screen.
  */
 const dataReady = (args?: object): Promise<void> => requireData((args as { asOf?: unknown } | undefined)?.asOf === 'session');

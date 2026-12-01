@@ -57,8 +57,8 @@ try {
   if (drivers.length < 2) throw new Error(`No two drivers with an onboard: ${JSON.stringify(await page.evaluate(() => window.read().feeds.slice(0, 3)))}`);
   const batch = ({ n, feed }) => [
     { type: 'video', props: { feed } },
-    { type: 'car_telemetry', props: { driver: n } },
-    { type: 'pedal_barcode', props: { driver: n } },
+    { type: 'car-telemetry', props: { driver: n } },
+    { type: 'pedal-barcode', props: { driver: n } },
   ];
   // Two offers in one turn: two batches.
   const keys = await page.evaluate(
@@ -107,7 +107,7 @@ try {
   // The same way round, in line: each tile is one step from the other driver's tile of its kind, the same step for all three.
   const alike = () => {
     const of = (group, type) => s.tiles.find((t) => t.group === group && t.type === type).rect;
-    const steps = ['video', 'car_telemetry', 'pedal_barcode'].map((type) => {
+    const steps = ['video', 'car-telemetry', 'pedal-barcode'].map((type) => {
       const [a, b] = names.map((g) => of(g, type));
       return { step: `${Math.sign(b[0] - a[0])},${Math.sign(b[1] - a[1])}`, sized: Math.abs(a[2] - b[2]) <= 1 && Math.abs(a[3] - b[3]) <= 1 };
     });
@@ -120,7 +120,7 @@ try {
   // A later batch about no one driver: its two charts stay together.
   const later = await page.evaluate(() => {
     window.host.suggestions.newTurn();
-    window.host.suggestions.offer({ items: [{ type: 'tyre_strategy', props: {} }, { type: 'race_control', props: {} }] });
+    window.host.suggestions.offer({ items: [{ type: 'tyre-strategy', props: {} }, { type: 'race-control', props: {} }] });
     return window.read().suggestions.items.map((i) => i.key);
   });
   await settle();

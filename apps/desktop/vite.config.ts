@@ -47,7 +47,7 @@ export default defineConfig({
   },
   server: { host: '127.0.0.1', port: 5173, strictPort: true },
   optimizeDeps: {
-    include: ['@omfv/contracts/session', '@omfv/contracts/refdata', '@omfv/timingdb/feedTime'],
+    include: ['@omfv/contracts/session', '@omfv/contracts/refdata', '@omfv/timingdb/feed-time'],
   },
   build: {
     outDir: 'dist',

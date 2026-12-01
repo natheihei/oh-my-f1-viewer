@@ -30,7 +30,7 @@ const opened = await page.evaluate(
     window.modules = {
       viewing,
       session: await import('/src/data/session.ts'),
-      sessionData: await import('/src/data/sessionData.ts'),
+      sessionData: await import('/src/data/session-data.ts'),
       layout: await import('/src/layout/store.ts'),
       host: await import('/src/host/index.ts'),
     };

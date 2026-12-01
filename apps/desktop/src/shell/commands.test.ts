@@ -11,7 +11,7 @@ const { useSession } = await import('../data/session');
 const { useCountdown } = await import('../host/viewing');
 const { useBuild } = await import('../host/build');
 const { usePalette } = await import('./palette');
-const { useLookAhead } = await import('./lookAhead');
+const { useLookAhead } = await import('./look-ahead');
 
 const names = (input: string) => matchCommands(input).map((c) => c.name);
 const openSession = () => useSession.setState({ session: { contentId: 1, title: 'x', type: 'race', status: 'replay' } as SessionInfo, channels: [] });
@@ -133,7 +133,7 @@ describe('/close-session', () => {
 
 describe('looking ahead for this session', () => {
   it('ends with the session', async () => {
-    const { lookAhead } = await import('./lookAhead');
+    const { lookAhead } = await import('./look-ahead');
     useLookAhead.setState({ sessionAllowed: 1 });
     lookAhead.sessionChanged();
     expect(useLookAhead.getState().sessionAllowed).toBeNull();

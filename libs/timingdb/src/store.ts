@@ -4,7 +4,7 @@
  * refuses everything else, including the tables behind those views.
  */
 import { constants, DatabaseSync, type StatementSync, type SQLInputValue } from 'node:sqlite';
-import { deriveOutlineFromLapSamples, deriveOutlineFromTrace, rankOutlineLaps, type LocationSample, type OutlineCandidateLap } from './circuitDerive.js';
+import { deriveOutlineFromLapSamples, deriveOutlineFromTrace, rankOutlineLaps, type LocationSample, type OutlineCandidateLap } from './circuit-derive.js';
 import type { CircuitOutline } from '@omfv/contracts/refdata';
 import type { FeedClock, RadioUtterance } from '@omfv/contracts/session';
 import {

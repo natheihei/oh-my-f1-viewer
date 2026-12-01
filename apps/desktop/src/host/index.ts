@@ -9,27 +9,27 @@ import Type from 'typebox';
 import type { Channel, SessionInfo } from '../../shared/api';
 import { account } from '../data/account';
 import { appInfo } from '../data/app';
-import { savedState } from '../data/savedState';
-import { agent } from './agentTurn';
+import { savedState } from '../data/saved-state';
+import { agent } from './agent-turn';
 import { catalog, FIRST_SEASON } from '../data/catalog';
 import { sessionControl, useSession } from '../data/session';
-import { sessionSql } from '../data/sessionData';
+import { sessionSql } from '../data/session-data';
 import { appearanceOps, backgroundOps } from './backgrounds';
-import { audioChannelOps } from './audioChannels';
+import { audioChannelOps } from './audio-channels';
 import { buildOps } from './build';
 import { componentOps } from './components';
 import { healthOps } from './health';
-import { layoutOps } from './layoutOps';
+import { layoutOps } from './layout-ops';
 import { query, write } from './op';
 import { radioOps } from './radio';
 import { suggestionOps } from './suggestions';
 import { syncOps } from './sync';
 import { PreviewContext } from './tile';
-import { PreviewScope as VideoPreviewScope } from './Video';
+import { PreviewScope as VideoPreviewScope } from './video';
 import { closeViewingSession, openViewingSession, startCountdown } from './viewing';
 import { telemetryOps } from './telemetry';
 
-export { Backdrop } from './Backdrop';
+export { Backdrop } from './backdrop';
 export {
   defineBackground,
   NO_BACKGROUND,
@@ -40,7 +40,7 @@ export {
   type BackgroundView,
 } from './backgrounds';
 export { defineComponent, fitting, misfit, specOf, type ComponentDefinition, type ComponentInfo, type ComponentOrigin, type Occasion } from './components';
-export { ComponentView, Grid, tileTitle } from './Grid';
+export { ComponentView, Grid, tileTitle } from './grid';
 export {
   CODE_BAR,
   CODE_WEIGHT,
@@ -67,15 +67,15 @@ export { startMods } from './mods';
 export { Displayed, Driver, DriverList, Highlighted, isDriverList, isDriverProp, keyPart } from './props';
 export { carIn, isPlace, MAX_PLACE, placeName, placeOf, useDriverPlaces, usePlaces, useRunningOrder, type DriverRef, type Place } from './places';
 export { startBuild, type BuildOffer, type BuildView } from './build';
-export { previewScope } from './lookAhead';
+export { previewScope } from './look-ahead';
 export type { BuildChange, ModLogLine, ModStatus } from '../../shared/mods';
-export { tilesOf } from './layoutOps';
+export { tilesOf } from './layout-ops';
 export { read, useLive, type Live } from './live';
-export { useSql, type SqlView } from './useSql';
-export { useSqlWindow } from './useSqlWindow';
+export { useSql, type SqlView } from './use-sql';
+export { useSqlWindow } from './use-sql-window';
 export type { Op } from './op';
-export { streamSlots, useStream, Video, type Stream } from './Video';
-export { STREAM_CHANNEL, STREAM_DUCK_FACTOR, TEAM_RADIO_CHANNEL, type AudioChannelLease, type AudioChannelView } from './audioChannels';
+export { streamSlots, useStream, Video, type Stream } from './video';
+export { STREAM_CHANNEL, STREAM_DUCK_FACTOR, TEAM_RADIO_CHANNEL, type AudioChannelLease, type AudioChannelView } from './audio-channels';
 export {
   audioChannelSlots,
   MAX_LISTENED_DRIVERS,
@@ -100,7 +100,7 @@ export function PreviewScope({ children }: { children: ReactNode }) {
 }
 export type { SuggestionsView } from './suggestions';
 export { FRAME_SEC, type SyncStrip } from './sync';
-export type { SyncState } from '../data/sessionData';
+export type { SyncState } from '../data/session-data';
 export type { Countdown } from './viewing';
 export type { Service } from '../data/account';
 export { FIRST_SEASON, type EventIndex } from '../data/catalog';

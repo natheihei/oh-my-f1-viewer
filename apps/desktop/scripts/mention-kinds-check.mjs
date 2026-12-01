@@ -46,8 +46,8 @@ const setup = await page.evaluate(async () => {
   host.layout.add({
     items: [
       { type: 'video', props: { feed: onboard.id } },
-      { type: 'gap_evolution', props: { driver_a: a, driver_b: b } },
-      { type: 'timing_tower', props: {} },
+      { type: 'gap-evolution', props: { driver_a: a, driver_b: b } },
+      { type: 'timing-tower', props: {} },
     ],
   });
   host.layout.autoLayout();

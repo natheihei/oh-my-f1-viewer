@@ -13,7 +13,7 @@ import { allTiles, tileWithKey, GRID_COLUMNS, GRID_ROWS, dropTarget, type Cell, 
 import { layout, useLayout } from '../layout/store';
 import { useBuild } from './build';
 import { bareSpec, componentOf, Item, specOf, useComponents } from './components';
-import { previewScope, tileLookAhead } from './lookAhead';
+import { previewScope, tileLookAhead } from './look-ahead';
 import { write } from './op';
 
 export interface SuggestionsView {

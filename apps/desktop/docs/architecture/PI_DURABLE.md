@@ -19,14 +19,14 @@ three (`http`, `crypto` and `fs`, all from pi-ai's ChatGPT sign-in and one helpe
 | On pi-coding-agent | On pi-durable |
 | --- | --- |
 | `ModelRuntime`, over `auth.json` | pi-ai's `createModels()` with only the supported providers, and a `CredentialStore` of the app's (`credentials.ts`) on `<userData>/omfv-credentials.json`, encrypted with the OS keystore like F1 TV's sign-in |
-| `SettingsManager`, over `settings.json` | `agent` in the app's settings file, `<userData>/omfv-settings.json` (`electron/settings.ts`, `shared/agentSettings.ts`) |
+| `SettingsManager`, over `settings.json` | `agent` in the app's settings file, `<userData>/omfv-settings.json` (`electron/settings.ts`, `shared/agent-settings.ts`) |
 | `createAgentSession`, `SessionManager` and its `.jsonl` | A `Harness` per conversation, on pi-durable's SQLite storage: one database per conversation in `<userData>/conversations`, never resumed |
-| The prompt extension, over `SYSTEM.md` | One prompt `section()`, from the agent's prompt in code (`shared/viewPrompt.ts`, `shared/buildPrompt.ts`). `SYSTEM.md` is no longer written |
+| The prompt extension, over `SYSTEM.md` | One prompt `section()`, from the agent's prompt in code (`shared/view-prompt.ts`, `shared/build-prompt.ts`). `SYSTEM.md` is no longer written |
 | The tools extension | `defineTool()` tools in an extension that's installed again to replace the set, also from inside a call |
 | `roundCap` | `maxTurns`. The run ends with `turn_limit`, which is told apart from a cancel |
 | `forgetReadAhead`, on each request and each compaction | One `omfv.forget` entry when the turn ends, holding context edits, and a `beforeCompact` hook for a turn still running. See [SPOILER_PREVENTION.md](SPOILER_PREVENTION.md) |
 | `renderCheck` | An `onYield` hook that continues the run, within the rounds the message has left |
-| pi's `read`, `write`, `edit`, `ls`, `find`, wrapped, and our `grep` | The app's own six, over `fs` alone (`modFiles.ts`) |
+| pi's `read`, `write`, `edit`, `ls`, `find`, wrapped, and our `grep` | The app's own six, over `fs` alone (`mod-files.ts`) |
 | `text_delta` events | A watch on the conversation: the reply in progress is published every 40 ms, and each finished reply is an entry |
 
 ## What changed

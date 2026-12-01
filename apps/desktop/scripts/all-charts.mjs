@@ -64,7 +64,7 @@ function propsFor(chart) {
 }
 
 const manifest = { session: opened.title, sessionKey: opened.sessionKey, lap, drivers: pool, charts: [] };
-const tower = { type: 'timing_tower', props: {} };
+const tower = { type: 'timing-tower', props: {} };
 for (const chart of wanted) {
   const props = propsFor(chart);
   const file = `${chart.name}.png`;
@@ -72,7 +72,7 @@ for (const chart of wanted) {
   manifest.charts.push(entry);
   try {
     // With the tower beside it, unless it is the tower, so it gets the room it would usually have.
-    const items = chart.name === 'timing_tower' ? [{ type: chart.name, props }] : [tower, { type: chart.name, props }];
+    const items = chart.name === 'timing-tower' ? [{ type: chart.name, props }] : [tower, { type: chart.name, props }];
     await page.evaluate(async (items) => {
       const { host } = await import('/src/host/index.ts');
       host.layout.add({ items });

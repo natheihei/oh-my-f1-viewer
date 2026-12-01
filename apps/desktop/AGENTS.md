@@ -22,16 +22,16 @@ The Electron + React desktop app (`oh-my-f1-viewer`). Its package name stays `oh
 | `src/kit/` | Shared chart drawing & helpers (`omfv/kit`) built strictly over `src/host/` |
 | `src/components/` | Built-in tile components + registry |
 | `src/agent/` & `src/shell/` | Viewing/build agent tools, spoiler gate, command palette, landing, timeline |
-| `shared/` | Desktop-only main↔renderer contracts (IPC, prompts, `modGuide.ts`, radio, telemetry, release). Cross-app contracts live in `../../libs/contracts/` |
-| `tests/` | Desktop unit & boundary tests (`layers.test.ts`, `agentSettings.test.ts`, `customModels.test.ts`, `health.test.ts`) |
+| `shared/` | Desktop-only main↔renderer contracts (IPC, prompts, `mod-guide.ts`, radio, telemetry, release). Cross-app contracts live in `../../libs/contracts/` |
+| `tests/` | Desktop unit & boundary tests (`layers.test.ts`, `agent-settings.test.ts`, `custom-models.test.ts`, `health.test.ts`) |
 | `scripts/` & `devscripts/` | Isolated real-app check scripts (`isolated.mjs`, `journey.mjs`, `packaged-check.mjs`, `*-check.mjs`) and dev utilities |
-| `examples/` | Example mod (`examples/mods/lap_form/`) used by docs and check scripts |
+| `examples/` | Example mod (`examples/mods/lap-form/`) used by docs and check scripts |
 | `build/` | Packaging hooks (`after-pack.js`, VMP signing, Squirrel ShipIt patch, macOS entitlements) |
 
 ### Key invariants
 
 - **Layer boundaries:** Consumers (`components`, `kit`, `agent`, `shell`) only import `src/host` through its single entry point (`omfv`), never `src/data` or `src/layout` directly (`tests/layers.test.ts`).
-- **Component & mod rules:** Any convention a mod must follow in `docs/architecture/COMPONENTS.md` is copied into `shared/modGuide.ts` in the same change.
+- **Component & mod rules:** Any convention a mod must follow in `docs/architecture/COMPONENTS.md` is copied into `shared/mod-guide.ts` in the same change.
 - **Usage counts:** Every event is allow-listed in `shared/telemetry.ts` (no free text); update `docs/architecture/TELEMETRY.md` in the same change.
 
 ## Documentation

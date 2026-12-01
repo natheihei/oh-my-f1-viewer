@@ -1,6 +1,6 @@
 // Runs a mod through its life in the real app, over a real replay race, muted: written into the mods
 // folder, put on screen, saved again while playing, saved broken, made to throw, and removed. Saves a
-// screenshot at each step. Uses examples/mods/lap_form, in the mods folder of an OMFV of its own (see
+// screenshot at each step. Uses examples/mods/lap-form, in the mods folder of an OMFV of its own (see
 // isolated.mjs), and removes the mod at the end. Needs the F1 TV sign-in.
 // Usage: node scripts/mods-check.mjs <screenshot-dir> [sessionKey] [year] [lap]
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,10 +14,10 @@ if (!outDir) throw new Error('Usage: node scripts/mods-check.mjs <screenshot-dir
 const [sessionKey, year, lap] = [Number(process.argv[3] ?? DEFAULT_RACE.sessionKey), Number(process.argv[4] ?? 2026), Number(process.argv[5] ?? 25)];
 mkdirSync(outDir, { recursive: true });
 
-const NAME = 'lap_form';
+const NAME = 'lap-form';
 const userData = prepareProfile(mkdtempSync(path.join(path.resolve(outDir), 'user-data-')));
 const modDir = path.join(userData, 'mods', NAME);
-const source = readFileSync(path.resolve('examples/mods/lap_form/main.tsx'), 'utf8');
+const source = readFileSync(path.resolve('examples/mods/lap-form/main.tsx'), 'utf8');
 const save = (text) => writeFileSync(path.join(modDir, 'main.tsx'), text);
 
 let failures = 0;

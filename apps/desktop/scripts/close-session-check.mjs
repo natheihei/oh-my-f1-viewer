@@ -25,7 +25,7 @@ const screen = () =>
   page.evaluate(async () => {
     const [{ read }, { useLookAhead }, { usePalette }] = await Promise.all([
       import('/src/host/index.ts'),
-      import('/src/shell/lookAhead.ts'),
+      import('/src/shell/look-ahead.ts'),
       import('/src/shell/palette.ts'),
     ]);
     const live = read();
@@ -52,12 +52,12 @@ function checkHome(how, s, line) {
 try {
   await page.waitForSelector('[data-testid=palette]');
   // The landing page waits for onboarding to be over, as it is once someone has opened a session.
-  await page.evaluate(async () => (await import('/src/shell/onboardingState.ts')).onboarding.finish('done'));
+  await page.evaluate(async () => (await import('/src/shell/onboarding-state.ts')).onboarding.finish('done'));
 
   let race = await openRace(page);
   console.log(`opened ${race.title}`);
   await page.evaluate(async () => {
-    const [{ read }, { useLookAhead }] = await Promise.all([import('/src/host/index.ts'), import('/src/shell/lookAhead.ts')]);
+    const [{ read }, { useLookAhead }] = await Promise.all([import('/src/host/index.ts'), import('/src/shell/look-ahead.ts')]);
     useLookAhead.setState({ sessionAllowed: read().session.contentId });
   });
   await settle();

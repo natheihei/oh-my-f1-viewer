@@ -132,7 +132,7 @@ async function shoot(name, items, squeeze) {
     // By hand, to about this many pixels.
     await page.evaluate(async ([width, height]) => {
       const { host, read, tilesOf } = await import('/src/host/index.ts');
-      const t = tilesOf(read().layout).find((x) => x.component.type === 'pit_window');
+      const t = tilesOf(read().layout).find((x) => x.component.type === 'pit-window');
       const el = document.querySelector('.chart-canvas').closest('.view-frame');
       const cw = el.clientWidth / t.w;
       const chh = (el.clientHeight + 25) / t.h;
@@ -145,10 +145,10 @@ async function shoot(name, items, squeeze) {
   console.log(`${name}: ${JSON.stringify(await measure())} -> ${file}`);
 }
 
-const pw = { type: 'pit_window', props: { driver: DRIVER } };
+const pw = { type: 'pit-window', props: { driver: DRIVER } };
 
 await shoot('1-beside-video', [pw]);
-await shoot('2-crowded', [pw, { type: 'timing_tower', props: {} }, { type: 'tyre_strategy', props: {} }, { type: 'race_control', props: {} }]);
+await shoot('2-crowded', [pw, { type: 'timing-tower', props: {} }, { type: 'tyre-strategy', props: {} }, { type: 'race-control', props: {} }]);
 // At its least size, then below it: squeezed, and wide and short, where the panel goes beside the ring.
 await shoot('3-least', [pw], [308, 400]);
 await shoot('4-squeezed', [pw], [267, 195]);

@@ -9,7 +9,7 @@
  *   version, and a read picks the newest one the playhead has reached. So the table reads as it stood
  *   at that moment, and a stint's `lap_end` can't reveal a pit stop that hasn't happened yet.
  *
- * The definitions live in shared/sessionTables.ts. This builds the SQL, and the views derived from the others.
+ * The definitions live in shared/session-tables.ts. This builds the SQL, and the views derived from the others.
  */
 import type { DerivedTable, TableDefinition } from '@omfv/contracts/session';
 

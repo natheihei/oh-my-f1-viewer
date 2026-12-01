@@ -13,13 +13,13 @@ export {
   PreconditionFailedError,
   createFsObjectStore,
   createS3ObjectStore,
-} from './objectStore.js';
-export type * from './objectStore.js';
+} from './object-store.js';
+export type * from './object-store.js';
 export {
   createR2Client,
   parseListXml,
   publishWithBackup,
   rollbackToSnapshot,
   snapshotId,
-} from './bucketClient.js';
-export type * from './bucketClient.js';
+} from './bucket-client.js';
+export type * from './bucket-client.js';

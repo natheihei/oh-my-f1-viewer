@@ -64,12 +64,12 @@ await page.evaluate(
       items: [
         { type: 'video', props: { feed: onboards[0].id } },
         { type: 'video', props: { feed: onboards[1].id } },
-        { type: 'timing_tower', props: {} },
-        { type: 'gap_evolution', props: { driver_a: drivers[0], driver_b: drivers[1] } },
+        { type: 'timing-tower', props: {} },
+        { type: 'gap-evolution', props: { driver_a: drivers[0], driver_b: drivers[1] } },
       ],
     });
     host.suggestions.offer({
-      items: [{ type: 'video', props: { feed: onboards[2].id } }, { type: 'race_control', props: {} }, { type: 'race_status', props: {} }],
+      items: [{ type: 'video', props: { feed: onboards[2].id } }, { type: 'race-control', props: {} }, { type: 'race-status', props: {} }],
     });
   },
   { onboards },

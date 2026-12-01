@@ -1,10 +1,10 @@
 /**
- * The providers set up in `/settings-agent` → Advanced (shared/customModels.ts), as pi-ai providers: each is one
+ * The providers set up in `/settings-agent` → Advanced (shared/custom-models.ts), as pi-ai providers: each is one
  * call of pi-ai's `createProvider()` on pi's own APIs, with the setup's models as pi-ai `Model`s, so a local server
  * is reached the way pi reaches any OpenAI- or Anthropic-compatible one.
  */
 import type { ApiKeyAuth, Model, Provider, ProviderStreams } from '@earendil-works/pi-ai' with { 'resolution-mode': 'import' };
-import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, type CustomApi, type CustomProvider } from '../../shared/customModels';
+import { DEFAULT_CONTEXT_WINDOW, DEFAULT_MAX_TOKENS, type CustomApi, type CustomProvider } from '../../shared/custom-models';
 import type { SupportedProvider } from './supported';
 
 /**

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioChannelSlots, type DriverRadio, type RadioPlayback } from './radioSlots';
+import { audioChannelSlots, type DriverRadio, type RadioPlayback } from './radio-slots';
 
 const radio = (more: Partial<DriverRadio> = {}): DriverRadio => ({
   driver: 44,

@@ -31,7 +31,7 @@ await page.evaluate(async () => {
   window.omfv.data.onStatus((s) => { window.lastStatus = s; });
   window.m = {
     session: await import('/src/data/session.ts'),
-    sessionData: await import('/src/data/sessionData.ts'),
+    sessionData: await import('/src/data/session-data.ts'),
     layout: await import('/src/layout/store.ts'),
   };
   // Why the data waited, from the moment the session opens: by the time the streams are up it has often lined up already.

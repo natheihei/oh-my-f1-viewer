@@ -12,9 +12,9 @@ import path from 'node:path';
 import { circuitRefdataKey } from '@omfv/contracts/refdata';
 import { FIRST_SUPPORTED_YEAR } from '@omfv/contracts/session';
 import { resolveAuthToken } from './lib/auth';
-import { buildCircuitFromArchives, loadCuratedOverlay } from './lib/buildCircuits';
+import { buildCircuitFromArchives, loadCuratedOverlay } from './lib/build-circuits';
 import { resolveEnv } from './lib/config';
-import { fetchPositionFeed, fetchSeasonSessions, fetchTimingFeeds, type ArchiveSessionRef } from './lib/f1Archive';
+import { fetchPositionFeed, fetchSeasonSessions, fetchTimingFeeds, type ArchiveSessionRef } from './lib/f1-archive';
 
 interface BuildArgs {
   years: number[];

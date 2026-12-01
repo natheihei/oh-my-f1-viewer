@@ -18,8 +18,8 @@ Node.js CLI (`@omfv/refdata`) that derives static v1 circuit reference data from
 | Path | Role |
 | --- | --- |
 | `build.ts`, `publish.ts`, `rollback.ts`, `login.ts` | CLI entrypoints |
-| `lib/f1Archive.ts` | Minimal F1 static archive fetcher (`livetiming.formula1.com/static`) |
-| `lib/buildCircuits.ts` | Archive ingestion into `@omfv/timingdb`, derivation assembly, curated overlay merge, client-parser validation |
+| `lib/f1-archive.ts` | Minimal F1 static archive fetcher (`livetiming.formula1.com/static`) |
+| `lib/build-circuits.ts` | Archive ingestion into `@omfv/timingdb`, derivation assembly, curated overlay merge, client-parser validation |
 | `lib/r2.ts`, `lib/auth.ts`, `lib/config.ts` | Thin wrappers over `@omfv/r2` and `@omfv/cli-auth` bound to `omfv-refdata` buckets & `~/.config/omfv-refdata/` |
 | `curated/circuits/` | Optional hand-curated per-circuit JSON overlays (`rotation`, `corners`, `marshalSectors`, `byYear`) |
 

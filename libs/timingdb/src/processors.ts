@@ -9,7 +9,7 @@
  *
  * Pure: no database or network. Each processor keeps the state it needs to build rows across messages.
  */
-import { parseUtc } from './feedTime.js';
+import { parseUtc } from './feed-time.js';
 import type { RowTable } from './schema.js';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
