@@ -278,6 +278,11 @@ export interface DataStatus {
    * placed. Kept in the session database, so they outlive the app and a fresh ingest.
    */
   marks: SyncMark[];
+  /**
+   * OMFV's own start for this video, published to `omfv-refdata` by startfinder: what places it when the viewer
+   * hasn't marked the start. Null when none is published for it, or it was withdrawn.
+   */
+  published?: PublishedStart | null;
   /** The tables SQL can read, as the database reports them. Null when there's no session to read. */
   tables: SqlTableInfo[] | null;
   /** Optional background live backfill status (omitted/null when backfill is not configured or not live). */
@@ -293,4 +298,21 @@ export interface DataStatus {
 export interface SyncMark {
   kind: 'replay' | 'live';
   ms: number;
+}
+
+/**
+ * A start OMFV publishes for one video, found by startfinder. It stands in for the viewer's mark of the same kind,
+ * which overrides it: `replayMs` like a `replay` mark, `liveLeadMs` like a `live` mark.
+ */
+export interface PublishedStart {
+  /** The video millisecond of the start on the replay. Null when only a live lead is published. */
+  replayMs: number | null;
+  /** The lead of a live stream's frame time over the feed's clock start. Null until a live start is published. */
+  liveLeadMs: number | null;
+  /** `lights out`, or `green light`. */
+  name: string | null;
+  /** What showed the start: `light`, or `session clock`. */
+  by: string | null;
+  /** How far off the start may be, in milliseconds. */
+  precisionMs: number | null;
 }

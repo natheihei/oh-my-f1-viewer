@@ -10,8 +10,8 @@ Node.js CLI (`@omfv/refdata`) that derives static v1 circuit reference data from
 - `npm run build` — compiles TypeScript into `dist/`.
 - `npm run login` — F1 TV sign-in (`--paste`, `--status`, `--logout`).
 - `npm run build:data [-- --years ... --circuit ...]` — writes circuit JSON to `out/v1/circuits/{circuitKey}.json`.
-- `npm run publish [-- --dry-run]` — snapshots live `v1/` to `omfv-refdata-backups` and uploads `out/`.
-- `npm run rollback [-- --list | --snapshot <id>]` — takes a safety backup and restores a snapshot.
+- `npm run publish [-- --dry-run]` — snapshots live `v1/circuits/` to `omfv-refdata-backups` and uploads `out/v1/circuits/`.
+- `npm run rollback [-- --list | --snapshot <id>]` — takes a safety backup and restores a snapshot's `v1/circuits/`. Never touches startfinder's `v1/starts/` in the same bucket.
 
 ## Layout
 

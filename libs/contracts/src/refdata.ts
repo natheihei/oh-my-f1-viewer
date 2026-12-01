@@ -9,7 +9,7 @@
  * records (for example, pit loss without an outline, or an outline without corners) remain valid
  * and the client can degrade gracefully or derive the outline on the fly.
  */
-import type { Circuit, CircuitCorner } from './session-data.js';
+import type { Circuit, CircuitCorner, PublishedStart } from './session-data.js';
 
 export const REFDATA_SCHEMA_VERSION = 1 as const;
 export const DEFAULT_REFDATA_BASE_URL = 'https://refdata.oh-my-f1-viewer.yueyao.run';
@@ -162,4 +162,102 @@ export function parseCircuitRefdata(raw: unknown, circuitKey: number, year: numb
 /** Whether a circuit carries a drawable closed track outline. */
 export function hasOutline(circuit: Pick<Circuit, 'outline'> | null | undefined): boolean {
   return !!circuit && circuit.outline.x.length >= 2 && circuit.outline.x.length === circuit.outline.y.length;
+}
+
+// --- Session starts (`v1/starts/{contentId}.json`) ---
+
+/** Where the start of every published video lives, under the same bucket as the circuits. */
+export const STARTS_PREFIX = 'v1/starts/';
+
+/**
+ * One video's start, as startfinder publishes it at `v1/starts/{contentId}.json`. A start is never deleted: one that
+ * shouldn't be used is published again as `withdrawn`, with no start, so a client that downloaded it drops it.
+ */
+export interface StartRefdataV1 {
+  schemaVersion: 1;
+  /** The F1 TV content id of the video, the same for every viewer. */
+  contentId: number;
+  status: 'found' | 'withdrawn';
+  /** When this version was published, as an ISO timestamp. A client never goes back to an older version. */
+  publishedAt: string;
+  sessionKey?: number | null;
+  meetingKey?: number | null;
+  year?: number | null;
+  title?: string | null;
+  type?: string | null;
+  /** On the replay: the video millisecond of the first frame after the start. Null when withdrawn. */
+  start: {
+    /** `lights out`, or `green light`. */
+    name: string;
+    ms: number;
+    /** How far off `ms` may be: one frame by a light, about a second by the session clock. */
+    precisionMs: number;
+    frame?: number;
+    fps?: number;
+  } | null;
+  /** On a live stream: the lead of its frame time over the feed's clock start. Reserved: nothing publishes it yet. */
+  live?: { leadMs: number } | null;
+  /** What showed the start: `light`, or `session clock`. */
+  by?: string | null;
+  confidence?: { before: number; after: number } | null;
+  /** When startfinder found it, as an ISO timestamp. */
+  detectedAt?: string | null;
+  model?: string | null;
+  /** Why it was withdrawn. */
+  reason?: string | null;
+}
+
+/** A published start as a client reads it. */
+export interface StartRefdata {
+  contentId: number;
+  status: 'found' | 'withdrawn';
+  publishedAtMs: number;
+  sessionKey: number | null;
+  /** Null when withdrawn, or when a found record carries neither a replay start nor a live lead. */
+  start: PublishedStart | null;
+}
+
+/** R2 object key for a video's start. */
+export const startRefdataKey = (contentId: number): string => `${STARTS_PREFIX}${contentId}.json`;
+
+/** Public HTTPS URL for a video's start. */
+export const startRefdataUrl = (contentId: number, baseUrl = DEFAULT_REFDATA_BASE_URL): string => {
+  let end = baseUrl.length;
+  while (end > 0 && baseUrl.charCodeAt(end - 1) === 47) end--;
+  return `${baseUrl.slice(0, end)}/${startRefdataKey(contentId)}`;
+};
+
+const nonNegative = (value: unknown): value is number => finite(value) && value >= 0;
+const text = (value: unknown): string | null => (typeof value === 'string' && value.trim() ? value.trim() : null);
+
+/**
+ * Parses a v1 start document for `contentId`. Returns null when it isn't one: a wrong schema version, another video,
+ * an unknown status, or no publish time. A `found` record whose start is unreadable reads as having no start.
+ */
+export function parseStartRefdata(raw: unknown, contentId: number): StartRefdata | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r.schemaVersion !== REFDATA_SCHEMA_VERSION) return null;
+  if (Number(r.contentId) !== contentId) return null;
+  if (r.status !== 'found' && r.status !== 'withdrawn') return null;
+  const publishedAtMs = typeof r.publishedAt === 'string' ? Date.parse(r.publishedAt) : NaN;
+  if (!Number.isFinite(publishedAtMs)) return null;
+  const sessionKey = positiveInt(r.sessionKey);
+  if (r.status === 'withdrawn') return { contentId, status: 'withdrawn', publishedAtMs, sessionKey, start: null };
+
+  const s = r.start && typeof r.start === 'object' && !Array.isArray(r.start) ? (r.start as Record<string, unknown>) : null;
+  const replayMs = s && nonNegative(s.ms) ? s.ms : null;
+  const live = r.live && typeof r.live === 'object' && !Array.isArray(r.live) ? (r.live as Record<string, unknown>) : null;
+  const liveLeadMs = live && finite(live.leadMs) ? live.leadMs : null;
+  const start: PublishedStart | null =
+    replayMs === null && liveLeadMs === null
+      ? null
+      : {
+          replayMs,
+          liveLeadMs,
+          name: s ? text(s.name) : null,
+          by: text(r.by),
+          precisionMs: s && nonNegative(s.precisionMs) ? s.precisionMs : null,
+        };
+  return { contentId, status: 'found', publishedAtMs, sessionKey, start };
 }

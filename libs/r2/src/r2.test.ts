@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  listSnapshots,
   normalizeStrongEtag,
   parseListXml,
   publishWithBackup,
+  r2ConfigFromEnv,
   rollbackToSnapshot,
   signR2Request,
   snapshotId,
@@ -50,6 +52,7 @@ describe('publishWithBackup & rollbackToSnapshot', () => {
     const ops: string[] = [];
     const client: R2Client = {
       listKeys: vi.fn(async (bucket, prefix) => (buckets.get(bucket) ?? []).filter((k) => k.startsWith(prefix))),
+      getObject: vi.fn(async () => null),
       putObject: vi.fn(async (bucket, key, _body, opts) => {
         ops.push(`PUT ${bucket}/${key} cc=${opts?.cacheControl ?? ''}`);
       }),
@@ -91,6 +94,39 @@ describe('publishWithBackup & rollbackToSnapshot', () => {
     expect(ops).toEqual([
       'COPY live/v1/circuits/9.json -> bak/pre-rollback-1/v1/circuits/9.json',
       'COPY bak/20261128-220000Z/v1/circuits/9.json -> live/v1/circuits/9.json',
+    ]);
+  });
+});
+
+describe('shared publishing helpers', () => {
+  it('reads OMFV_R2_* credentials with the CLI default buckets, and names its config.env when one is missing', () => {
+    const defaults = { liveBucket: 'omfv-refdata', backupBucket: 'omfv-refdata-backups', where: '~/.config/omfv-startfinder/config.env' };
+    expect(r2ConfigFromEnv({ OMFV_R2_ACCOUNT_ID: 'a', OMFV_R2_ACCESS_KEY_ID: 'k', OMFV_R2_SECRET_ACCESS_KEY: 's' }, defaults)).toEqual({
+      accountId: 'a',
+      accessKeyId: 'k',
+      secretAccessKey: 's',
+      liveBucket: 'omfv-refdata',
+      backupBucket: 'omfv-refdata-backups',
+    });
+    expect(() => r2ConfigFromEnv({ OMFV_R2_ACCOUNT_ID: 'a' }, defaults)).toThrow('~/.config/omfv-startfinder/config.env');
+  });
+
+  it('lists only the snapshots holding objects under a prefix, newest first', async () => {
+    const keys = [
+      '20261128-220000Z/v1/circuits/9.json',
+      '20261128-220000Z/v1/circuits/14.json',
+      '20261201-100000Z/v1/starts/1.json',
+      '20261202-100000Z/v1/circuits/9.json',
+      '20261202-100000Z/v1/starts/1.json',
+    ];
+    const client = { listKeys: vi.fn(async () => keys) } as unknown as R2Client;
+    expect(await listSnapshots(client, 'bak', 'v1/circuits/')).toEqual([
+      { snapshot: '20261202-100000Z', objects: 1 },
+      { snapshot: '20261128-220000Z', objects: 2 },
+    ]);
+    expect(await listSnapshots(client, 'bak', 'v1/starts/')).toEqual([
+      { snapshot: '20261202-100000Z', objects: 1 },
+      { snapshot: '20261201-100000Z', objects: 1 },
     ]);
   });
 });

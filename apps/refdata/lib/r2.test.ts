@@ -44,6 +44,7 @@ describe('publishWithBackup & rollbackToSnapshot', () => {
     const ops: string[] = [];
     const client: R2Client = {
       listKeys: vi.fn(async (bucket, prefix) => (buckets.get(bucket) ?? []).filter((k) => k.startsWith(prefix))),
+      getObject: vi.fn(async () => null),
       putObject: vi.fn(async (bucket, key, _body, opts) => {
         ops.push(`PUT ${bucket}/${key} cc=${opts?.cacheControl ?? ''}`);
       }),
@@ -54,8 +55,8 @@ describe('publishWithBackup & rollbackToSnapshot', () => {
     return { client, ops };
   }
 
-  it('backs up existing live v1/ keys to omfv-refdata-backups before uploading new files', async () => {
-    const { client, ops } = fakeClient({ [LIVE_BUCKET]: ['v1/circuits/9.json', 'v1/circuits/14.json'] });
+  it('backs up existing live v1/circuits/ keys, and never the starts beside them, before uploading new files', async () => {
+    const { client, ops } = fakeClient({ [LIVE_BUCKET]: ['v1/circuits/9.json', 'v1/circuits/14.json', 'v1/starts/1000010442.json'] });
     const res = await publishWithBackup(
       client,
       [{ key: 'v1/circuits/9.json', body: '{}' }],
@@ -70,10 +71,10 @@ describe('publishWithBackup & rollbackToSnapshot', () => {
     ]);
   });
 
-  it('restores a backup snapshot after taking a pre-rollback safety backup', async () => {
+  it('restores only the circuits of a backup snapshot after taking a pre-rollback safety backup', async () => {
     const { client, ops } = fakeClient({
-      [LIVE_BUCKET]: ['v1/circuits/9.json'],
-      [BACKUP_BUCKET]: ['20261128-220000Z/v1/circuits/9.json'],
+      [LIVE_BUCKET]: ['v1/circuits/9.json', 'v1/starts/1000010442.json'],
+      [BACKUP_BUCKET]: ['20261128-220000Z/v1/circuits/9.json', '20261128-220000Z/v1/starts/1000010442.json'],
     });
     const res = await rollbackToSnapshot(client, '20261128-220000Z', { safetySnapshot: 'pre-rollback-1' });
     expect(res.safetyBackup).toEqual(['pre-rollback-1/v1/circuits/9.json']);

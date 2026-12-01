@@ -3,42 +3,35 @@
  */
 import {
   createR2Client,
+  listSnapshots as genericListSnapshots,
   parseListXml,
   publishWithBackup as genericPublishWithBackup,
+  r2ConfigFromEnv as genericR2ConfigFromEnv,
   rollbackToSnapshot as genericRollbackToSnapshot,
   signR2Request,
   snapshotId,
   type R2Client,
-  type R2Credentials,
+  type R2Config,
 } from '@omfv/r2';
 
-export { createR2Client, parseListXml, signR2Request, snapshotId, type R2Client };
+export { createR2Client, parseListXml, signR2Request, snapshotId, type R2Client, type R2Config };
 
 export const LIVE_BUCKET = 'omfv-refdata';
 export const BACKUP_BUCKET = 'omfv-refdata-backups';
 export const REFDATA_CACHE_CONTROL = 'public, max-age=3600, stale-while-revalidate=86400';
-
-export interface R2Config extends R2Credentials {
-  liveBucket?: string;
-  backupBucket?: string;
-}
+/**
+ * What refdata owns in the bucket. Startfinder publishes `v1/starts/` beside it, so a publish or rollback here backs
+ * up and restores the circuits alone, never the starts.
+ */
+export const CIRCUITS_PREFIX = 'v1/circuits/';
 
 export function r2ConfigFromEnv(env: NodeJS.ProcessEnv = process.env): R2Config {
-  const accountId = env.OMFV_R2_ACCOUNT_ID?.trim() || env.R2_ACCOUNT_ID?.trim() || env.CLOUDFLARE_ACCOUNT_ID?.trim() || '';
-  const accessKeyId = env.OMFV_R2_ACCESS_KEY_ID?.trim() || env.R2_ACCESS_KEY_ID?.trim() || '';
-  const secretAccessKey = env.OMFV_R2_SECRET_ACCESS_KEY?.trim() || env.R2_SECRET_ACCESS_KEY?.trim() || '';
-  if (!accountId || !accessKeyId || !secretAccessKey) {
-    throw new Error(
-      'Missing R2 credentials. Set OMFV_R2_ACCOUNT_ID, OMFV_R2_ACCESS_KEY_ID, and OMFV_R2_SECRET_ACCESS_KEY in ~/.config/omfv-refdata/config.env or the shell environment.',
-    );
-  }
-  return {
-    accountId,
-    accessKeyId,
-    secretAccessKey,
-    liveBucket: env.OMFV_R2_BUCKET?.trim() || env.R2_LIVE_BUCKET?.trim() || LIVE_BUCKET,
-    backupBucket: env.OMFV_R2_BACKUP_BUCKET?.trim() || env.R2_BACKUP_BUCKET?.trim() || BACKUP_BUCKET,
-  };
+  return genericR2ConfigFromEnv(env, { liveBucket: LIVE_BUCKET, backupBucket: BACKUP_BUCKET, where: '~/.config/omfv-refdata/config.env' });
+}
+
+/** The backup snapshots holding circuits, newest first. */
+export function listSnapshots(client: R2Client, backupBucket = BACKUP_BUCKET): Promise<Array<{ snapshot: string; objects: number }>> {
+  return genericListSnapshots(client, backupBucket, CIRCUITS_PREFIX);
 }
 
 export function publishWithBackup(
@@ -49,7 +42,7 @@ export function publishWithBackup(
   return genericPublishWithBackup(client, files, {
     liveBucket: opts.liveBucket ?? LIVE_BUCKET,
     backupBucket: opts.backupBucket ?? BACKUP_BUCKET,
-    prefix: opts.prefix ?? 'v1/',
+    prefix: opts.prefix ?? CIRCUITS_PREFIX,
     cacheControl: REFDATA_CACHE_CONTROL,
     snapshot: opts.snapshot,
     dryRun: opts.dryRun,
@@ -64,7 +57,7 @@ export function rollbackToSnapshot(
   return genericRollbackToSnapshot(client, snapshot, {
     liveBucket: opts.liveBucket ?? LIVE_BUCKET,
     backupBucket: opts.backupBucket ?? BACKUP_BUCKET,
-    prefix: 'v1/',
+    prefix: CIRCUITS_PREFIX,
     cacheControl: REFDATA_CACHE_CONTROL,
     safetySnapshot: opts.safetySnapshot,
     dryRun: opts.dryRun,

@@ -6,7 +6,7 @@
  *   npm run refdata:rollback -- --snapshot 20261128-214500Z [--dry-run]
  */
 import { resolveEnv } from './lib/config';
-import { BACKUP_BUCKET, createR2Client, LIVE_BUCKET, r2ConfigFromEnv, rollbackToSnapshot } from './lib/r2';
+import { BACKUP_BUCKET, CIRCUITS_PREFIX, createR2Client, listSnapshots, LIVE_BUCKET, r2ConfigFromEnv, rollbackToSnapshot } from './lib/r2';
 
 function parseArgs(argv: string[]): { list: boolean; snapshot: string | null; configDir?: string; dryRun: boolean; help: boolean } {
   const args: { list: boolean; snapshot: string | null; configDir?: string; dryRun: boolean; help: boolean } = {
@@ -34,8 +34,8 @@ async function main(): Promise<void> {
   npm run refdata:rollback -- --list [--config-dir <dir>]
   npm run refdata:rollback -- --snapshot <snapshotId> [--config-dir <dir>] [--dry-run]
 
-Lists backup snapshots in ${BACKUP_BUCKET} or copies one back over ${LIVE_BUCKET}
-(taking a pre-rollback safety backup first).
+Lists the backup snapshots in ${BACKUP_BUCKET} holding circuits, or copies one's ${CIRCUITS_PREFIX}
+back over ${LIVE_BUCKET} (taking a pre-rollback safety backup first). Other prefixes are left alone.
 Loads credentials from ~/.config/omfv-refdata/config.env (shell env overrides).`);
     return;
   }
@@ -44,18 +44,12 @@ Loads credentials from ~/.config/omfv-refdata/config.env (shell env overrides).`
   const client = createR2Client(config);
 
   if (args.list) {
-    const keys = await client.listKeys(config.backupBucket!, '');
-    const snapshots = new Map<string, number>();
-    for (const k of keys) {
-      const snap = k.split('/')[0];
-      if (snap) snapshots.set(snap, (snapshots.get(snap) ?? 0) + 1);
-    }
-    const sorted = [...snapshots.entries()].sort(([a], [b]) => (a > b ? -1 : a < b ? 1 : 0));
-    if (!sorted.length) {
-      console.log(`No snapshots found in ${config.backupBucket}.`);
+    const snapshots = await listSnapshots(client, config.backupBucket);
+    if (!snapshots.length) {
+      console.log(`No snapshots of ${CIRCUITS_PREFIX} found in ${config.backupBucket}.`);
       return;
     }
-    for (const [snap, count] of sorted) console.log(`  ${snap}  (${count} objects)`);
+    for (const { snapshot, objects } of snapshots) console.log(`  ${snapshot}  (${objects} objects)`);
     return;
   }
 

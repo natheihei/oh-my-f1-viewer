@@ -1,6 +1,7 @@
 /**
- * Publishes built files under `refdata/dist/v1/` to the `omfv-refdata` R2 bucket, first copying
- * all existing live `v1/` keys into `omfv-refdata-backups/<UTC-timestamp>/v1/` for rollback safety.
+ * Publishes built files under `out/v1/circuits/` to the `omfv-refdata` R2 bucket, first copying
+ * all existing live `v1/circuits/` keys into `omfv-refdata-backups/<UTC-timestamp>/v1/circuits/` for rollback
+ * safety. The bucket's other prefixes, such as startfinder's `v1/starts/`, are left alone.
  *
  * Pass `--dry-run` (or omit `--confirm`)? Uses explicit `--dry-run` to preview without touching R2.
  *
@@ -12,6 +13,7 @@ import path from 'node:path';
 import { resolveEnv } from './lib/config';
 import {
   BACKUP_BUCKET,
+  CIRCUITS_PREFIX,
   createR2Client,
   LIVE_BUCKET,
   publishWithBackup,
@@ -55,14 +57,14 @@ async function main(): Promise<void> {
   if (args.help) {
     console.log(`Usage: npm run refdata:publish -- [--dir refdata/dist] [--config-dir <dir>] [--dry-run]
 
-Backs up live v1/ objects from ${LIVE_BUCKET} into ${BACKUP_BUCKET}/<timestamp>/,
-then uploads all JSON files under <dir>/v1/ to ${LIVE_BUCKET}.
+Backs up live ${CIRCUITS_PREFIX} objects from ${LIVE_BUCKET} into ${BACKUP_BUCKET}/<timestamp>/,
+then uploads all JSON files under <dir>/${CIRCUITS_PREFIX} to ${LIVE_BUCKET}.
 Loads credentials from ~/.config/omfv-refdata/config.env (shell env overrides).`);
     return;
   }
 
-  const files = walkFiles(args.dir).filter((f) => f.key.startsWith('v1/'));
-  if (!files.length) throw new Error(`No v1/*.json files found under ${args.dir}. Run npm run refdata:build first.`);
+  const files = walkFiles(args.dir).filter((f) => f.key.startsWith(CIRCUITS_PREFIX));
+  if (!files.length) throw new Error(`No ${CIRCUITS_PREFIX}*.json files found under ${args.dir}. Run npm run build:data first.`);
 
   // Validate every JSON file parses before touching R2.
   for (const f of files) JSON.parse(f.body);
@@ -70,7 +72,7 @@ Loads credentials from ~/.config/omfv-refdata/config.env (shell env overrides).`
   if (args.dryRun) {
     const snap = snapshotId();
     const totalBytes = files.reduce((n, f) => n + Buffer.byteLength(f.body, 'utf8'), 0);
-    console.log(`[refdata:publish] DRY RUN — would back up ${LIVE_BUCKET}/v1/* -> ${BACKUP_BUCKET}/${snap}/v1/*`);
+    console.log(`[refdata:publish] DRY RUN — would back up ${LIVE_BUCKET}/${CIRCUITS_PREFIX}* -> ${BACKUP_BUCKET}/${snap}/${CIRCUITS_PREFIX}*`);
     console.log(`[refdata:publish] DRY RUN — would upload ${files.length} file(s) (${(totalBytes / 1024).toFixed(1)} KB) to ${LIVE_BUCKET}:`);
     for (const f of files) console.log(`  PUT ${f.key} (${Buffer.byteLength(f.body, 'utf8')} bytes)`);
     return;
@@ -81,7 +83,6 @@ Loads credentials from ~/.config/omfv-refdata/config.env (shell env overrides).`
   const res = await publishWithBackup(client, files, {
     liveBucket: config.liveBucket,
     backupBucket: config.backupBucket,
-    prefix: 'v1/',
   });
   console.log(`[refdata:publish] backed up ${res.backedUp.length} live object(s) to ${config.backupBucket}/${res.snapshot}/`);
   console.log(`[refdata:publish] uploaded ${res.uploaded.length} object(s) to ${config.liveBucket}`);

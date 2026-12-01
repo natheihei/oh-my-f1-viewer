@@ -17,8 +17,10 @@ export {
 export type * from './object-store.js';
 export {
   createR2Client,
+  listSnapshots,
   parseListXml,
   publishWithBackup,
+  r2ConfigFromEnv,
   rollbackToSnapshot,
   snapshotId,
 } from './bucket-client.js';
