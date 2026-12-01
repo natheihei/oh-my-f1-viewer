@@ -51,10 +51,11 @@ export interface JevReply {
 export interface Picture {
   ref: string;
   jpeg: Buffer;
-  /** For the record of a run: the video second it is of, where it was written, and where the whole frame was. */
+  /** For the record of a run: the video second it is of, where it was written, where the whole frame was, and the crop region. */
   time?: number;
   file?: string;
   full?: string;
+  box?: BoxCoordinates | null;
 }
 
 /** One request and its answer, whole: what a run's trace keeps. */

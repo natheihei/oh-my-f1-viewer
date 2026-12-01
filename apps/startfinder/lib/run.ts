@@ -8,7 +8,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import type { Args } from './args';
 import type { Replay } from './f1tv';
-import { clock, type FrameSource } from './frames';
+import { clock, type Box, type FrameSource } from './frames';
 import { Jev, JEV_MODEL, type Answer, type JsonValue, type Question } from './jev';
 import { Scan, type Look } from './scan';
 
@@ -46,6 +46,8 @@ export interface StepRecord {
     /** The picture sent to Jev, and the whole frame it was cut from at full size: paths in the run's folder. */
     sent: string;
     full: string;
+    /** Normalized crop region cut from `full`, or null when the whole frame was sent. */
+    box: Box | null;
   }[];
 }
 
@@ -56,12 +58,23 @@ export interface RequestRecord {
   state: JsonValue;
   questions: Record<string, Question>;
   /** The pictures sent, by the reference that stands for each in the state: paths in the run's folder. */
-  pictures: Record<string, { time: number | null; sent: string | null; full: string | null }>;
+  pictures: Record<string, { time: number | null; sent: string | null; full: string | null; box: Box | null }>;
   /** Every answer whole, with its probabilities. */
   answers: Record<string, Answer>;
   model: string;
   inputTokens: number;
   ms: number;
+}
+
+/** One internal scan/control-flow event recorded during the run (zoom decisions, neighbor shifts, check verdicts). */
+export interface TraceEvent {
+  /** Milliseconds elapsed since the start of the run. */
+  atMs: number;
+  /** Latest completed step number at the time of this event (0 before step 1). */
+  step: number;
+  /** Latest Jev request number at the time of this event (0 before request 1). */
+  request: number;
+  text: string;
 }
 
 /** About the run that found a start. */
@@ -121,6 +134,7 @@ export interface StartFile {
 export interface TraceFile extends StartFile {
   steps: StepRecord[];
   requests: RequestRecord[];
+  events: TraceEvent[];
 }
 
 const WHAT = {
@@ -149,7 +163,12 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
         n: reply.n,
         state,
         questions,
-        pictures: Object.fromEntries(pictures.map((p) => [p.ref, { time: p.time ?? null, sent: p.file ? within(p.file) : null, full: p.full ? within(p.full) : null }])),
+        pictures: Object.fromEntries(
+          pictures.map((p) => [
+            p.ref,
+            { time: p.time ?? null, sent: p.file ? within(p.file) : null, full: p.full ? within(p.full) : null, box: p.box ?? null },
+          ]),
+        ),
         answers: reply.answers,
         model: reply.model,
         inputTokens: reply.inputTokens,
@@ -163,6 +182,7 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
   const started = Date.now();
   const requests: RequestRecord[] = [];
   const steps: StepRecord[] = [];
+  const events: TraceEvent[] = [];
   const looked = async (look: Look) => {
     const n = steps.length + 1;
     const decimals = look.kind === 'scan' && look.frames.length > 1 && look.frames[1].time - look.frames[0].time >= 60 ? 0 : 2;
@@ -171,7 +191,7 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
       kind: look.kind,
       result: look.text,
       request: look.request,
-      frames: look.frames.map((f, i) => ({ time: f.time, note: look.notes[i] ?? '', picked: f.index === look.hit, sent: within(f.file), full: within(f.full) })),
+      frames: look.frames.map((f, i) => ({ time: f.time, note: look.notes[i] ?? '', picked: f.index === look.hit, sent: within(f.file), full: within(f.full), box: f.box ?? null })),
     });
     log(`${n}. ${look.text}`);
     const shown = look.frames.map((f, i) => ({
@@ -183,7 +203,16 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
     await page(`window.sf.status(${JSON.stringify(`Step ${n}: ${call}`)})`);
     await page(`window.sf.step(${JSON.stringify({ n, call, why: WHAT[look.kind], text: look.text, frames: shown })})`);
   };
-  const scan = new Scan(frames, jev, type, (text) => log(text), looked);
+  const scan = new Scan(
+    frames,
+    jev,
+    type,
+    (text) => {
+      events.push({ atMs: Date.now() - started, step: steps.length, request: requests.length, text });
+      log(text);
+    },
+    looked,
+  );
   log(`looking for the start of the ${scan.session.name}`);
 
   fs.mkdirSync(runDir, { recursive: true });
@@ -222,7 +251,7 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
     reason: found ? null : reason,
     metadata: { detectedAt: new Date().toISOString(), tookMs: Date.now() - started, model: answeredBy, cost: jev.spent, run: path.basename(runDir) },
   };
-  const trace: TraceFile = { ...file, steps, requests };
+  const trace: TraceFile = { ...file, steps, requests, events };
   fs.writeFileSync(path.join(runDir, 'trace.json'), `${JSON.stringify(trace, null, 2)}\n`);
   if (scanError) {
     log(`ERROR: ${reason} (${steps.length} steps, Jev $${jev.spent.usd.toFixed(4)})`);

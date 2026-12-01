@@ -29,6 +29,8 @@ export interface Frame {
   file: string;
   /** Where the whole frame it was cut from was written, at the size it was captured. */
   full: string;
+  /** Normalized crop region cut from `full`, or null when the whole frame was sent. */
+  box?: Box | null;
 }
 
 /** What of a frame is kept: a region of the picture, or all of it, at a width in pixels. */
@@ -49,10 +51,11 @@ export const WHOLE: View = { box: null, width: FULL_WIDTH, name: 'whole' };
  */
 export const CORNER: View = { box: { left: 0, top: 0, right: 0.2, bottom: (0.2 * 16) / 9 }, width: 280, name: 'corner' };
 /**
- * The top left quarter of the width and of the height, larger: for reading the digits of the session clock, which
- * the small corner gets wrong (17:55 as 11:55, 11:55 as 15:55).
+ * A larger top-left square for reading the digits of the session clock, which the small 280 px corner gets wrong
+ * (17:55 as 11:55, 11:55 as 15:55). Covers all of CORNER vertically (including F1 TV Live PiP split-screen
+ * practice broadcasts where a top banner pushes the timing tower below y = 0.25).
  */
-export const CLOCK_VIEW: View = { box: { left: 0, top: 0, right: 0.25, bottom: 0.25 }, width: 560, name: 'clock' };
+export const CLOCK_VIEW: View = { box: { left: 0, top: 0, right: 0.22, bottom: (0.22 * 16) / 9 }, width: 560, name: 'clock' };
 
 /**
  * Builds a padded, square (in 16:9 pixel space) 560x560 zoom view around a normalized Jev bounding box.
@@ -201,6 +204,6 @@ export class FrameSource {
     this.count += 1;
     const file = path.join(this.dir, `${time}_${view.name}_${String(this.count).padStart(4, '0')}.jpg`);
     fs.writeFileSync(file, jpeg);
-    return { time: this.timeOf(index), index, jpeg, width: size.width, height: size.height, file, full };
+    return { time: this.timeOf(index), index, jpeg, width: size.width, height: size.height, file, full, box: view.box ?? null };
   }
 }
