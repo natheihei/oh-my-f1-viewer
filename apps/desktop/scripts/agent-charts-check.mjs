@@ -2,8 +2,8 @@
 // it did: the tool calls, what landed in the suggestion strip, adding a chart from the strip and removing it again
 // by asking, and a seek by lap. Needs the F1 TV sign-in and the agent's login, which it copies in. Prints the
 // agent's replies and some race data: use a race you've watched.
-// Also saves the reference block the app sends at the end of the system prompt (referenceFor in src/agent/bridge.ts),
-// before and after the session's data is ready.
+// Also saves the reference block the app sends at the end of the system prompt, as it was sent: before a session is
+// open, when opening one hands the message on, and once the session's data is ready.
 // Usage: node scripts/agent-charts-check.mjs <out-dir> [sessionKey] [year] [event]
 //   Defaults: 2026 Las Vegas (11420, 2026, "las vegas"). The battle pair is the first two drivers of OMFV_PAIR (NOR,PIA).
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -51,8 +51,7 @@ if (!signIns.f1 || !signIns.ai) {
 // again once the table list it went without is there.
 await page.evaluate(async () => {
   const { host, read, tilesOf } = await import('/src/host/index.ts');
-  const bridge = await import('/src/agent/bridge.ts');
-  Object.assign(window, { host, read, tilesOf, bridge });
+  Object.assign(window, { host, read, tilesOf });
   window.events = [];
   window.sent = [];
   window.results = [];
@@ -70,17 +69,6 @@ await page.evaluate(async () => {
   };
   await window.omfv.ai.reset();
 });
-
-// Before any session: a message goes to the picking agent with the events alone, and the viewing reference has no table list.
-const before = await page.evaluate(() => ({
-  state: window.read().sessionData.state,
-  pick: window.bridge.referenceFor('pick'),
-  view: window.bridge.referenceFor('view'),
-}));
-writeFileSync(path.join(outDir, 'reference-before-session.txt'), before.view);
-check('the picking reference lists the events', before.pick.startsWith('Events on F1 TV') && !before.pick.includes('Components for suggest_tiles'));
-check('the viewing reference lists the components', before.view.includes('Components for suggest_tiles') && before.view.includes('gap-evolution'));
-check('no table list before the session data is ready', !before.view.includes('Tables for query_session'), `state ${before.state}`);
 
 /**
  * Sends a message, waits for the turn to end, and reports what it did and what's in the strip. A spoiler check
@@ -148,8 +136,9 @@ check('the right race is open', session != null && (session.title ?? '').toLower
 // The message went to the picking agent, and load_session handed it on to a viewing conversation for the race.
 const sentFirst = await page.evaluate(() => window.sent.at(-1));
 const handoff = await page.evaluate(() => window.results.find((x) => x.handoff)?.handoff ?? null);
+writeFileSync(path.join(outDir, 'reference-before-session.txt'), sentFirst.reference);
 check('the first message went to the picking agent, with the events and no table list', sentFirst.mode === 'pick' && sentFirst.reference.startsWith('Events on F1 TV') && !sentFirst.reference.includes('Tables for query_session'), sentFirst.mode);
-check('opening the race handed the message on to a viewing conversation', handoff?.mode === 'view' && handoff.reference.includes('Components for suggest_tiles'), handoff?.mode ?? 'no handoff');
+check('opening the race handed the message on to a viewing conversation, with the components', handoff?.mode === 'view' && handoff.reference.includes('Components for suggest_tiles') && handoff.reference.includes('gap-evolution'), handoff?.mode ?? 'no handoff');
 if (handoff) writeFileSync(path.join(outDir, 'reference-handoff.txt'), handoff.reference);
 await page.waitForFunction(() => window.read().sessionData.state === 'ready' && window.read().sessionData.playheadMs != null && window.read().clock.end > 0, null, { timeout: 120_000 });
 const data = await page.evaluate(() => {
