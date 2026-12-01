@@ -1,0 +1,36 @@
+{
+  "name": "race-jev-demo",
+  "version": "1.0.0",
+  "description": "Remotion video of startfinder finding 2026 race starts with Jev",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": "^20.19.0 || ^22.13.0 || >=24"
+  },
+  "private": true,
+  "dependencies": {
+    "@remotion/cli": "4.0.548",
+    "@remotion/fonts": "4.0.548",
+    "flag-icons": "7.6.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.548"
+  },
+  "devDependencies": {
+    "@remotion/eslint-config-flat": "4.0.548",
+    "@types/react": "19.3.0",
+    "@types/web": "0.0.166",
+    "eslint": "10.15.0",
+    "prettier": "3.8.1",
+    "typescript": "5.9.3"
+  },
+  "scripts": {
+    "dev": "remotion studio",
+    "prep": "node scripts/prep.mjs",
+    "render": "remotion render src/index.ts Season out/season.mp4",
+    "lint": "eslint src && tsc",
+    "upgrade": "remotion upgrade"
+  },
+  "allowScripts": {
+    "esbuild": false
+  }
+}
