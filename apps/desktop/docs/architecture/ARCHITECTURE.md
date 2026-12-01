@@ -118,22 +118,33 @@ Neither timeline starts at the race start: replay video has a lead-in (lights ou
 feed starts 13-60 minutes before lights out. The video always plays. The data is only shown once the frame on screen can be placed on it to
 within a second or so (`time-map.ts`):
 
-- **A replay** needs the video second of lights out or green, anchored to where the feed's session clock starts running. The viewer marks it
-  (below), once: nothing else places it. MultiViewer's `session_start` used to, until its API began refusing anonymous requests.
+- **A replay** needs the video second of lights out or green, anchored to where the feed's session clock starts running. The viewer's mark
+  (below) gives it, else the start OMFV publishes for the video (`v1/starts/` in `omfv-refdata`, found by `apps/startfinder`), else nothing
+  and the data waits. MultiViewer's `session_start` used to, until its API began refusing anonymous requests.
 - **Live**, the stream's wall clock says what time each frame shows, but it runs ahead of the picture: 7.6-8.0s at Las Vegas FP2 2026, by the
-  countdown on screen. The playhead is the wall clock less the session's lead: the viewer's mark, else 7.6s.
+  countdown on screen. The playhead is the wall clock less the session's lead: the viewer's mark, else a published lead (reserved: none is
+  published yet), else 7.6s.
+
+**The published start.** `electron/timingdb/published-start.ts` fetches `v1/starts/{contentId}.json` when a video opens, sends the cached
+copy at once and revalidates it with its ETag, and looks again every 10 minutes while the video has neither a published start nor a mark.
+It's kept in the session database's `t_kv` apart from the viewer's marks, so removing a mark goes back to it. A wrong start is published again
+as withdrawn, never deleted, so a 404 or a failed fetch keeps the cached copy and a withdrawal drops it. A start published for another
+session key is ignored. Each status carries it as `published`, and `sessionData` applies the viewer's mark of the video's kind first, then it.
+The contract is in [docs/REFDATA.md](../../../../docs/REFDATA.md).
 
 Until then, `sessionData` is `waiting`, with a short `reason` and a longer `detail`: charts show the reason, with the detail on hover, and the
 agent's reads at the playhead fail with both.
 
-**Marking the start by hand.** SYNC ± beside the timeline opens a menu: "Mark the start manually", and "Remove manual mark" on a video with
-a frame time (live or DVR), which goes back to the default lead. A replay has nothing to go back to. A chart waiting only for the mark offers
+**Marking the start by hand.** SYNC ± beside the timeline opens a menu: "Mark the start manually", and, over a mark, "Use OMFV's start" when
+one is published for the video, or "Remove manual mark" on a video with a frame time (live or DVR), which goes back to the default lead. A
+replay with nothing published has nothing to go back to. The menu says what lines the video up now (`live.sync.source`): the viewer's mark,
+OMFV's start and what found it, or the stream's usual delay. A chart waiting only for the mark offers
 it too. The sync strip then docks over the timeline, hiding the palette: the video pauses (at the start in use, if there is one), its
 buttons step it 30 s, 10 s, 1 s, 0.1 s or 0.02 s (a frame) either way, Enter marks the frame on screen, and Esc goes back to where the viewer was. Once
 marked, the video plays on and the same buttons move the mark, until Done. The arrows stay the timeline's 10 s skip throughout. The start's name follows the session: lights out for a race or sprint, the green
 light otherwise. The mark's kind follows how the video is placed: a `replay` mark is the video millisecond of the start, and a `live` mark,
 for a stream with a frame time, is that time at the mark less when the feed's clock started. The main process keeps both in the session
-database's `video_marks` table, per session, F1 TV content id and kind, and sends them with every status. Nothing else places a replay.
+database's `video_marks` table, per session, F1 TV content id and kind, and sends them with every status. Only a published start also places a replay.
 The ops are `host.sync` (`src/host/sync.ts`), and the state is `live.sync` and `live.syncStrip`. The agent gets no tool for it, since it
 can't see the picture: the waiting `detail` tells it to point the viewer at SYNC ±. The scheduled start, good to about a minute, and a replay's wall clock, which F1 OpenViewer puts first
 and which ran about 15s ahead of curated lights-out, aren't used.

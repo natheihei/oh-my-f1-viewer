@@ -10,7 +10,7 @@ and [RELEASE.md](../../../../docs/RELEASE.md#install-it) how to install a releas
 | `Ctrl+K` | Show or hide the palette, with its history. `Cmd+K` works too. From elsewhere in the app it brings you to the palette, even one still showing. It also hides itself 3 seconds after you move elsewhere (or at once on a second click outside once it has lost focus), and Esc in it hides it. The chevron on its top edge folds it to its input row, see-through, and a click on that unfolds it. Folded over a session, it shows a tip every 20 seconds in place of its placeholder, from the list in `src/shell/tips.ts`; on the landing page it keeps the placeholder. Click the key written at the end of the input row and press another to change it; Backspace there goes back to `Ctrl+K` |
 | `Space` | Play or pause, when the palette isn't focused |
 | `←` `→` | Back or forward 10s |
-| SYNC ± beside the timeline | Line the data up with the video by hand: "Mark the start manually" opens the sync strip, and "Remove manual mark" shows on a live or DVR video, going back to the default lead. In the strip, its buttons step the paused video 30 s, 10 s, 1 s, 0.1 s or 0.02 s (a frame) either way, `Enter` marks lights out (or the green light), and `Esc` goes back. Once marked, the same buttons move the mark, and `Enter` is Done. `←` `→` still skip 10s |
+| SYNC ± beside the timeline | Line the data up with the video by hand: "Mark the start manually" opens the sync strip. Over a mark, "Use OMFV's start" goes back to the start OMFV publishes for the video, and "Remove manual mark" shows on a live or DVR video without one, going back to the default lead. The menu says what lines the video up now. In the strip, its buttons step the paused video 30 s, 10 s, 1 s, 0.1 s or 0.02 s (a frame) either way, `Enter` marks lights out (or the green light), and `Esc` goes back. Once marked, the same buttons move the mark, and `Enter` is Done. `←` `→` still skip 10s |
 | `/login-f1tv` | Sign in to F1 TV (`/logout-f1tv` to sign out) |
 | `/settings-agent` | Connect the agent's provider, and choose its model and thinking level. Advanced sets up others by hand, such as a local model |
 | `/reset-onboarding` | Show the steps to get started again |
@@ -44,7 +44,7 @@ run refreshed is written back, so the original stays valid ([scripts/isolated.mj
 check's window opens on workspace 3 without taking focus; elsewhere, macOS included, it opens as an ordinary window in front
 ([scripts/platform.mjs](../../scripts/platform.mjs)).
 
-A replay's data waits for the viewer's mark of the start, and a fresh profile has none. So the checks open the 2026 Las Vegas race unless
+A replay's data waits for the viewer's mark of the start, or the start OMFV publishes for it, which a fresh profile only has once it's fetched it. So the checks open the 2026 Las Vegas race unless
 told otherwise (`DEFAULT_RACE` in [scripts/starts.mjs](../../scripts/starts.mjs)), each check's profile starts with the marks listed there
 written into its session database, and a check that needs one marks it as SYNC ± would. Another race works once its start is listed: one
 that isn't stops and says to mark it in the app and add it there.
