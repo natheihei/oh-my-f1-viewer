@@ -11,8 +11,8 @@
  * 3. Back from there by the start signal, to the two neighbouring frames it changes between.
  * 4. The second of them is the answer, once a last question of the two alone agrees.
  */
-import { clock, CLOCK_VIEW, CORNER, type Frame, type FrameSource } from './frames';
-import { choiceOf, noulOf, pictureRef, type Jev, type Picture, type Question } from './jev';
+import { clock, CLOCK_VIEW, CORNER, WHOLE, zoomViewFromBox, type Frame, type FrameSource, type View } from './frames';
+import { boxOf, choiceOf, noulOf, pictureRef, type Jev, type Picture, type Question } from './jev';
 
 /** A frame as a picture of a request, with where it came from for the run's record. */
 const pic = (ref: string, f: Frame): Picture => ({ ref, jpeg: f.jpeg, time: f.time, file: f.file, full: f.full });
@@ -40,6 +40,8 @@ const PLAIN = 0.95;
 const STEPS_BACK = 3;
 /** How far apart the frames leading up to the lap counter are, in seconds: it appears 3 to 10 s after the start. */
 const LEAD_UP_SPACING = 1.5;
+/** Minimum probability for a light source (gantry or pit exit) to be considered visible in a frame. */
+const VISIBLE = 0.5;
 /**
  * A light counts as lit from this sure. Lit lights read 0.9 and more, and lights just gone out 0.1 and less, but a
  * second later, with the cars under the gantry, the same question reads about 0.5.
@@ -49,8 +51,57 @@ const LIT = 0.8;
 const YES = 0.6;
 /** How far the pit exit light's green must rise above what it read while red, to count as having turned. */
 const GREEN_RISE = 0.3;
+/** Minimum probability step for the relative-change fallback during race/sprint light refinement. */
+const SIGNAL_DROP = 0.3;
+/** Minimum context frames kept on each side of the bracket before dropping to consecutive frames. */
+const CONSECUTIVE_MARGIN = 1;
+/** Maximum frame span allowed in the final confirmation check (2 = straddle one mid-exposure dimming frame). */
+const MAX_CONFIRM_SPAN = 2;
+/** Maximum confirmation checks performed when walking the final boundary via Jev's state truth table. */
+const MAX_CONFIRM_STEPS = 4;
 /** A light turning green is the start only this close before the lap counter: the formation lap starts on green too. */
 const GREEN_BEFORE_COUNTER = 30;
+
+/**
+ * Atomic Jev questions for F1 start signals (kept together for auditing, per TypeSafe System One craft):
+ * visibility is asked as a Noul separately from the Choice over light states, so code can ignore frames
+ * where a light is off-screen (cutaways, medical-car shots, camera switches to already-green pit exit).
+ */
+const LIGHT_QUESTIONS = {
+  gantryVisible: (image: string): Question => ({
+    type: 'noul',
+    instructions: `Are the F1 race start lights (the overhead start light gantry above the starting grid) visible in \`${image}\`?`,
+  }),
+  gantryState: (image: string): Question => ({
+    type: 'choice',
+    instructions: `What state are the F1 race start lights in \`${image}\`?`,
+    criteria: {
+      red: 'One or more red start lights are glowing',
+      green: 'Green start lights are glowing',
+      off: 'The start lights are all dark/unlit',
+    },
+  }),
+  pitExitVisible: (image: string): Question => ({
+    type: 'noul',
+    instructions: `Is the F1 pit exit light (the traffic light at the end of the pit lane) visible in \`${image}\`?`,
+  }),
+  pitExitState: (image: string): Question => ({
+    type: 'choice',
+    instructions: `What state is the F1 pit exit light in \`${image}\`?`,
+    criteria: {
+      red: 'The pit exit light is glowing red',
+      green: 'The pit exit light is glowing green',
+      off: 'The pit exit light is dark/unlit',
+    },
+  }),
+  locateLight: (image: string, kind: SignalTransition): Question => ({
+    type: 'box',
+    instructions:
+      kind === 'gantry-out'
+        ? `Where are the F1 race start lights (the overhead start light gantry) in \`${image}\`?`
+        : `Where is the F1 pit exit light (or start signal light) in \`${image}\`?`,
+  }),
+} as const;
 
 export type SessionType = 'race' | 'sprint' | 'qualifying' | 'sprint-qualifying' | 'practice';
 
@@ -74,12 +125,9 @@ interface Session {
   };
   /**
    * What starts it. `lights`: the red start lights going out, or failing that a light turning green behind the
-   * safety car. `pit exit`: the pit exit light, red and then green.
+   * safety car (on the overhead gantry or at pit exit). `pit exit`: the pit exit light, red and then green.
    */
   signal: 'lights' | 'pit exit';
-  /** The signal's two halves, as questions of one picture. */
-  red: (image: string) => string;
-  green: (image: string) => string;
   /** How many strips back from the counter the start signal is looked for, 10.5 s each. */
   leadUpStrips: number;
   /**
@@ -117,8 +165,6 @@ function sessionFor(type: SessionType): Session {
         }),
       },
       signal: 'lights',
-      red: (image) => `Are red lights lit on the start light gantry (the row of round signal lamps above the start line) in \`${image}\`?`,
-      green: (image) => `Is a green start signal lit in \`${image}\`: green lights on the start light gantry above the start line, or the pit exit light at the end of the pit lane showing green?`,
       leadUpStrips: 3,
       clockSeconds: null,
     };
@@ -126,8 +172,6 @@ function sessionFor(type: SessionType): Session {
   const none = 'No session clock with the time left is shown, or it cannot be read. The F1 logo alone, or a "STARTS IN" countdown before the session, are not a session clock';
   const pitExit = {
     signal: 'pit exit' as const,
-    red: (image: string) => `Is the pit exit light (the traffic light at the end of the pit lane) showing red in \`${image}\`?`,
-    green: (image: string) => `Is the pit exit light (the traffic light at the end of the pit lane) showing green in \`${image}\`?`,
     leadUpStrips: 0,
   };
   if (type === 'practice') {
@@ -193,13 +237,28 @@ export interface LapReading {
   request: number;
 }
 
-/** The start signal as read in one frame: how sure Jev is that red start lights are lit, and that a green one is. */
-export interface LightReading {
-  frame: Frame;
+/** Visibility + state probabilities for one light source (overhead start gantry or pit exit light). */
+export interface SignalState {
+  visible: number;
   red: number;
   green: number;
+  off: number;
+}
+
+/** The start signals as read in one frame: overhead gantry lights (for races/sprints) and pit exit light. */
+export interface LightReading {
+  frame: Frame;
+  gantry: SignalState | null;
+  pitExit: SignalState;
   request: number;
 }
+
+/** Which physical signal transition we are following down to consecutive frames. */
+type SignalTransition = 'gantry-out' | 'gantry-green' | 'pit-green';
+/** Filter passed into `readLights` / `change` during refinement (`any-green` allows gantry or pit exit once zoomed). */
+type TransitionFilter = SignalTransition | 'any-green';
+/** Atomic classification of one frame's signal state for the final confirmation truth table. */
+type SignalPhase = 'before' | 'after' | 'unsettled' | 'hidden';
 
 /** One request's worth of looking: the frames read, and what was made of them. */
 export interface Look {
@@ -223,6 +282,8 @@ export interface Found {
   name: 'lights out' | 'green light';
   /** What showed it: the signal seen to change between two frames, or the session clock counted back. */
   by: 'light' | 'session clock';
+  /** Frame span of the final confirmation check (1 for consecutive frames, 2 when straddling a dimmed transition frame). */
+  spanFrames?: number;
   /**
    * By the light: Jev's yes to the two halves of the last check, the signal as it was in the frame before, and
    * changed in this one. By the clock: the least sure it was of any digit, for both.
@@ -610,73 +671,206 @@ export class Scan {
     return { seconds: this.source.timeOf(frame), frame, tickSeconds: tick.frame.time, reads, sure };
   }
 
-  /** The start signal in each of these frames, of the whole picture: how sure Jev is of the red light, and of the green. */
-  private async readLights(indices: number[]): Promise<LightReading[]> {
+  private static readSignalState(vis: unknown, state: unknown): SignalState {
+    const c = choiceOf(state as never);
+    return {
+      visible: noulOf(vis as never) ?? 0,
+      red: c?.probabilities.red ?? 0,
+      green: c?.probabilities.green ?? 0,
+      off: c?.probabilities.off ?? 0,
+    };
+  }
+
+  /**
+   * Asks Jev once to localize a small/distant start light with a `box` question so refinement strips and
+   * the final check can zoom in on it instead of reading a 10-20 px dot in a wide shot.
+   */
+  private async locateLightZoom(frame: Frame, kind: SignalTransition): Promise<View | null> {
+    const ref = pictureRef();
+    const reply = await this.jev.ask(
+      {
+        video: `A frame of a replay of an F1 ${this.session.name} showing the start signal light. ${this.session.definition}`,
+        frame: { video_time: clock(frame.time), image: ref },
+      },
+      { light_box: LIGHT_QUESTIONS.locateLight('frame.image', kind) },
+      [pic(ref, frame)],
+    );
+    const res = boxOf(reply.answers.light_box);
+    if (!res) return null;
+    const view = zoomViewFromBox(res.box, 'light');
+    if (!view?.box) return null;
+    const b = res.box;
+    const c = view.box;
+    this.log(
+      `box ${clock(frame.time)}: light at [${b.left.toFixed(2)}..${b.right.toFixed(2)}, ${b.top.toFixed(2)}..${b.bottom.toFixed(2)}] (conf ${(res.confidence ?? 0).toFixed(2)}) -> zooming to [${c.left.toFixed(2)}..${c.right.toFixed(2)}, ${c.top.toFixed(2)}..${c.bottom.toFixed(2)}]`,
+    );
+    return view;
+  }
+
+  /**
+   * The start signals in each of these frames, whole or zoomed on a detected light box: separate visibility
+   * + state questions for the F1 race start lights (gantry) and the F1 pit exit light, bundled in one request.
+   */
+  private async readLights(indices: number[], only?: TransitionFilter, view: View = WHOLE): Promise<LightReading[]> {
     const frames: Frame[] = [];
     for (const index of [...new Set(indices.map((i) => Math.min(this.source.lastIndex, Math.max(0, Math.round(i)))))].sort((a, b) => a - b)) {
-      frames.push(await this.source.capture(index));
+      frames.push(await this.source.capture(index, view));
     }
+    const askGantry = this.session.signal === 'lights' && only !== 'pit-green';
+    const askPit = this.session.signal === 'pit exit' || !only || only === 'pit-green' || only === 'any-green';
     const refs = frames.map(() => pictureRef());
     const questions: Record<string, Question> = {};
     frames.forEach((_, i) => {
-      questions[`red_${i}`] = { type: 'noul', instructions: this.session.red(`frames[${i}].image`) };
-      questions[`green_${i}`] = { type: 'noul', instructions: this.session.green(`frames[${i}].image`) };
+      const img = `frames[${i}].image`;
+      if (askGantry) {
+        questions[`gantry_vis_${i}`] = LIGHT_QUESTIONS.gantryVisible(img);
+        questions[`gantry_state_${i}`] = LIGHT_QUESTIONS.gantryState(img);
+      }
+      if (askPit) {
+        questions[`pit_vis_${i}`] = LIGHT_QUESTIONS.pitExitVisible(img);
+        questions[`pit_state_${i}`] = LIGHT_QUESTIONS.pitExitState(img);
+      }
     });
+    const zoomed = view.box ? ', zoomed in on the start signal light' : '';
     const reply = await this.jev.ask(
       {
-        video: `Frames of a replay of an F1 ${this.session.name}, in time order, from the seconds around its start. ${this.session.definition}`,
+        video: `Frames of a replay of an F1 ${this.session.name}, in time order, from the seconds around its start${zoomed}. ${this.session.definition}`,
         frames: frames.map((f, i) => ({ video_time: clock(f.time), image: refs[i] })),
       },
       questions,
       frames.map((f, i) => pic(refs[i], f)),
     );
-    return frames.map((frame, i) => ({ frame, red: noulOf(reply.answers[`red_${i}`]) ?? 0, green: noulOf(reply.answers[`green_${i}`]) ?? 0, request: reply.n }));
+    const hidden: SignalState = { visible: 0, red: 0, green: 0, off: 0 };
+    return frames.map((frame, i) => ({
+      frame,
+      gantry: askGantry ? Scan.readSignalState(reply.answers[`gantry_vis_${i}`], reply.answers[`gantry_state_${i}`]) : null,
+      pitExit: askPit ? Scan.readSignalState(reply.answers[`pit_vis_${i}`], reply.answers[`pit_state_${i}`]) : hidden,
+      request: reply.n,
+    }));
+  }
+
+  private static signalOf(reading: LightReading, kind: SignalTransition): SignalState | null {
+    return kind === 'pit-green' ? reading.pitExit : reading.gantry;
+  }
+
+  private static isVisible(s: SignalState | null | undefined): s is SignalState {
+    return !!s && s.visible >= VISIBLE;
+  }
+
+  /** Finds a green-light turn-on (`not-green -> green`) in a list of visible readings for one light source. */
+  private static greenChange(visible: { i: number; s: SignalState }[]): { from: number; to: number } | null {
+    // High-confidence green (>= LIT) first.
+    const toPos = visible.findIndex((x) => x.s.green >= LIT);
+    let fromPos = toPos - 1;
+    while (fromPos >= 0 && visible[fromPos].s.green > 1 - YES) fromPos -= 1;
+    if (toPos > 0 && fromPos >= 0) return { from: visible[fromPos].i, to: visible[toPos].i };
+    // Relative green rise for small/distant lights (e.g. edge pit-exit light reading 0.01 -> 0.62 on a wide shot).
+    const relTo = visible.findIndex((x) => x.s.green >= YES);
+    if (relTo > 0) {
+      let relFrom = relTo - 1;
+      while (relFrom >= 0 && visible[relFrom].s.green > 1 - YES) relFrom -= 1;
+      if (relFrom >= 0 && visible[relTo].s.green - visible[relFrom].s.green >= SIGNAL_DROP) {
+        return { from: visible[relFrom].i, to: visible[relTo].i };
+      }
+    }
+    return null;
   }
 
   /**
-   * Where the start signal changes in a strip. For a race: the last frame the red lights are lit in and the first
-   * they are out in, or else the last frame with no green light and the first with one. For qualifying: the last
-   * frame the pit exit light is red in and the first it is green in. The two are neighbours when the change is
-   * clean, and further apart when Jev is unsure of the frames between. Null when no change is seen.
+   * Where the start signal changes in a strip, evaluating the truth table over visibility + state:
+   * frames where a light is not visible (cutaways, medical-car shots, camera switches) are ignored rather
+   * than mistaken for dark/unlit lights.
    */
-  private change(lights: LightReading[], only?: 'red' | 'green'): { from: number; to: number; by: 'red' | 'green' } | null {
+  private change(lights: LightReading[], only?: TransitionFilter): { from: number; to: number; by: SignalTransition } | null {
     if (this.session.signal === 'pit exit') {
-      // Red, and then green: a picture that cuts to a light already green shows no change. The light is small in
-      // the picture, among other red lamps, and Jev's two readings of it move with what else is in the request:
-      // green has read 0.42 right after turning, and red 0.49 right before. So a frame is red when it reads a
-      // good deal more red than green, and green is measured against what it read while the light was red.
-      // Between two frames already known to be either side of the change, the first is the red one.
-      const red = only ? 0 : lights.findIndex((l) => l.red - l.green >= GREEN_RISE);
-      if (red < 0) return null;
-      let low = lights[red].green;
-      for (let to = red + 1; to < lights.length; to += 1) {
-        const l = lights[to];
-        if (l.green - low >= GREEN_RISE) {
-          let from = to - 1;
-          while (from > red && lights[from].green - low >= GREEN_RISE / 2) from -= 1;
-          return { from, to, by: 'green' };
+      // Qualifying/practice: pit exit light must be visible and red before turning visible and green.
+      const visible = lights.map((l, i) => ({ i, s: l.pitExit })).filter((x) => Scan.isVisible(x.s));
+      const redIdx = only ? 0 : visible.findIndex((x) => x.s.red - x.s.green >= GREEN_RISE);
+      if (redIdx < 0 || visible.length < 2) return null;
+      let low = visible[redIdx].s.green;
+      for (let t = redIdx + 1; t < visible.length; t += 1) {
+        const s = visible[t].s;
+        if (s.green - low >= GREEN_RISE) {
+          let f = t - 1;
+          while (f > redIdx && visible[f].s.green - low >= GREEN_RISE / 2) f -= 1;
+          return { from: visible[f].i, to: visible[t].i, by: 'pit-green' };
         }
-        if (l.red - l.green >= GREEN_RISE) low = Math.min(low, l.green);
+        if (s.red - s.green >= GREEN_RISE) low = Math.min(low, s.green);
       }
       return null;
     }
-    if (only !== 'green') {
-      // Out, after having been lit: the lights are off as well before they come on.
-      const lit = lights.findIndex((l) => l.red >= LIT);
-      const to = lit < 0 ? -1 : lights.findIndex((l, i) => i > lit && l.red <= 1 - YES);
-      if (to > 0) {
-        let from = to - 1;
-        while (lights[from].red < LIT) from -= 1;
-        return { from, to, by: 'red' };
+
+    if (!only || only === 'gantry-out') {
+      // Race/sprint standing start: overhead gantry visible on both sides, transitioning red -> off.
+      // Pick the *last* red -> off transition so any earlier cutaway or pre-grid false read is skipped.
+      const visible = lights.map((l, i) => ({ i, s: l.gantry })).filter((x): x is { i: number; s: SignalState } => Scan.isVisible(x.s));
+      let lastFrom = -1;
+      let lastTo = -1;
+      for (let a = 0; a < visible.length; a += 1) {
+        if (visible[a].s.red < LIT) continue;
+        const b = visible.findIndex((x, k) => k > a && (x.s.off >= YES || x.s.red <= 1 - YES));
+        if (b > a) {
+          lastFrom = visible[a].i;
+          lastTo = visible[b].i;
+        }
+      }
+      if (lastFrom >= 0) return { from: lastFrom, to: lastTo, by: 'gantry-out' };
+      if (only === 'gantry-out') {
+        let best: { from: number; to: number; drop: number } | null = null;
+        for (let k = 1; k < visible.length; k += 1) {
+          const drop = visible[k - 1].s.red - visible[k].s.red;
+          if (visible[k - 1].s.red >= YES && drop >= SIGNAL_DROP && (!best || drop > best.drop)) {
+            best = { from: visible[k - 1].i, to: visible[k].i, drop };
+          }
+        }
+        if (best) return { from: best.from, to: best.to, by: 'gantry-out' };
       }
     }
-    if (only !== 'red') {
-      const to = lights.findIndex((l) => l.green >= LIT);
-      let from = to - 1;
-      while (from >= 0 && lights[from].green > 1 - YES) from -= 1;
-      if (to > 0 && from >= 0) return { from, to, by: 'green' };
+
+    if (!only || only === 'pit-green' || only === 'any-green') {
+      // Safety-car start from the pit lane: pit exit light visible on both sides, transitioning not-green -> green.
+      const visible = lights.map((l, i) => ({ i, s: l.pitExit })).filter((x) => Scan.isVisible(x.s));
+      const hit = Scan.greenChange(visible);
+      if (hit) return { ...hit, by: 'pit-green' };
     }
+
+    if (!only || only === 'gantry-green' || only === 'any-green') {
+      // Safety-car start from the grid: overhead gantry visible on both sides, transitioning not-green -> green.
+      const visible = lights.map((l, i) => ({ i, s: l.gantry })).filter((x): x is { i: number; s: SignalState } => Scan.isVisible(x.s));
+      const hit = Scan.greenChange(visible);
+      if (hit) return { ...hit, by: 'gantry-green' };
+    }
+
     return null;
+  }
+
+  private static describeReading(l: LightReading): string {
+    const parts: string[] = [];
+    if (l.gantry && l.gantry.visible >= VISIBLE) {
+      parts.push(`gantry(v=${l.gantry.visible.toFixed(2)} r=${l.gantry.red.toFixed(2)} g=${l.gantry.green.toFixed(2)} o=${l.gantry.off.toFixed(2)})`);
+    }
+    if (l.pitExit.visible >= VISIBLE) {
+      parts.push(`pit(v=${l.pitExit.visible.toFixed(2)} r=${l.pitExit.red.toFixed(2)} g=${l.pitExit.green.toFixed(2)} o=${l.pitExit.off.toFixed(2)})`);
+    }
+    if (!parts.length) {
+      const gv = l.gantry ? `gv=${l.gantry.visible.toFixed(2)} ` : '';
+      parts.push(`hidden(${gv}pv=${l.pitExit.visible.toFixed(2)})`);
+    }
+    return `${clock(l.frame.time)} ${parts.join(' ')}`;
+  }
+
+  private static noteOf(l: LightReading, only?: TransitionFilter): string {
+    if (only === 'pit-green' || ((!only || only === 'any-green') && !Scan.isVisible(l.gantry) && Scan.isVisible(l.pitExit))) {
+      if (!Scan.isVisible(l.pitExit)) return '';
+      if (l.pitExit.green >= LIT) return 'green';
+      if (l.pitExit.red >= LIT) return 'red';
+      return '';
+    }
+    if (Scan.isVisible(l.gantry)) {
+      if (l.gantry.red >= LIT) return 'red';
+      if (l.gantry.green >= LIT) return 'green';
+    }
+    return '';
   }
 
   /**
@@ -688,19 +882,24 @@ export class Scan {
   private async follow(around?: { from: number; to: number }): Promise<boolean> {
     const seen = this.lapSeen!;
     const coarse = Math.max(1, Math.round(LEAD_UP_SPACING * this.source.fps));
-    const look = async (indices: number[], spacing: number, only?: 'red' | 'green') => {
-      const lights = await this.readLights(indices);
+    const look = async (indices: number[], spacing: number, only?: TransitionFilter, view: View = WHOLE) => {
+      const lights = await this.readLights(indices, only, view);
       const found = this.change(lights, only);
-      this.log(`lights: ${lights.map((l) => `${clock(l.frame.time)} red ${l.red.toFixed(2)} green ${l.green.toFixed(2)}`).join(', ')}`);
+      this.log(`lights: ${lights.map(Scan.describeReading).join(', ')}`);
       const span = `${clock(lights[0].frame.time)} to ${clock(lights.at(-1)!.frame.time)}`;
       const apart = spacing <= 1 ? 'consecutive frames' : `${this.apart(spacing)} apart`;
       const between = found ? `between ${clock(lights[found.from].frame.time)} and ${clock(lights[found.to].frame.time)}` : '';
-      const green = this.session.signal === 'pit exit' ? 'the pit exit light turns green' : 'a green light comes on';
-      const what = found ? (found.by === 'red' ? `the red start lights go out ${between}` : `${green} ${between}`) : 'the start signal is not seen to change';
+      const what = !found
+        ? 'the start signal is not seen to change'
+        : found.by === 'gantry-out'
+          ? `the red start lights go out ${between}`
+          : found.by === 'pit-green'
+            ? `the pit exit light turns green ${between}`
+            : `the start lights turn green ${between}`;
       await this.onLook({
         kind: 'lights',
         frames: lights.map((l) => l.frame),
-        notes: lights.map((l) => (l.red >= LIT ? 'red' : l.green >= LIT ? 'green' : '')),
+        notes: lights.map((l) => Scan.noteOf(l, only)),
         hit: found ? lights[found.to].frame.index : null,
         text: `Read the start signal, ${span}, ${apart}: ${what}.`,
         request: lights[0].request,
@@ -711,93 +910,263 @@ export class Scan {
     let end = seen.index;
     let lo = -1;
     let hi = -1;
-    let by: 'red' | 'green' | null = null;
+    let prevLo: number | null = null;
+    let nextHi: number | null = null;
+    let by: SignalTransition | null = null;
+    let coarseFrom: LightReading | null = null;
+    let coarseTo: LightReading | null = null;
+    const recordCoarse = (lights: LightReading[], found: { from: number; to: number; by: SignalTransition }) => {
+      lo = lights[found.from].frame.index;
+      hi = lights[found.to].frame.index;
+      prevLo = found.from > 0 ? lights[found.from - 1].frame.index : null;
+      nextHi = found.to + 1 < lights.length ? lights[found.to + 1].frame.index : null;
+      by = found.by;
+      coarseFrom = lights[found.from];
+      coarseTo = lights[found.to];
+    };
     if (around) {
       // Where the clock puts the start: one strip across the seconds around it, and nowhere else.
       const spacing = Math.max(1, Math.ceil((around.to - around.from) / (STRIP - 1)));
-      const { lights, found } = await look(Array.from({ length: STRIP }, (_, k) => Math.min(around.to, around.from + k * spacing)), spacing);
-      if (found) {
-        lo = lights[found.from].frame.index;
-        hi = lights[found.to].frame.index;
-        by = found.by;
-      }
+      const { lights, found } = await look(Array.from({ length: STRIP }, (_, k) => Math.min(around.to, around.from + k * spacing)), spacing, 'pit-green');
+      if (found) recordCoarse(lights, found);
     }
     for (let back = 0; !around && back < this.session.leadUpStrips && by === null && end > 0; back += 1) {
       const { lights, found } = await look(Array.from({ length: STRIP }, (_, k) => end - (STRIP - 1 - k) * coarse), coarse);
-      if (found) {
-        lo = lights[found.from].frame.index;
-        hi = lights[found.to].frame.index;
-        by = found.by;
-      }
-      end = lights[0].frame.index;
+      if (found) recordCoarse(lights, found);
+      // Overlap consecutive lead-up strips by 2 frames so a lights-out near the seam always has dark context.
+      end = lights[Math.min(2, lights.length - 1)].frame.index;
     }
-    if (by === null) return false;
+    if (by === null || !coarseFrom || !coarseTo) return false;
     this.bracket = { from: this.source.timeOf(lo), to: this.source.timeOf(hi) };
+
+    // When the coarse bracket had modest visibility or state confidence on a wide shot (e.g. a tiny pit-exit
+    // light at the edge of the screen), ask Jev once for a bounding box and zoom in for refinement & check.
+    let view: View = WHOLE;
+    const sFrom = Scan.signalOf(coarseFrom, by);
+    const sTo = Scan.signalOf(coarseTo, by);
+    const needsZoom =
+      (sFrom?.visible ?? 0) < LIT ||
+      (sTo?.visible ?? 0) < LIT ||
+      (by === 'gantry-out' ? (sFrom?.red ?? 0) < LIT || (sTo?.off ?? 0) < LIT : (sTo?.green ?? 0) < LIT);
+    if (needsZoom) {
+      const litFrame = by === 'gantry-out' ? (coarseFrom as LightReading).frame : (coarseTo as LightReading).frame;
+      view = (await this.locateLightZoom(litFrame, by)) ?? WHOLE;
+    }
+
+    const maxConsecutive = STRIP - 1 - 2 * CONSECUTIVE_MARGIN;
+    const isAllAfter = (lights: LightReading[], kind: SignalTransition) => {
+      const visible = lights.map((l) => Scan.signalOf(l, kind)).filter(Scan.isVisible);
+      if (!visible.length) return false;
+      return kind === 'gantry-out'
+        ? visible.every((s) => s.red < LIT) && visible.at(-1)!.red < YES
+        : visible.every((s) => s.green > 1 - LIT) && visible[0].green > 1 - YES;
+    };
+    const isAllBefore = (lights: LightReading[], kind: SignalTransition) => {
+      const visible = lights.map((l) => Scan.signalOf(l, kind)).filter(Scan.isVisible);
+      if (!visible.length) return false;
+      return kind === 'gantry-out'
+        ? visible.every((s) => s.red > 1 - LIT) && visible[0].red >= YES
+        : visible.every((s) => s.green < LIT) && visible.at(-1)!.green <= 1 - YES;
+    };
+    let shifted = 0;
     for (;;) {
       const between = hi - lo;
-      const spacing = Math.max(1, Math.ceil(between / (STRIP - 1)));
-      // Once consecutive, the two neighbours sit in the middle, with what led up to them on either side.
-      const indices = spacing === 1 ? Array.from({ length: STRIP }, (_, k) => lo - Math.floor((STRIP - 1 - between) / 2) + k) : Array.from({ length: STRIP }, (_, k) => Math.min(hi, lo + k * spacing));
-      const { lights, found } = await look(indices, spacing, by);
-      if (!found) return false;
-      // The answer is the first frame the signal is no longer as it was in. When Jev was unsure of a frame between
-      // the two, that frame is tried first and the ones after it next: the last frame with the lights lit has read
-      // 0.79, just short of lit.
-      if (spacing === 1) {
-        for (let k = found.from + 1; k <= found.to; k += 1) {
-          if (await this.check(lights[k - 1].frame, lights[k].frame)) return true;
+      // Keep context frames on both sides of the bracket before dropping to consecutive frames so Jev never
+      // sees an edge-squeezed 7:1 strip (which pulls the lone dark frame's probability up).
+      const spacing = between <= maxConsecutive ? 1 : Math.max(2, Math.ceil(between / (STRIP - 1)));
+      const pad = Math.floor(((STRIP - 1) * spacing - between) / 2);
+      const indices = Array.from({ length: STRIP }, (_, k) => lo - pad + k * spacing);
+      // Once zoomed into a green start light, allow either pit-green or gantry-green in case the close-up
+      // clarifies which light source it is.
+      const filter: TransitionFilter = view !== WHOLE && by !== 'gantry-out' && this.session.signal === 'lights' ? 'any-green' : by;
+      let { lights, found } = await look(indices, spacing, filter, view);
+      if (!found && view !== WHOLE) {
+        const anyVisible = lights.some((l) => Scan.isVisible(l.gantry) || Scan.isVisible(l.pitExit));
+        if (!anyVisible) {
+          this.log('box: light left the zoomed crop (camera move/cut); falling back to whole frames');
+          view = WHOLE;
+          ({ lights, found } = await look(indices, spacing, by, WHOLE));
+        }
+      }
+      if (!found) {
+        // Coarse multi-frame strips can smear "lit" onto the first dark frame (or vice versa): when refining
+        // [lo, hi] reveals all frames are already past (or still before) the transition, step once into the
+        // neighbouring interval from the previous strip.
+        if (this.session.signal === 'lights' && shifted < 1) {
+          if (isAllAfter(lights, by) && prevLo !== null && prevLo < lo) {
+            this.log(`lights: ${clock(this.source.timeOf(lo))}..${clock(this.source.timeOf(hi))} is already past the start; shifting back to ${clock(this.source.timeOf(prevLo))}..${clock(this.source.timeOf(lo))}`);
+            hi = lo;
+            lo = prevLo;
+            prevLo = null;
+            nextHi = null;
+            shifted += 1;
+            this.bracket = { from: this.source.timeOf(lo), to: this.source.timeOf(hi) };
+            continue;
+          }
+          if (isAllBefore(lights, by) && nextHi !== null && nextHi > hi) {
+            this.log(`lights: ${clock(this.source.timeOf(lo))}..${clock(this.source.timeOf(hi))} is still before the start; shifting forward to ${clock(this.source.timeOf(hi))}..${clock(this.source.timeOf(nextHi))}`);
+            lo = hi;
+            hi = nextHi;
+            prevLo = null;
+            nextHi = null;
+            shifted += 1;
+            this.bracket = { from: this.source.timeOf(lo), to: this.source.timeOf(hi) };
+            continue;
+          }
         }
         return false;
       }
-      lo = lights[found.from].frame.index;
-      hi = lights[found.to].frame.index;
+      by = found.by;
+      // The answer is the first frame clearly after the signal changes. Walk the boundary with the
+      // state-driven confirmation truth table, fetching neighbouring frames on demand if needed.
+      if (spacing === 1) {
+        return this.confirm(lights, found, by, view);
+      }
+      const nextLo = lights[found.from].frame.index;
+      const nextHiIdx = lights[found.to].frame.index;
       // No closer than before: Jev can't tell the frames between apart.
-      if (hi - lo >= between) return false;
+      if (nextHiIdx - nextLo >= between) return false;
+      prevLo = found.from > 0 ? lights[found.from - 1].frame.index : null;
+      nextHi = found.to + 1 < lights.length ? lights[found.to + 1].frame.index : null;
+      lo = nextLo;
+      hi = nextHiIdx;
+      shifted = 0;
       this.bracket = { from: this.source.timeOf(lo), to: this.source.timeOf(hi) };
     }
   }
 
+  private phaseOf(s: SignalState, kind: SignalTransition): SignalPhase {
+    if (!Scan.isVisible(s)) return 'hidden';
+    if (kind === 'gantry-out') {
+      if (s.red >= YES) return 'before';
+      if (s.off >= YES && s.red <= 1 - YES) return 'after';
+      return 'unsettled';
+    }
+    if (kind === 'pit-green' && this.session.signal === 'pit exit') {
+      if (s.red - s.green >= PLAIN_SIDE) return 'before';
+      if (s.green - s.red >= PLAIN_SIDE) return 'after';
+      return 'unsettled';
+    }
+    if (s.green <= 1 - YES) return 'before';
+    if (s.green >= YES) return 'after';
+    return 'unsettled';
+  }
+
   /**
-   * The last check of an answer: Jev is asked about the frame and the one before it alone. Lights out is the red
-   * lights lit before and out after. Behind the safety car it is no green light before and one after, and only
-   * shortly before the lap counter appears, because the formation lap of an ordinary start sets off on green too.
-   * For qualifying it is the pit exit light plainly red before and plainly green after: each reading 0.4 above
-   * the other. Anything less is not taken, and the session clock gives the start instead.
+   * Walks the final boundary using Jev's own atomic `before`/`after`/`unsettled` classifications, fetching
+   * neighbouring frames on demand when a mid-shutoff dimming frame sits on the boundary or when both checked
+   * frames land on the same side of the transition. Always selects `after` (the first clearly off/green frame).
    */
-  private async check(before: Frame, after: Frame): Promise<boolean> {
+  private async confirm(lights: LightReading[], found: { from: number; to: number }, kind: SignalTransition, view: View = WHOLE): Promise<boolean> {
+    const cache = new Map<number, Frame>(lights.map((l) => [l.frame.index, l.frame]));
+    const frameAt = async (index: number): Promise<Frame | null> => {
+      if (index < 0 || index > this.source.lastIndex) return null;
+      let frame = cache.get(index);
+      if (!frame) {
+        frame = await this.source.capture(index, view);
+        cache.set(index, frame);
+      }
+      return frame;
+    };
+
+    const tried = new Set<string>();
+    let bIdx = lights[found.from].frame.index;
+    let aIdx = bIdx + 1;
+
+    for (let step = 0; step < MAX_CONFIRM_STEPS; step += 1) {
+      const key = `${bIdx}:${aIdx}`;
+      if (tried.has(key)) break;
+      tried.add(key);
+
+      const before = await frameAt(bIdx);
+      const after = await frameAt(aIdx);
+      if (!before || !after) break;
+
+      const res = await this.check(before, after, kind, view);
+      if (res.ok) return true;
+
+      if (res.beforePhase === 'before' && res.afterPhase === 'unsettled') {
+        if (aIdx - bIdx >= MAX_CONFIRM_SPAN) break;
+        aIdx += 1;
+      } else if (res.beforePhase === 'unsettled' && res.afterPhase === 'after') {
+        if (aIdx - bIdx >= MAX_CONFIRM_SPAN) break;
+        bIdx -= 1;
+      } else if (res.beforePhase === 'before' && res.afterPhase === 'before') {
+        bIdx = aIdx;
+        aIdx = aIdx + 1;
+      } else if (res.beforePhase === 'after' && res.afterPhase === 'after') {
+        aIdx = bIdx;
+        bIdx = bIdx - 1;
+      } else {
+        break;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * The last check of an answer: Jev is asked about the two boundary frames alone, using the same atomic
+   * visibility + state questions. Both frames must have the target light visible, so a camera cut to an
+   * already-green pit exit light or an obscured gantry is never accepted.
+   */
+  private async check(before: Frame, after: Frame, kind: SignalTransition, view: View = WHOLE): Promise<{ ok: boolean; beforePhase: SignalPhase; afterPhase: SignalPhase }> {
+    const gap = Math.max(1, after.index - before.index);
+    const pair = gap === 1 ? 'Two consecutive frames' : `Two frames (${gap} frames apart, straddling a transition frame)`;
+    const zoomed = view.box ? ' (zoomed in on the start signal light)' : '';
     const refs = [pictureRef(), pictureRef()];
+    const isPit = kind === 'pit-green';
+    const questions: Record<string, Question> = isPit
+      ? {
+          pit_vis_before: LIGHT_QUESTIONS.pitExitVisible('before.image'),
+          pit_state_before: LIGHT_QUESTIONS.pitExitState('before.image'),
+          pit_vis_after: LIGHT_QUESTIONS.pitExitVisible('after.image'),
+          pit_state_after: LIGHT_QUESTIONS.pitExitState('after.image'),
+        }
+      : {
+          gantry_vis_before: LIGHT_QUESTIONS.gantryVisible('before.image'),
+          gantry_state_before: LIGHT_QUESTIONS.gantryState('before.image'),
+          gantry_vis_after: LIGHT_QUESTIONS.gantryVisible('after.image'),
+          gantry_state_after: LIGHT_QUESTIONS.gantryState('after.image'),
+        };
     const reply = await this.jev.ask(
-      { video: `Two consecutive frames of a replay of an F1 ${this.session.name}. ${this.session.definition}`, before: { video_time: clock(before.time), image: refs[0] }, after: { video_time: clock(after.time), image: refs[1] } },
-      {
-        before: { type: 'noul', instructions: this.session.red('before.image') },
-        after: { type: 'noul', instructions: this.session.red('after.image') },
-        green_before: { type: 'noul', instructions: this.session.green('before.image') },
-        green_after: { type: 'noul', instructions: this.session.green('after.image') },
-      },
+      { video: `${pair}${zoomed} of a replay of an F1 ${this.session.name}. ${this.session.definition}`, before: { video_time: clock(before.time), image: refs[0] }, after: { video_time: clock(after.time), image: refs[1] } },
+      questions,
       [
         pic(refs[0], before),
         pic(refs[1], after),
       ],
     );
-    const b = noulOf(reply.answers.before) ?? 0;
-    const a = noulOf(reply.answers.after) ?? 0;
-    const gb = noulOf(reply.answers.green_before) ?? 0;
-    const ga = noulOf(reply.answers.green_after) ?? 0;
-    const pit = this.session.signal === 'pit exit';
+    const b = isPit
+      ? Scan.readSignalState(reply.answers.pit_vis_before, reply.answers.pit_state_before)
+      : Scan.readSignalState(reply.answers.gantry_vis_before, reply.answers.gantry_state_before);
+    const a = isPit
+      ? Scan.readSignalState(reply.answers.pit_vis_after, reply.answers.pit_state_after)
+      : Scan.readSignalState(reply.answers.gantry_vis_after, reply.answers.gantry_state_after);
+
+    const beforePhase = this.phaseOf(b, kind);
+    const afterPhase = this.phaseOf(a, kind);
     const toCounter = (this.lapSeen!.index - after.index) / this.source.fps;
     const near = toCounter >= 0 && toCounter <= GREEN_BEFORE_COUNTER;
-    const lightsOut = !pit && b >= YES && a <= 1 - YES;
-    const greenOn = pit ? b - gb >= PLAIN_SIDE && ga - a >= PLAIN_SIDE && near : !lightsOut && gb <= 1 - YES && ga >= YES && near;
+    const pitSession = this.session.signal === 'pit exit';
+    const lightsOut = kind === 'gantry-out' && beforePhase === 'before' && afterPhase === 'after';
+    const greenOn = kind !== 'gantry-out' && beforePhase === 'before' && afterPhase === 'after' && near;
     const ok = lightsOut || greenOn;
-    const read = pit
-      ? `the pit exit light red ${b.toFixed(2)} before and ${a.toFixed(2)} after, green ${gb.toFixed(2)} before and ${ga.toFixed(2)} after`
-      : `red lights lit ${b.toFixed(2)} before and ${a.toFixed(2)} after, a green light ${gb.toFixed(2)} before and ${ga.toFixed(2)} after`;
-    this.log(`check ${clock(after.time)}: ${read} -> ${ok ? `accepted${greenOn && !pit ? ' as a start behind the safety car' : ''}` : 'not accepted'}`);
+    const label = isPit ? 'pit exit light' : 'start gantry';
+    const read = `${label} visible ${b.visible.toFixed(2)}/${a.visible.toFixed(2)}, red ${b.red.toFixed(2)}->${a.red.toFixed(2)}, green ${b.green.toFixed(2)}->${a.green.toFixed(2)}, off ${b.off.toFixed(2)}->${a.off.toFixed(2)}`;
+    this.log(`check ${clock(after.time)}: ${read} -> ${ok ? `accepted${greenOn && !pitSession ? ' as a start behind the safety car' : ''}` : 'not accepted'}`);
     if (ok) {
-      this.found = { seconds: after.time, frame: after.index, name: greenOn ? 'green light' : 'lights out', by: 'light', before: pit ? b : greenOn ? 1 - gb : b, after: greenOn ? ga : 1 - a };
+      this.found = {
+        seconds: after.time,
+        frame: after.index,
+        name: greenOn ? 'green light' : 'lights out',
+        by: 'light',
+        spanFrames: gap,
+        before: lightsOut ? b.red : pitSession ? b.red : 1 - b.green,
+        after: lightsOut ? a.off : a.green,
+      };
     }
     const verdict = ok ? `Accepted: ${greenOn ? 'green light' : 'lights out'} is at ${clock(after.time)} (${after.time.toFixed(2)} s)` : 'Not accepted: the change is not between these two';
     await this.onLook({ kind: 'check', frames: [before, after], notes: ['before', 'after'], hit: ok ? after.index : null, text: `Checked ${clock(before.time)} and ${clock(after.time)}: ${read}. ${verdict}.`, request: reply.n });
-    return ok;
+    return { ok, beforePhase, afterPhase };
   }
 }

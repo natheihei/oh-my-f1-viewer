@@ -188,14 +188,16 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
 
   fs.mkdirSync(runDir, { recursive: true });
   let reason: string | null = null;
+  let scanError: unknown = null;
   try {
     await scan.run();
     reason = scan.reason;
   } catch (e) {
-    reason = (e as Error).message;
+    scanError = e;
+    reason = (e as Error)?.message ?? String(e);
   }
 
-  const found = scan.found;
+  const found = scanError ? null : scan.found;
   const file: StartFile = {
     contentId: replay.contentId,
     sessionKey: replay.sessionKey ? Number(replay.sessionKey) : null,
@@ -204,7 +206,7 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
     title: replay.title,
     type: replay.type,
     found: !!found,
-    start: found ? { name: found.name, ms: Math.round(found.seconds * 1000), frame: found.frame, fps: frames.fps, precisionMs: found.by === 'session clock' ? 1000 : Math.round(1000 / frames.fps) } : null,
+    start: found ? { name: found.name, ms: Math.round(found.seconds * 1000), frame: found.frame, fps: frames.fps, precisionMs: found.by === 'session clock' ? 1000 : Math.round(((found.spanFrames ?? 1) * 1000) / frames.fps) } : null,
     between: !found && scan.bracket ? { fromMs: Math.round(scan.bracket.from * 1000), toMs: Math.round(scan.bracket.to * 1000) } : null,
     by: found?.by ?? null,
     confidence: found ? { before: found.before, after: found.after } : null,
@@ -222,20 +224,32 @@ export async function findStart(input: RunInput): Promise<TraceFile> {
   };
   const trace: TraceFile = { ...file, steps, requests };
   fs.writeFileSync(path.join(runDir, 'trace.json'), `${JSON.stringify(trace, null, 2)}\n`);
+  if (scanError) {
+    log(`ERROR: ${reason} (${steps.length} steps, Jev $${jev.spent.usd.toFixed(4)})`);
+    log(`run kept in ${runDir}`);
+    throw scanError;
+  }
+
+  // Write both found and not_found results to starts/{contentId}.json atomically so batch mode can
+  // reconcile completed sessions directly from out/starts/ without a separate checkpoint file.
+  const startsDir = path.join(outRoot, 'starts');
+  fs.mkdirSync(startsDir, { recursive: true });
+  const startPath = path.join(startsDir, `${replay.contentId}.json`);
+  const tmpPath = `${startPath}.${process.pid}.${Date.now()}.tmp`;
+  fs.writeFileSync(tmpPath, `${JSON.stringify(file, null, 2)}\n`);
+  fs.renameSync(tmpPath, startPath);
+
   if (found) {
-    const startsDir = path.join(outRoot, 'starts');
-    fs.mkdirSync(startsDir, { recursive: true });
-    fs.writeFileSync(path.join(startsDir, `${replay.contentId}.json`), `${JSON.stringify(file, null, 2)}\n`);
     const second = found.by === 'light' && scan.clockStart ? `, the session clock says ${clock(scan.clockStart.seconds)} (${(scan.clockStart.seconds - found.seconds).toFixed(2)} s away)` : '';
     const text = `${found.name} at ${clock(found.seconds)} (${found.seconds.toFixed(2)} s) by the ${found.by}${second}, ${steps.length} steps, Jev $${jev.spent.usd.toFixed(4)}`;
-    log(`FOUND: ${text} -> ${path.join(startsDir, `${replay.contentId}.json`)}`);
+    log(`FOUND: ${text} -> ${startPath}`);
     // Leave the answer's frame on screen.
     await frames.capture(found.frame).catch(() => {});
     await page(`window.sf.status("Done.")`);
     await page(`window.sf.result(${JSON.stringify(`${replay.title}: ${text}`)})`);
   } else {
     const where = file.between ? ` It lies between ${clock(file.between.fromMs / 1000)} and ${clock(file.between.toMs / 1000)}.` : '';
-    log(`NOT FOUND: ${reason}${where} (${steps.length} steps, Jev $${jev.spent.usd.toFixed(4)})`);
+    log(`NOT FOUND: ${reason}${where} (${steps.length} steps, Jev $${jev.spent.usd.toFixed(4)}) -> ${startPath}`);
     await page(`window.sf.status("Done.")`);
     await page(`window.sf.result(${JSON.stringify(`${reason}${where}`)}, true)`);
   }

@@ -6,8 +6,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { parseArgs } from './args';
 import { resolveToken, signInWith, signOut, tokenFrom } from './auth';
+import { enumerateReplays, isFatalBatchError, planBatch, reconcileStarts, runBatch, type CatalogClient, type CatalogReplay } from './batch';
 import { parseEnvFile } from './config';
-import { clock, type Frame, type FrameSource } from './frames';
+import { clock, zoomViewFromBox, type Frame, type FrameSource, type View } from './frames';
 import { findStart, type RunInput } from './run';
 
 const FPS = 50;
@@ -26,9 +27,9 @@ function fakeSource(seconds: number): FrameSource {
     indexAt: (s: number) => Math.min(lastIndex, Math.max(0, Math.round(s * FPS))),
     timeOf: (i: number) => Math.round((i / FPS) * 1000) / 1000,
     // The corner of a frame is that frame again: the made-up Jev answers by what a question is about, not by the picture.
-    capture: async (wanted: number, view: { width: number } = { width: 1120 }): Promise<Frame> => {
+    capture: async (wanted: number, view: View = { box: null, width: 1120, name: 'whole' }): Promise<Frame> => {
       const index = Math.min(lastIndex, Math.max(0, Math.round(wanted)));
-      return { time: index / FPS, index, jpeg: Buffer.from(`frame:${index}`), width: view.width, height: view.width, file: `/nowhere/${index}.jpg`, full: `/nowhere/${index}_full.jpg` };
+      return { time: index / FPS, index, jpeg: Buffer.from(`frame:${index}:${view.name}`), width: view.width, height: view.width, file: `/nowhere/${index}.jpg`, full: `/nowhere/${index}_full.jpg` };
     },
   };
   return source as unknown as FrameSource;
@@ -44,12 +45,32 @@ interface World {
   length?: number;
   /** Whether the start signal is on screen as it changes. */
   lightShown: boolean;
-  /** A race started behind the safety car: no red lights, a light that turns green. */
+  /** A race started behind the safety car: no red lights, a light that turns green (on gantry, or pit lane when `safetyCarPit` is set). */
   safetyCar?: boolean;
+  /** Safety-car start from the pit lane: gantry is not visible, pit exit light is visible and turns red -> green. */
+  safetyCarPit?: boolean;
+  /** Tiny edge pit-exit light: low confidence on whole frame (g=0.62, vis=0.65), crystal clear once zoomed via Jev box. */
+  edgeGreenLight?: boolean;
+  /** Camera cuts directly to an already-green pit exit light (pit exit wasn't visible before): must NOT be accepted. */
+  pitCutToGreen?: boolean;
   /** Frames the lap counter is out of the picture in, as it is for a replay or under a banner: from, up to. */
   counterAway?: [number, number][];
   /** The last frame the lights are lit in reads as not quite lit, as one did at Silverstone: 0.7. */
   dimLastLit?: boolean;
+  /** Multi-frame context pull: in an 8-frame strip, the first dark frame reads 0.61 (Chinese GP pattern); 2-frame check is clean. */
+  pulledFirstDark?: boolean;
+  /** Coarse-strip bleed: on the 1.5 s coarse strip, the first dark frame after lights-out reads 0.87 (Barcelona GP pattern). */
+  coarseBleedLit?: boolean;
+  /** Safety-car green light reads 0.76 on refinement strips (just below LIT=0.80), 0.90 on coarse & 2-frame check (Bahrain-in-Malaysia pattern). */
+  dimGreenRefine?: boolean;
+  /** The frame right before lights out is half-dimmed mid-exposure, reading 0.52 in isolation (2026 Dutch GP pattern). */
+  midExposureShutoff?: boolean;
+  /** The frame right before lights out reads off on the 8-frame strip but half-dimmed (0.56) in isolation (2025 Bahrain GP pattern). */
+  afterMidExposureShutoff?: boolean;
+  /** On the consecutive strip, `start` itself is pulled to red=0.85 so check starts on `(start, start+1)` (both `after`) and must walk back. */
+  stripShiftForward?: boolean;
+  /** False pre-grid red spike 7–8 s before lights out (e.g. medical car tail lights in 2025 Qatar GP). */
+  preGridFalseRed?: boolean;
 }
 
 /** In a made-up race the lap counter comes up this long after the start, and a lap takes this long. */
@@ -72,14 +93,20 @@ function fakeJev(world: World): { fetch: typeof fetch; requests: number } {
     // As the SDK sends it: a form whose `request` part is the JSON, with each picture's bytes in a part of its own.
     const form = await new Response(init?.body, { headers: { 'Content-Type': init!.headers!['Content-Type'] } }).formData();
     const body = JSON.parse(String(form.get('request')));
-    const frames = new Map<string, number>();
+    const frames = new Map<string, { index: number; view: string }>();
     for (const [ref, asset] of Object.entries(body.assets as Record<string, { part: string }>)) {
-      frames.set(ref, Number((await (form.get(asset.part) as File).text()).split(':')[1]));
+      const [, idx, viewName] = (await (form.get(asset.part) as File).text()).split(':');
+      frames.set(ref, { index: Number(idx), view: viewName || 'whole' });
     }
-    const frameOf = (ref: string) => frames.get(ref)!;
+    const frameOf = (ref: string) => frames.get(ref)!.index;
+    const viewOf = (ref: string) => frames.get(ref)!.view;
     const answers: Record<string, unknown> = {};
     for (const [id, question] of Object.entries(body.questions as Record<string, any>)) {
       const options = question.criteria ? Object.keys(question.criteria) : [];
+      if (id === 'light_box') {
+        answers[id] = { type: 'box', box: { left: 0.01, right: 0.07, top: 0.37, bottom: 0.46 }, confidence: 0.46 };
+        continue;
+      }
       if (/^(seen|d\d)_\d+$/.test(id)) {
         // The clock's digits: whole seconds left, from three and a half seconds after the start.
         const i = frameOf(body.state.frames[Number(id.split('_')[1])].image);
@@ -96,16 +123,93 @@ function fakeJev(world: World): { fetch: typeof fetch; requests: number } {
         const first = world.qualifying ? world.starts.length < 2 || i < world.starts[1] : since < LAP;
         answers[id] = choice(since < COUNTER_AFTER || away ? 'none' : first ? 'first' : 'later', options);
       } else {
-        // The start signal in one picture: of a strip read on the way back from the lap counter, or of the last check.
-        const [what, which] = id.split('_');
-        const image = /\d/.test(which ?? '') ? body.state.frames[Number(which)].image : body.state[which ?? what].image;
+        // Atomic visibility + state questions for gantry and pit exit light (in a strip or the 2-frame check).
+        const m = id.match(/^(gantry|pit)_(vis|state)_(\d+|before|after)$/);
+        if (!m) throw new Error(`unexpected question id: ${id}`);
+        const [, source, kind, target] = m;
+        const isStrip = /^\d+$/.test(target);
+        const image = isStrip ? body.state.frames[Number(target)].image : body.state[target].image;
         const i = frameOf(image);
+        const zoomed = viewOf(image) === 'light';
+        const stripSpacing = isStrip && body.state.frames.length > 1 ? frameOf(body.state.frames[1].image) - frameOf(body.state.frames[0].image) : 0;
         const started = world.starts.some((s) => s <= i && i < s + 60 * FPS);
-        if (!world.lightShown) answers[id] = noul(false);
-        else if (world.qualifying) answers[id] = noul(what === 'green' ? started : !started && world.starts.some((s) => i < s && i >= s - 20 * FPS));
-        else if (what === 'green') answers[id] = noul(!!world.safetyCar && started);
-        else if (world.dimLastLit && world.starts.includes(i + 1)) answers[id] = { type: 'noul', noul: 0.7 };
-        else answers[id] = noul(!world.safetyCar && !started && world.starts.some((s) => i < s && i >= s - 4 * FPS));
+        const stateChoice = (red: number, green: number, off: number) => {
+          const probabilities = { red, green, off };
+          const pick = red >= green && red >= off ? 'red' : green >= off ? 'green' : 'off';
+          return { type: 'choice', choice: pick, confidence: probabilities[pick], probabilities };
+        };
+
+        if (world.edgeGreenLight) {
+          if (zoomed) {
+            // Zoomed into the edge pit-exit light: pit exit is crystal clear red -> green.
+            if (source === 'pit') {
+              if (kind === 'vis') answers[id] = noul(true);
+              else answers[id] = started ? stateChoice(0.01, 0.97, 0.02) : stateChoice(0.97, 0.01, 0.02);
+            } else {
+              if (kind === 'vis') answers[id] = noul(false);
+              else answers[id] = stateChoice(0.05, 0.05, 0.9);
+            }
+          } else {
+            // Wide shot: tiny edge light reads modestly on gantry (0.01 -> 0.62) and low on pit_vis.
+            if (source === 'gantry') {
+              if (kind === 'vis') answers[id] = { type: 'noul', noul: started ? 0.74 : 0.55 };
+              else answers[id] = started ? stateChoice(0.36, 0.62, 0.02) : stateChoice(0.66, 0.01, 0.33);
+            } else {
+              if (kind === 'vis') answers[id] = { type: 'noul', noul: 0.25 };
+              else answers[id] = stateChoice(0.5, 0.2, 0.3);
+            }
+          }
+          continue;
+        }
+
+        if (source === 'pit') {
+          const isPitRace = !!world.safetyCarPit || !!world.pitCutToGreen;
+          const visible = world.lightShown && (world.qualifying || (isPitRace && (!world.pitCutToGreen || started)));
+          if (kind === 'vis') {
+            answers[id] = noul(visible);
+          } else if (!visible) {
+            answers[id] = stateChoice(0.05, 0.05, 0.9);
+          } else if (started) {
+            if (world.dimGreenRefine && isStrip && stripSpacing < 50) answers[id] = stateChoice(0.14, 0.76, 0.1);
+            else answers[id] = stateChoice(0.01, 0.97, 0.02);
+          } else if (world.starts.some((s) => i < s && i >= s - 20 * FPS)) {
+            answers[id] = stateChoice(0.97, 0.01, 0.02);
+          } else {
+            answers[id] = stateChoice(0.02, 0.02, 0.96);
+          }
+        } else {
+          // Gantry start lights
+          const visible = world.lightShown && !world.qualifying && !world.safetyCarPit && !world.pitCutToGreen;
+          if (kind === 'vis') {
+            answers[id] = noul(visible);
+          } else if (!visible) {
+            answers[id] = stateChoice(0.05, 0.05, 0.9);
+          } else if (world.safetyCar) {
+            if (!started) answers[id] = stateChoice(0.02, 0.02, 0.96);
+            else if (world.dimGreenRefine && isStrip && stripSpacing < 50) answers[id] = stateChoice(0.14, 0.76, 0.1);
+            else answers[id] = stateChoice(0.01, 0.97, 0.02);
+          } else if (world.dimLastLit && world.starts.includes(i + 1)) {
+            answers[id] = stateChoice(0.7, 0.01, 0.29);
+          } else if (world.midExposureShutoff && world.starts.includes(i + 1)) {
+            const r = isStrip ? 0.8 : 0.52;
+            answers[id] = stateChoice(r, 0.01, 1 - r - 0.01);
+          } else if (world.afterMidExposureShutoff && world.starts.includes(i + 1)) {
+            const r = isStrip ? 0.2 : 0.56;
+            answers[id] = stateChoice(r, 0.01, 1 - r - 0.01);
+          } else if (world.stripShiftForward && isStrip && stripSpacing === 1 && world.starts.includes(i)) {
+            answers[id] = stateChoice(0.85, 0.01, 0.14);
+          } else if (world.pulledFirstDark && isStrip && world.starts.includes(i)) {
+            answers[id] = stateChoice(0.61, 0.01, 0.38);
+          } else if (world.coarseBleedLit && isStrip && stripSpacing >= 50 && world.starts.some((s) => i >= s && i < s + stripSpacing)) {
+            answers[id] = stateChoice(0.87, 0.01, 0.12);
+          } else if (world.preGridFalseRed && world.starts.some((s) => i >= s - 8 * FPS && i < s - 6 * FPS)) {
+            answers[id] = stateChoice(0.85, 0.01, 0.14);
+          } else if (!started && world.starts.some((s) => i < s && i >= s - 4 * FPS)) {
+            answers[id] = stateChoice(0.97, 0.01, 0.02);
+          } else {
+            answers[id] = stateChoice(0.01, 0.01, 0.98);
+          }
+        }
       }
     }
     return new Response(JSON.stringify({ model: 'jev-made-up', answers, usage: { input_tokens: 1000, output_tokens: 0 } }), { status: 200 });
@@ -273,6 +377,99 @@ describe('a run, on a made-up video', () => {
     expect(file.start).toMatchObject({ name: 'green light', frame: start, ms: 5_107_440, precisionMs: 20 });
   });
 
+  it('finds the pit exit green light of a safety-car start from the pit lane', async () => {
+    const start = 255_372; // 2025 Belgian GP pattern: gantry hidden, pit exit visible red -> green
+    const { input } = run({ starts: [start], lightShown: true, safetyCarPit: true }, 'race', 11_583);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'green light', frame: start, ms: 5_107_440, precisionMs: 20 });
+  });
+
+  it('does not accept a camera cut straight to an already-green pit exit light', async () => {
+    const start = 255_372; // 2026 Bahrain-in-Malaysia pattern: pit exit not visible before the cut
+    const { input } = run({ starts: [start], lightShown: true, pitCutToGreen: true }, 'race', 11_583);
+    const file = await findStart(input);
+    expect(file.found).toBe(false);
+  });
+
+  it('localizes a tiny edge green light with Jev box and zooms in for refinement and check', async () => {
+    const start = 255_372; // 2026 Bahrain-in-Malaysia edge pit-exit light pattern
+    const { input, lines } = run({ starts: [start], lightShown: true, edgeGreenLight: true }, 'race', 11_583);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'green light', frame: start, ms: 5_107_440, precisionMs: 20 });
+    expect(lines.some((l) => /^box .*zooming to \[0\.00\.\.0\.20/.test(l))).toBe(true);
+  });
+
+  it('recovers when multi-frame context pulls the first dark frame above 0.40 on the consecutive strip', async () => {
+    const start = 27_359; // 547.18 s (2026 Chinese GP pattern)
+    const { input } = run({ starts: [start], lightShown: true, pulledFirstDark: true }, 'race', 7_897);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'lights out', frame: start, ms: 547_180, precisionMs: 20 });
+  });
+
+  it('shifts back into the preceding coarse interval when coarse context bleed puts lo past lights out', async () => {
+    const start = 25_750; // 515.00 s (2026 Barcelona GP pattern)
+    const { input, lines } = run({ starts: [start], lightShown: true, coarseBleedLit: true }, 'race', 7_897);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'lights out', frame: start, ms: 515_000, precisionMs: 20 });
+    expect(lines.some((l) => /already past the start; shifting back/.test(l))).toBe(true);
+  });
+
+  it('refines a safety-car green light whose refinement probability lands just below LIT', async () => {
+    const start = 255_372;
+    const { input } = run({ starts: [start], lightShown: true, safetyCar: true, dimGreenRefine: true }, 'race', 11_583);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'green light', frame: start, ms: 5_107_440, precisionMs: 20 });
+  });
+
+  it('straddles a half-dimmed mid-exposure shutoff frame with a 2-frame check (40 ms precision)', async () => {
+    const start = 25_799; // 515.98 s (2026 Dutch GP pattern: 515.96 s half-dimmed at 0.52)
+    const { input } = run({ starts: [start], lightShown: true, midExposureShutoff: true }, 'race', 7_897);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'lights out', frame: start, ms: 515_980, precisionMs: 40 });
+    const checks = file.steps.filter((s) => s.kind === 'check');
+    expect(checks).toHaveLength(2);
+    expect(checks[0].result).toMatch(/Not accepted/);
+    expect(checks[1].result).toMatch(/Accepted: lights out is at 8:35\.98/);
+  });
+
+  it('steps `after` forward via the truth table when `after` is a half-dimmed shutoff frame', async () => {
+    const start = 26_544; // 530.88 s (2025 Bahrain GP pattern: 530.86 s reads red=0.56 in isolation)
+    const { input } = run({ starts: [start], lightShown: true, afterMidExposureShutoff: true }, 'race', 7_897);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'lights out', frame: start, ms: 530_880, precisionMs: 40 });
+    const checks = file.steps.filter((s) => s.kind === 'check');
+    expect(checks).toHaveLength(2);
+    expect(checks[0].result).toMatch(/Not accepted/);
+    expect(checks[1].result).toMatch(/Accepted: lights out is at 8:50\.88/);
+  });
+
+  it('walks backward via the truth table when both initially checked frames are already off', async () => {
+    const start = 26_680; // 533.60 s
+    const { input } = run({ starts: [start], lightShown: true, stripShiftForward: true }, 'race', 7_897);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'lights out', frame: start, ms: 533_600, precisionMs: 20 });
+    const checks = file.steps.filter((s) => s.kind === 'check');
+    expect(checks).toHaveLength(2);
+    expect(checks[0].result).toMatch(/Not accepted/);
+    expect(checks[1].result).toMatch(/Accepted: lights out is at 8:53\.60/);
+  });
+
+  it('ignores a pre-grid false red spike before the real start lights come on', async () => {
+    const start = 25_750; // 515.00 s (2025 Qatar GP pattern)
+    const { input } = run({ starts: [start], lightShown: true, preGridFalseRed: true }, 'race', 7_897);
+    const file = await findStart(input);
+    expect(file.found).toBe(true);
+    expect(file.start).toMatchObject({ name: 'lights out', frame: start, ms: 515_000, precisionMs: 20 });
+  });
+
   it('says so when the start signal is not shown, and where the lap counter comes up', async () => {
     const start = 26_680;
     const { input, dir } = run({ starts: [start], lightShown: false }, 'race', 7_897);
@@ -285,7 +482,18 @@ describe('a run, on a made-up video', () => {
     expect(file.steps.filter((s) => s.kind === 'check')).toHaveLength(0);
     expect(file.counter).toMatchObject({ shows: 'lap 1' });
     expect(file.between).toBeNull();
-    // Kept with the run, and not among the starts found.
+    // Kept with the run AND written to starts/{contentId}.json as found: false so batch mode reconciles it.
+    expect(fs.existsSync(path.join(dir, 'out', 'runs', 'one', 'trace.json'))).toBe(true);
+    const written = JSON.parse(fs.readFileSync(path.join(dir, 'out', 'starts', '42.json'), 'utf8'));
+    expect(written).toMatchObject({ contentId: 42, found: false, start: null, reason: expect.stringMatching(/start signal was not seen/) });
+  });
+
+  it('does not write starts/{contentId}.json when a runtime error interrupts the scan', async () => {
+    const { input, dir } = run({ starts: [26_680], lightShown: true }, 'race', 7_897);
+    input.frames.capture = async () => {
+      throw new Error('capture failed');
+    };
+    await expect(findStart(input)).rejects.toThrow(/capture failed/);
     expect(fs.existsSync(path.join(dir, 'out', 'runs', 'one', 'trace.json'))).toBe(true);
     expect(fs.existsSync(path.join(dir, 'out', 'starts', '42.json'))).toBe(false);
   });
@@ -428,11 +636,296 @@ describe('small things', () => {
     expect(clock(7_897, 0)).toBe('2:11:37');
   });
 
+  it('builds a clamped square zoom view from a Jev bounding box', () => {
+    const view = zoomViewFromBox({ left: 0.01, right: 0.07, top: 0.37, bottom: 0.46 }, 'light');
+    expect(view).not.toBeNull();
+    expect(view!.width).toBe(560);
+    expect(view!.box!.left).toBe(0);
+    expect(view!.box!.right).toBeCloseTo(0.2, 5);
+    expect(view!.box!.bottom - view!.box!.top).toBeCloseTo((0.2 * 16) / 9, 5);
+    expect(zoomViewFromBox({ left: 0.1, right: 0.9, top: 0.1, bottom: 0.9 })).toBeNull();
+    expect(zoomViewFromBox({ left: 0.5, right: 0.4, top: 0.1, bottom: 0.2 })).toBeNull();
+  });
+
   it('reads the command line', () => {
     expect(parseArgs(['--year', '2026', '--event', 'las vegas', '--session', 'sprint', '--user-data-dir=/x'])).toMatchObject({ year: 2026, event: 'las vegas', session: 'sprint', contentId: null });
     expect(parseArgs(['--content-id', '1000010442', '--keep-open'])).toMatchObject({ contentId: 1000010442, keepOpen: true });
     expect(parseArgs(['--session', 'sq']).session).toBe('sprint-qualifying');
     expect(parseArgs(['--session', 'fp2']).session).toBe('practice2');
     expect(() => parseArgs(['--session', 'warmup'])).toThrow(/--session is one of: race, sprint, qualifying, sprint-qualifying, practice1/);
+  });
+
+  it('reads batch mode flags and validates filter combinations', () => {
+    const parsed = parseArgs([
+      '--batch',
+      '--year',
+      '2023-2025,2026',
+      '--event',
+      'monaco,silverstone',
+      '--session',
+      'race,sq,fp',
+      '--concurrency',
+      '3',
+      '--retry-not-found',
+      '--dry-run',
+      '--limit',
+      '10',
+    ]);
+    expect(parsed).toMatchObject({
+      batch: true,
+      year: null,
+      years: [2023, 2024, 2025, 2026],
+      event: null,
+      events: ['monaco', 'silverstone'],
+      sessions: ['race', 'sprint-qualifying', 'practice'],
+      concurrency: 3,
+      retryNotFound: true,
+      dryRun: true,
+      limit: 10,
+    });
+    expect(parseArgs(['--batch', '-j', '2', '--years', '2024', '--force'])).toMatchObject({
+      batch: true,
+      year: 2024,
+      years: [2024],
+      concurrency: 2,
+      force: true,
+    });
+    expect(() => parseArgs(['--batch', '--concurrency', '0'])).toThrow(/positive integer/);
+    expect(() => parseArgs(['--batch', '--content-id', '42'])).toThrow(/--content-id cannot be used with --batch/);
+    expect(() => parseArgs(['--year', '2023-2025'])).toThrow(/Multiple years require --batch/);
+    expect(() => parseArgs(['--session', 'practice'])).toThrow(/require --batch/);
+  });
+});
+
+describe('batch mode', () => {
+  const sampleClient = (): CatalogClient => ({
+    getVodSeasons: async () => [
+      { year: 2022, pageId: 22 },
+      { year: 2023, pageId: 23 },
+      { year: 2024, pageId: 24 },
+    ],
+    listEvents: async (pageId) => {
+      if (pageId === 22) return [{ pageId: 2201, name: '2022 Bahrain Grand Prix', shortName: 'Bahrain Grand Prix', round: 1, startMs: 1, endMs: 2, isTest: false }];
+      if (pageId === 23) {
+        return [
+          { pageId: 2300, name: 'Pre-Season Testing', shortName: 'Testing', round: 0, startMs: 1, endMs: 2, isTest: true },
+          { pageId: 2301, name: 'Formula 1 Monaco Grand Prix 2023', shortName: 'Monaco Grand Prix', round: 6, startMs: 10, endMs: 20, isTest: false },
+          { pageId: 2302, name: 'Formula 1 British Grand Prix 2023', shortName: 'British Grand Prix', round: 10, startMs: 30, endMs: 40, isTest: false },
+        ];
+      }
+      return [{ pageId: 2401, name: 'Formula 1 Chinese Grand Prix 2024', shortName: 'Chinese Grand Prix', round: 5, startMs: 50, endMs: 60, isTest: false }];
+    },
+    listSessions: async (eventPageId, year) => {
+      if (eventPageId === 2301) {
+        return [
+          { contentId: 101, title: 'Practice 1', type: 'practice', year, startMs: 1, endMs: 2, meetingKey: '1', sessionKey: '11', hasOnboards: true, series: 'FORMULA 1', status: 'replay' },
+          { contentId: 102, title: 'Practice 2', type: 'practice', year, startMs: 3, endMs: 4, meetingKey: '1', sessionKey: '12', hasOnboards: true, series: 'FORMULA 1', status: 'replay' },
+          { contentId: 103, title: 'Pre-Race Show', type: 'show', year, startMs: 5, endMs: 6, meetingKey: '1', sessionKey: '13', hasOnboards: false, series: 'FORMULA 1', status: 'replay' },
+          { contentId: 104, title: 'Race', type: 'race', year, startMs: 7, endMs: 8, meetingKey: '1', sessionKey: '14', hasOnboards: true, series: 'FORMULA 1', status: 'replay' },
+          { contentId: 105, title: 'F2 Feature Race', type: 'race', year, startMs: 9, endMs: 10, meetingKey: '1', sessionKey: '15', hasOnboards: false, series: 'FORMULA 2', status: 'replay' },
+        ];
+      }
+      if (eventPageId === 2302) {
+        return [
+          { contentId: 201, title: 'Qualifying', type: 'qualifying', year, startMs: 1, endMs: 2, meetingKey: '2', sessionKey: '21', hasOnboards: true, series: 'FORMULA 1', status: 'replay' },
+          { contentId: 202, title: 'Race', type: 'race', year, startMs: 3, endMs: 4, meetingKey: '2', sessionKey: '22', hasOnboards: true, series: 'FORMULA 1', status: 'upcoming' },
+        ];
+      }
+      if (eventPageId === 2401) {
+        return [
+          { contentId: 301, title: 'Sprint Qualifying', type: 'sprint-qualifying', year, startMs: 1, endMs: 2, meetingKey: '3', sessionKey: '31', hasOnboards: true, series: 'FORMULA 1', status: 'replay' },
+          { contentId: 302, title: 'Sprint', type: 'sprint', year, startMs: 3, endMs: 4, meetingKey: '3', sessionKey: '32', hasOnboards: true, series: 'FORMULA 1', status: 'replay' },
+        ];
+      }
+      return [];
+    },
+  });
+
+  it('enumerates 2023+ F1 replay sessions and applies year, event, and session filters', async () => {
+    const client = sampleClient();
+    const all = await enumerateReplays(client);
+    expect(all.map((r) => r.contentId)).toEqual([101, 102, 104, 201, 301, 302]);
+
+    const onlyRacesAndSprints = await enumerateReplays(client, { sessions: ['race', 'sprint'] });
+    expect(onlyRacesAndSprints.map((r) => r.contentId)).toEqual([104, 302]);
+
+    const onlyFp2 = await enumerateReplays(client, { years: [2023], events: ['monaco'], sessions: ['practice2'] });
+    expect(onlyFp2.map((r) => r.contentId)).toEqual([102]);
+
+    const allPractice = await enumerateReplays(client, { sessions: ['practice'] });
+    expect(allPractice.map((r) => r.contentId)).toEqual([101, 102]);
+  });
+
+  it('reconciles found and not_found files from out/starts/ and plans resume cleanly', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'startfinder-batch-'));
+    dirs.push(dir);
+    const startsDir = path.join(dir, 'starts');
+    fs.mkdirSync(startsDir, { recursive: true });
+    fs.writeFileSync(path.join(startsDir, '101.json'), JSON.stringify({ contentId: 101, found: true, start: { ms: 500_000 }, by: 'light', reason: null }));
+    fs.writeFileSync(path.join(startsDir, '102.json'), JSON.stringify({ contentId: 102, found: false, start: null, by: null, reason: 'not shown' }));
+    fs.writeFileSync(path.join(startsDir, '104.json.tmp'), '{half written');
+    fs.writeFileSync(path.join(startsDir, '999.json'), 'not json');
+
+    const warnings: string[] = [];
+    const existing = reconcileStarts(dir, (...p) => warnings.push(p.join(' ')));
+    expect(existing.get(101)?.found).toBe(true);
+    expect(existing.get(102)?.found).toBe(false);
+    expect(existing.has(104)).toBe(false);
+    expect(warnings.some((w) => w.includes('999.json'))).toBe(true);
+
+    const items: CatalogReplay[] = [101, 102, 104, 201].map((id) => ({
+      contentId: id,
+      title: `Session ${id}`,
+      type: 'race',
+      year: 2024,
+      event: 'Monaco',
+      round: 1,
+      meetingKey: null,
+      sessionKey: null,
+    }));
+
+    const resumed = planBatch(items, existing);
+    expect(resumed.skippedFound.map((i) => i.contentId)).toEqual([101]);
+    expect(resumed.skippedNotFound.map((i) => i.contentId)).toEqual([102]);
+    expect(resumed.pending.map((i) => i.contentId)).toEqual([104, 201]);
+
+    const retried = planBatch(items, existing, { retryNotFound: true });
+    expect(retried.pending.map((i) => i.contentId)).toEqual([102, 104, 201]);
+
+    const forced = planBatch(items, existing, { force: true, limit: 2 });
+    expect(forced.pending.map((i) => i.contentId)).toEqual([101, 102]);
+  });
+
+  it('reuses a single window cleanly when concurrency is 1, and enforces concurrency limit when > 1', async () => {
+    const items: CatalogReplay[] = [1, 2, 3, 4, 5].map((id) => ({
+      contentId: id,
+      title: `Race ${id}`,
+      type: 'race',
+      year: 2024,
+      event: `Event ${id}`,
+      round: id,
+      meetingKey: null,
+      sessionKey: null,
+    }));
+    const okResult = (found = true) => ({
+      found,
+      start: found ? { name: 'lights out', ms: 500_000, frame: 25_000, fps: 50, precisionMs: 20 } : null,
+      by: found ? 'light' : null,
+      reason: found ? null : 'not shown',
+      metadata: { detectedAt: new Date().toISOString(), tookMs: 100, model: 'jev', cost: { requests: 2, inputTokens: 2000, usd: 0.001 }, run: 'r' },
+    });
+
+    // Concurrency = 1: exactly one window created and reused across all 3 items.
+    let created = 0;
+    let resets = 0;
+    let destroyed = 0;
+    const seq = await runBatch({
+      pending: items.slice(0, 3),
+      concurrency: 1,
+      hooks: {
+        createWindow: async () => ({ id: ++created }),
+        resetWindow: async () => {
+          resets += 1;
+        },
+        destroyWindow: async () => {
+          destroyed += 1;
+        },
+        runReplay: async (item) => okResult(item.contentId !== 2),
+      },
+    });
+    expect(created).toBe(1);
+    expect(resets).toBe(2);
+    expect(destroyed).toBe(1);
+    expect(seq).toMatchObject({ attempted: 3, found: 2, notFound: 1, errors: 0, aborted: false });
+    expect(seq.cost.requests).toBe(6);
+
+    // Concurrency = 2 across 5 items: peak concurrency stays <= 2, at most 2 windows created.
+    let active = 0;
+    let peak = 0;
+    let winCount = 0;
+    const par = await runBatch({
+      pending: items,
+      concurrency: 2,
+      hooks: {
+        createWindow: async () => ({ id: ++winCount }),
+        resetWindow: async () => {},
+        destroyWindow: async () => {},
+        runReplay: async () => {
+          active += 1;
+          peak = Math.max(peak, active);
+          await new Promise((r) => setTimeout(r, 15));
+          active -= 1;
+          return okResult(true);
+        },
+      },
+    });
+    expect(winCount).toBe(2);
+    expect(peak).toBe(2);
+    expect(par).toMatchObject({ attempted: 5, found: 5, errors: 0 });
+  });
+
+  it('recreates the window after a runtime error and aborts early on fatal auth errors', async () => {
+    const items: CatalogReplay[] = [1, 2, 3].map((id) => ({
+      contentId: id,
+      title: `Race ${id}`,
+      type: 'race',
+      year: 2024,
+      event: `Event ${id}`,
+      round: id,
+      meetingKey: null,
+      sessionKey: null,
+    }));
+
+    const events: string[] = [];
+    let winSeq = 0;
+    const recovered = await runBatch({
+      pending: items,
+      concurrency: 1,
+      hooks: {
+        createWindow: async () => {
+          const w = { id: ++winSeq };
+          events.push(`create:${w.id}`);
+          return w;
+        },
+        resetWindow: async (w) => {
+          events.push(`reset:${w.id}`);
+        },
+        destroyWindow: async (w) => {
+          events.push(`destroy:${w.id}`);
+        },
+        runReplay: async (item, w) => {
+          events.push(`run:${item.contentId}@${w.id}`);
+          if (item.contentId === 1) throw new Error('stream seek failed');
+          return {
+            found: true,
+            start: { name: 'lights out', ms: 500_000, frame: 25_000, fps: 50, precisionMs: 20 },
+            by: 'light',
+            reason: null,
+            metadata: { detectedAt: new Date().toISOString(), tookMs: 50, model: 'jev', cost: { requests: 1, inputTokens: 1000, usd: 0.0005 }, run: 'r' },
+          };
+        },
+      },
+    });
+    expect(recovered).toMatchObject({ attempted: 3, found: 2, errors: 1, aborted: false });
+    expect(events).toEqual(['create:1', 'run:1@1', 'destroy:1', 'create:2', 'run:2@2', 'reset:2', 'run:3@2', 'destroy:2']);
+
+    // Fatal auth error aborts before touching remaining items.
+    expect(isFatalBatchError(new Error('The F1 TV sign-in has expired.'))).toBe(true);
+    expect(isFatalBatchError(Object.assign(new Error('Unauthorized'), { status: 401 }))).toBe(true);
+    expect(isFatalBatchError(new Error('stream seek failed'))).toBe(false);
+
+    const aborted = await runBatch({
+      pending: items,
+      concurrency: 1,
+      hooks: {
+        createWindow: async () => ({ id: 1 }),
+        resetWindow: async () => {},
+        destroyWindow: async () => {},
+        runReplay: async () => {
+          throw new Error('The F1 TV sign-in has expired.');
+        },
+      },
+    });
+    expect(aborted).toMatchObject({ attempted: 1, errors: 1, aborted: true });
   });
 });

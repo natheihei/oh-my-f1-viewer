@@ -6,9 +6,20 @@
  * What is added here is the count of what a run has cost.
  */
 import crypto from 'node:crypto';
-import { image, TypeSafeClient, type ChoiceQuestion, type ChoiceResponse, type JsonValue, type NoulQuestion, type NoulResponse } from '@typesafe-ai/sdk';
+import {
+  image,
+  TypeSafeClient,
+  type BoxCoordinates,
+  type BoxQuestion,
+  type BoxResponse,
+  type ChoiceQuestion,
+  type ChoiceResponse,
+  type JsonValue,
+  type NoulQuestion,
+  type NoulResponse,
+} from '@typesafe-ai/sdk';
 
-export type { JsonValue };
+export type { BoxCoordinates, JsonValue };
 
 export const JEV_MODEL = 'jev-latest';
 /** Dollars per input token: $42 per billion. Output is free. */
@@ -16,8 +27,8 @@ export const JEV_USD_PER_TOKEN = 42 / 1e9;
 /** A request with eight whole frames takes a while to send: how long one attempt may take, in milliseconds. */
 const TIMEOUT_MS = 120_000;
 
-export type Question = NoulQuestion | ChoiceQuestion;
-export type Answer = NoulResponse | ChoiceResponse;
+export type Question = NoulQuestion | ChoiceQuestion | BoxQuestion;
+export type Answer = NoulResponse | ChoiceResponse | BoxResponse;
 
 /** What some requests have cost. */
 export interface Spent {
@@ -61,6 +72,7 @@ export function pictureRef(): string {
 
 export const choiceOf = (a: Answer | undefined): ChoiceResponse | null => (a?.type === 'choice' ? a : null);
 export const noulOf = (a: Answer | undefined): number | null => (a?.type === 'noul' ? a.noul : null);
+export const boxOf = (a: Answer | undefined): BoxResponse | null => (a?.type === 'box' ? a : null);
 
 export interface JevOptions {
   apiKey: string;

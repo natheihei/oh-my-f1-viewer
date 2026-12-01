@@ -5,8 +5,19 @@
 import { session as electronSession } from 'electron';
 import { classifySessionType, listChannels, listEvents, listSessions } from '@omfv/f1tv/catalog';
 import { resolveToken } from './auth';
+import {
+  enumerateReplays,
+  formula1Sessions,
+  matchesSessionFilter,
+  type CatalogClient,
+  type CatalogReplay,
+  type ReplayFilter,
+} from './batch';
 import type { Channel, PlaybackInfo, SeasonInfo, SessionInfo } from '@omfv/contracts/f1tv';
-import type { Args, SessionChoice } from './args';
+import type { Args } from './args';
+
+export type { CatalogClient, CatalogReplay, ReplayFilter } from './batch';
+export { isSupportedSessionType, matchesEventFilter, matchesSessionFilter, SUPPORTED_SESSION_TYPES } from './batch';
 
 /* eslint-disable @typescript-eslint/no-require-imports, @typescript-eslint/no-explicit-any */
 const f1tv = require('@omfv/f1tv/f1ov/f1tv-bridge');
@@ -20,7 +31,7 @@ const { hasFormula1Host, rendererPlayback } = require('@omfv/f1tv/f1ov/util');
 export interface Replay {
   contentId: number;
   title: string;
-  /** What kind of session it is. Only a race or a sprint has a start that is looked for. */
+  /** What kind of session it is. */
   type: SessionInfo['type'];
   year: number | null;
   event: string | null;
@@ -31,13 +42,13 @@ export interface Replay {
 }
 
 /**
- * Signs in with the F1 TV token `npm run startfinder:login` saved (or OMFV_F1TV_TOKEN). Nothing is written back:
+ * Signs in with the F1 TV token `npm run login` saved (or OMFV_F1TV_TOKEN). Nothing is written back:
  * the token lives in this process only.
  */
 export async function signIn(config: string, env: NodeJS.ProcessEnv): Promise<void> {
   const auth = resolveToken(config, env);
-  if (!auth.token) throw new Error(`Not signed in to F1 TV. Run "npm run startfinder:login" first (looked in ${auth.tokenPath}).`);
-  if (auth.expired) throw new Error('The F1 TV sign-in has expired. Run "npm run startfinder:login" again.');
+  if (!auth.token) throw new Error(`Not signed in to F1 TV. Run "npm run login" first (looked in ${auth.tokenPath}).`);
+  if (auth.expired) throw new Error('The F1 TV sign-in has expired. Run "npm run login" again.');
   const { subscriptionToken } = f1tv.loginWithToken(auth.token);
   await sessionState.initClientWithRetry(subscriptionToken);
   sessionState.memSession.accessToken = subscriptionToken;
@@ -50,10 +61,37 @@ export function startDrm(): void {
   licenseProxy.installWebRequestHooks();
 }
 
-function matches(choice: SessionChoice, s: SessionInfo): boolean {
-  const practice = choice.match(/^practice(\d)$/);
-  if (practice) return s.type === 'practice' && new RegExp(`(practice|fp)\\s*${practice[1]}\\b`, 'i').test(s.title);
-  return s.type === choice;
+/**
+ * Enumerates F1 TV replay sessions matching the given filters (defaults to all supported Formula 1 sessions
+ * from FIRST_SUPPORTED_YEAR onward, excluding pre-season tests, shows, live, and upcoming sessions).
+ */
+export async function listReplays(
+  filter: ReplayFilter = {},
+  deps: { client?: CatalogClient; log?: (...parts: unknown[]) => void } = {},
+): Promise<CatalogReplay[]> {
+  const client: CatalogClient = deps.client ?? {
+    getVodSeasons: () => f1tv.getVodSeasons(),
+    listEvents: (pageId) => listEvents(pageId),
+    listSessions: (pageId, year) => listSessions(pageId, year),
+  };
+  return enumerateReplays(client, filter, deps.log);
+}
+
+/** Resolves the main feed channel for a catalog replay right before loading its stream. */
+export async function resolveReplayChannel(item: CatalogReplay): Promise<Replay> {
+  const channels = await listChannels(item.contentId);
+  const channel = channels.find((c) => c.kind === 'main');
+  if (!channel) throw new Error(`${item.title} (${item.contentId}) has no main feed.`);
+  return {
+    contentId: item.contentId,
+    title: item.title,
+    type: item.type,
+    year: item.year,
+    event: item.event,
+    meetingKey: item.meetingKey,
+    sessionKey: item.sessionKey,
+    channel,
+  };
 }
 
 /** Finds the replay the arguments name: a content id, or a season, part of an event's name and a session. */
@@ -73,9 +111,8 @@ export async function findReplay(args: Args): Promise<Replay> {
     if (!event) throw new Error(`No ${year} event matches "${args.event}". There are: ${events.map((e) => e.shortName).join(', ')}.`);
     eventName = event.shortName;
     const sessions = await listSessions(event.pageId, year);
-    // Formula 1's own, not a support race's, unless the listing names no series at all.
-    const f1 = sessions.some((s) => s.series === 'FORMULA 1') ? sessions.filter((s) => s.series === 'FORMULA 1') : sessions;
-    found = f1.find((s) => matches(args.session, s)) ?? null;
+    const f1 = formula1Sessions(sessions);
+    found = f1.find((s) => matchesSessionFilter(args.session, s)) ?? null;
     if (!found) throw new Error(`${event.shortName} ${year} has no ${args.session}. It has: ${f1.map((s) => s.title).join(', ')}.`);
     if (found.status === 'upcoming') throw new Error(`${found.title} hasn't been run yet.`);
   }
@@ -106,8 +143,11 @@ export async function findReplay(args: Args): Promise<Replay> {
   };
 }
 
-/** What the player needs to play a channel, with its license requests going through the app's own proxy. */
-export async function play(channel: Channel): Promise<PlaybackInfo> {
+/** Spacing between CONTENT/PLAY calls: bursts trigger CloudFront "too much traffic" blocks. */
+const CONTENT_PLAY_DELAY_MS = 450;
+let playQueue: Promise<unknown> = Promise.resolve();
+
+async function playOnce(channel: Channel): Promise<PlaybackInfo> {
   await widevine.whenCdmReady();
   const result: any = await f1tv.contentPlay(channel.contentId, channel.channelId);
   f1tv.setPlaybackEntitlementOverride(result?.licenseEntitlementToken || null);
@@ -126,4 +166,12 @@ export async function play(channel: Channel): Promise<PlaybackInfo> {
     }
   }
   return rendererPlayback(result, proxied) as PlaybackInfo;
+}
+
+/** What the player needs to play a channel, with its license requests going through the app's own proxy. */
+export function play(channel: Channel): Promise<PlaybackInfo> {
+  const job = playQueue.catch(() => null).then(() => playOnce(channel));
+  const wait = () => new Promise<void>((r) => setTimeout(r, CONTENT_PLAY_DELAY_MS));
+  playQueue = job.then(wait, wait);
+  return job;
 }
