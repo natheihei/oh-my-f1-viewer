@@ -19,7 +19,7 @@ const sync = {
 };
 vi.mock('../data/session-data', async () => {
   const { create } = await import('zustand');
-  const useSync = create(() => ({ open: true, kind: 'replay', blocked: null, needed: true, mark: null as { kind: 'replay'; ms: number } | null, fallback: false }));
+  const useSync = create(() => ({ open: true, kind: 'replay', blocked: null, needed: true, mark: null as { kind: 'replay'; ms: number } | null, fallback: false, published: null, source: null }));
   return { sessionSync: () => sync, useSync };
 });
 

@@ -316,6 +316,7 @@ function createHarness(
       pitLaneTime: null,
       marshalSectors: [],
     }),
+    fetchStart: async () => ({ status: 'not-found' }),
     send: (channel, payload) => {
       if (channel === 'data:status') statuses.push(payload as DataStatus);
       else if (channel === 'data:circuit') circuits.push(payload as { query: unknown; circuit: unknown });

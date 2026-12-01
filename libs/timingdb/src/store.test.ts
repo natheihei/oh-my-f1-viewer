@@ -820,6 +820,24 @@ describe('session database', () => {
     expect(store.marks(201, 7)).toEqual([]);
   });
 
+  it('keeps the start published for each video with its ETag, apart from the viewer\'s marks', () => {
+    const record = {
+      contentId: 7,
+      status: 'found' as const,
+      publishedAtMs: 10,
+      sessionKey: 200,
+      start: { replayMs: 520_000, liveLeadMs: null, name: 'lights out', by: 'light', precisionMs: 20 },
+    };
+    store.savePublishedStart(7, { record, etag: '"a"' });
+    expect(store.publishedStart(7)).toEqual({ record, etag: '"a"' });
+    expect(store.publishedStart(8)).toBeNull();
+    expect(store.marks(200, 7)).toEqual([]);
+    store.savePublishedStart(7, { record: { ...record, status: 'withdrawn', start: null }, etag: '"b"' });
+    expect(store.publishedStart(7)?.record.status).toBe('withdrawn');
+    store.savePublishedStart(7, null);
+    expect(store.publishedStart(7)).toBeNull();
+  });
+
   it('keeps each circuit under its own key', () => {
     const circuit = { circuitKey: 9, name: 'Austin', refreshedAt: 5, outline: { x: [0, 1], y: [0, 1] }, corners: [], rotation: 0, pitLoss: { normal: 20.81, safetyCar: null, virtualSafetyCar: null } };
     store.saveCircuit(circuit);

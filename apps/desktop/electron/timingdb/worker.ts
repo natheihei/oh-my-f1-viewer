@@ -31,6 +31,9 @@ const operations = {
     marks: contentId !== null ? store.marks(sessionKey, contentId) : [],
   }),
   saveMark: (sessionKey: number, contentId: number, kind: SyncMark['kind'], ms: number | null) => store.saveMark(sessionKey, contentId, kind, ms, Date.now()),
+  marks: (sessionKey: number, contentId: number) => store.marks(sessionKey, contentId),
+  publishedStart: (contentId: number) => store.publishedStart(contentId),
+  savePublishedStart: (contentId: number, value: Parameters<TimingStore['savePublishedStart']>[1]) => store.savePublishedStart(contentId, value),
   ingestTiming: (meta: SessionMeta, feeds: FeedFiles, scheduledEndMs: number | null) => ingestTiming(store, meta, feeds, scheduledEndMs, Date.now()),
   ingestTelemetry: (meta: SessionMeta, feeds: FeedFiles, scheduledEndMs: number | null) =>
     ingestTelemetry(store, meta, feeds, scheduledEndMs, Date.now(), () => yieldNow()),

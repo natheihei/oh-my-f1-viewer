@@ -5,7 +5,7 @@
  */
 import { constants, DatabaseSync, type StatementSync, type SQLInputValue } from 'node:sqlite';
 import { deriveOutlineFromLapSamples, deriveOutlineFromTrace, rankOutlineLaps, type LocationSample, type OutlineCandidateLap } from './circuit-derive.js';
-import type { CircuitOutline } from '@omfv/contracts/refdata';
+import type { CircuitOutline, StartRefdata } from '@omfv/contracts/refdata';
 import type { FeedClock, RadioUtterance } from '@omfv/contracts/session';
 import {
   SQL_TABLES,
@@ -457,6 +457,17 @@ export class TimingStore {
       return;
     }
     this.statement('INSERT OR REPLACE INTO video_marks (session_key, content_id, kind, ms, marked_at) VALUES (?, ?, ?, ?, ?)').run(sessionKey, contentId, kind, ms, now);
+  }
+
+  /** The start published for a video, as last fetched, with its ETag. */
+  publishedStart(contentId: number): { record: StartRefdata; etag: string | null } | null {
+    const row = this.statement('SELECT value FROM t_kv WHERE key = ?').get(`start:${contentId}`) as { value: string } | undefined;
+    return row ? (JSON.parse(row.value) as { record: StartRefdata; etag: string | null }) : null;
+  }
+
+  savePublishedStart(contentId: number, value: { record: StartRefdata; etag: string | null } | null): void {
+    if (value) this.statement('INSERT OR REPLACE INTO t_kv (key, value) VALUES (?, ?)').run(`start:${contentId}`, JSON.stringify(value));
+    else this.statement('DELETE FROM t_kv WHERE key = ?').run(`start:${contentId}`);
   }
 
   saveCircuit(circuit: Circuit): void {
