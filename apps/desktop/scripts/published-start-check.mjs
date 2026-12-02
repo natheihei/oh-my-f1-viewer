@@ -47,7 +47,7 @@ const requests = [];
 const server = http.createServer(async (req, res) => {
   if (req.url === `/v1/starts/${CONTENT_ID}.json`) {
     const body = JSON.stringify(doc);
-    const etag = `"${createHash('md5').update(body).digest('hex')}"`;
+    const etag = `"${createHash('sha256').update(body).digest('hex')}"`;
     const fresh = req.headers['if-none-match'] === etag;
     requests.push(`${req.url} if-none-match=${req.headers['if-none-match'] ?? '-'} -> ${fresh ? 304 : 200}`);
     if (fresh) return void res.writeHead(304, { etag }).end();
