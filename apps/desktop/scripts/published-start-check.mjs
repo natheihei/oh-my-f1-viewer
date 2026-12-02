@@ -1,7 +1,7 @@
 // Checks that a replay is lined up by the start OMFV publishes for it, with no mark of the viewer's: the 2026 Las
 // Vegas race, in a fresh profile whose seeded marks are cleared. A local copy of omfv-refdata serves its start from
 // startfinder's result (`~/.cache/omfv-startfinder/starts/`) and passes everything else through to the real bucket.
-// Then the viewer's mark overrides it, "Use OMFV's start" goes back to it, and once it's withdrawn, reopening the
+// Then the viewer's mark overrides it, "Remove manual mark" goes back to it, and once it's withdrawn, reopening the
 // session waits for a mark again. Shots of the SYNC ± menu at each step go to the out dir.
 // Runs in an OMFV of its own with the F1 TV login copied in (see scripts/isolated.mjs).
 //
@@ -101,10 +101,9 @@ const menu = async (name) => {
   await page.waitForSelector('[data-testid="sync-menu"]');
   await page.waitForTimeout(300);
   await shot(name);
-  const note = await page.textContent('[data-testid="sync-source"]').catch(() => null);
   const items = await page.$$eval('[data-testid="sync-menu"] [role="menuitem"]', (els) => els.map((e) => e.textContent.trim()));
   await page.keyboard.press('Escape');
-  return { note, items };
+  return items;
 };
 const open = () =>
   page.evaluate(
@@ -144,8 +143,7 @@ try {
   await page.waitForTimeout(4000);
   await shot('1-published');
   const first = await menu('2-menu-published');
-  check(/^Lined up by OMFV's start: lights out, found by the light\.$/.test(first.note ?? ''), `menu says: ${first.note}`);
-  check(first.items.join('|') === 'Mark the start manually', `menu offers: ${first.items.join(', ')}`);
+  check(first.join('|') === 'Mark the start manually', `menu offers: ${first.join(', ')}`);
 
   // The viewer's mark overrides it.
   await page.evaluate(async () => {
@@ -158,9 +156,9 @@ try {
   const marked = await until('lined up by the mark', (s) => s.sync.source === 'mark');
   check(marked.sync.mark?.ms === result.start.ms + 1000, `marked a second later: ${marked.sync.mark?.ms}`);
   const second = await menu('3-menu-marked');
-  check(second.note === 'Lined up by your mark.' && second.items.includes("Use OMFV's start"), `menu says: ${second.note} / offers: ${second.items.join(', ')}`);
+  check(second.join('|') === 'Mark the start again|Remove manual mark', `menu offers: ${second.join(', ')}`);
 
-  // "Use OMFV's start" goes back to it.
+  // "Remove manual mark" goes back to it.
   await page.click('[data-testid="sync-slot"]');
   await page.click('[data-testid="sync-remove"]');
   const back = await until('back on the published start', (s) => s.sync.source === 'published');
@@ -175,7 +173,7 @@ try {
   await page.waitForTimeout(3000);
   await shot('4-withdrawn');
   const third = await menu('5-menu-withdrawn');
-  check(third.note === null, `menu says nothing lines it up: ${third.note}`);
+  check(third.join('|') === 'Mark the start manually', `menu offers: ${third.join(', ')}`);
 
   console.log('\nRequests for the start');
   for (const r of requests) console.log(`  ${r}`);

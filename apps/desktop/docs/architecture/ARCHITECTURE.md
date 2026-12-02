@@ -135,11 +135,11 @@ The contract is in [docs/REFDATA.md](../../../../docs/REFDATA.md).
 Until then, `sessionData` is `waiting`, with a short `reason` and a longer `detail`: charts show the reason, with the detail on hover, and the
 agent's reads at the playhead fail with both.
 
-**Marking the start by hand.** SYNC ± beside the timeline opens a menu: "Mark the start manually", and, over a mark, "Use OMFV's start" when
-one is published for the video, or "Remove manual mark" on a video with a frame time (live or DVR), which goes back to the default lead. A
-replay with nothing published has nothing to go back to. The menu says what lines the video up now (`live.sync.source`): the viewer's mark,
-OMFV's start and what found it, or the stream's usual delay. A chart waiting only for the mark offers
-it too. The sync strip then docks over the timeline, hiding the palette: the video pauses (at the start in use, if there is one), its
+**Marking the start by hand.** SYNC ± beside the timeline opens a menu: "Mark the start manually", or "Mark the start again" over a mark,
+and, over a mark, "Remove manual mark" when there is something to go back to: the start OMFV publishes for the video, or, on a video with a
+frame time (live or DVR), the default lead. A replay with nothing published has nothing to go back to. The items alone tell the viewer
+whether their mark is in use, so the menu doesn't say what lines the video up (`live.sync.source` does, for the host). A chart waiting
+only for the mark offers it too. The sync strip then docks over the timeline, hiding the palette: the video pauses (at the start in use, if there is one), its
 buttons step it 30 s, 10 s, 1 s, 0.1 s or 0.02 s (a frame) either way, Enter marks the frame on screen, and Esc goes back to where the viewer was. Once
 marked, the video plays on and the same buttons move the mark, until Done. The arrows stay the timeline's 10 s skip throughout. The start's name follows the session: lights out for a race or sprint, the green
 light otherwise. The mark's kind follows how the video is placed: a `replay` mark is the video millisecond of the start, and a `live` mark,
